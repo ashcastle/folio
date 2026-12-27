@@ -1,6 +1,11 @@
 # 변경 기록 · Changelog
 
-## 0.1.0-beta.1 · 공개 검토 중
+## [0.1.0-beta.1](https://github.com/ashcastle/folio/releases/tag/v0.1.0-beta.1)
+
+### 설치
+
+- [Mac, Windows, Linux용 설치 파일](README.ko.md)을 제공합니다. 문서 편집기와 창작 도구 17개가 포함되어 있습니다.
+- Mac에서는 Apple Silicon과 Intel에서 같은 DMG를 사용합니다. Apple Silicon에서 CLI와 파일 연결을 직접 선택하려면 PKG를 사용하세요.
 
 ### 창과 문서
 

@@ -8,27 +8,22 @@
 
 한글 공문을 고치고, 실적표의 차트를 다듬고, 결재용 PDF에 인감을 찍을 수 있습니다. 일반 편집은 내 기기에서 처리합니다. Markdown은 원문과 미리보기를 나란히 보며 작성할 수 있습니다.
 
-[바로 실행하기](#바로-실행하기) · [열 수 있는 파일](#열-수-있는-파일) · [데스크톱 앱](#개발-실행) · [사용 가이드](docs/guide.ko.md)
+## Folio 다운로드
+
+**[베타 0.1.0-beta.1](https://github.com/ashcastle/folio/releases/tag/v0.1.0-beta.1)**에는 문서 편집기와 창작 도구 17개가 모두 들어 있습니다. 터미널이나 개발 도구 없이 설치할 수 있습니다.
+
+| 운영체제 | 다운로드 | 설치 방법 |
+| --- | --- | --- |
+| macOS · Apple Silicon 및 Intel | [**Mac용 DMG**](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-macOS-universal.dmg) | DMG를 열고 **Folio**를 **응용 프로그램** 폴더로 드래그하세요. |
+| Windows · x64 | [**Windows용 EXE**](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-Windows-x64.exe) | 설치 파일을 더블 클릭하고 안내를 따르세요. [WebView2](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) 설치에 인터넷이 필요할 수 있습니다. |
+| Linux · Ubuntu 24.04 · DEB | [x64](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-Linux-x64.deb) · [arm64](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-Linux-arm64.deb) | 앱 센터나 소프트웨어 설치 프로그램으로 열고 **설치**를 누르세요. |
+| Linux · RPM | [x64](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-Linux-x64.rpm) · [arm64](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-Linux-arm64.rpm) | 배포판의 패키지 설치 프로그램으로 열어 설치하세요. |
+
+대부분의 Intel·AMD PC는 **x64**, ARM 기반 Linux 기기는 **arm64**를 선택하세요. 이번 베타는 Windows 게시자 서명과 [Apple 공증](https://support.apple.com/ko-kr/102445)을 받지 않아 경고가 뜨거나 설치가 차단될 수 있습니다. [체크섬 확인](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/SHA256SUMS)
 
 [![창작 도구까지 설치한 Folio의 한국어 시작 화면](docs/assets/studio-home.png)](docs/assets/studio-home.png)
 
-[차트 편집 과정 11초 보기](docs/assets/chart-edit.gif) · [스프레드시트 화면](docs/assets/spreadsheet.png) · [변경 기록](CHANGELOG.md)
-
-## 바로 실행하기
-
-**소스 베타 0.1.0-beta.1** · 브라우저에서 문서 편집기를 써보려면 [Node.js 24 LTS](https://nodejs.org/ko/download)를 설치하세요. 24.15.0 이상인 24.x 버전을 권장합니다. npm은 함께 설치됩니다.
-
-1. GitHub에서 **Code → Download ZIP**을 누르고 압축을 풉니다.
-2. 압축을 푼 폴더에서 `package.json`이 있는 위치에 터미널을 엽니다.
-3. 아래 명령을 실행합니다.
-
-```sh
-npm start
-```
-
-처음 실행하면 필요한 패키지를 내려받고 편집기를 준비합니다. 브라우저가 자동으로 열리지 않으면 터미널의 **Local** 주소를 여세요. 시작 화면에서 **한글 문서**나 **Markdown**을 골라 바로 작성할 수 있습니다. 종료하려면 작업을 저장한 뒤 터미널에서 **Ctrl+C**를 누르세요.
-
-브라우저 체험판은 내 컴퓨터에서 실행되며 Git·Rust·Python이 필요 없습니다. 시스템 인쇄, 기본 파일 선택창, 운영체제별 파일 변환과 AI 서비스 로그인은 [데스크톱 앱](#개발-실행)을 이용하세요. 현재 베타는 소스로 제공하며 설치 프로그램은 포함하지 않습니다.
+[차트 편집 과정 11초 보기](docs/assets/chart-edit.gif) · [사용 가이드](docs/guide.ko.md) · [변경 기록](CHANGELOG.md)
 
 ## 열 수 있는 파일
 
@@ -49,7 +44,25 @@ npm start
 
 시작 화면 오른쪽 위에서 **한국어**와 **English**를 바꿀 수 있습니다. 일부 양식과 대화상자는 원래 언어로 표시됩니다.
 
-## 개발 실행
+## 소스에서 직접 실행하기
+
+### 바로 실행하기
+
+브라우저에서 문서 편집기를 써보려면 [Node.js 24 LTS](https://nodejs.org/ko/download)를 설치하세요. 24.15.0 이상인 24.x 버전을 권장합니다. npm은 함께 설치됩니다.
+
+1. GitHub에서 **Code → Download ZIP**을 누르고 압축을 풉니다.
+2. 압축을 푼 폴더에서 `package.json`이 있는 위치에 터미널을 엽니다.
+3. 아래 명령을 실행합니다.
+
+```sh
+npm start
+```
+
+처음 실행하면 필요한 패키지를 내려받고 편집기를 준비합니다. 브라우저가 자동으로 열리지 않으면 터미널의 **Local** 주소를 여세요. 시작 화면에서 **한글 문서**나 **Markdown**을 골라 바로 작성할 수 있습니다. 종료하려면 작업을 저장한 뒤 터미널에서 **Ctrl+C**를 누르세요.
+
+브라우저 체험판은 내 컴퓨터에서 실행됩니다. 시스템 인쇄, 기본 파일 선택창, 운영체제별 파일 변환과 AI 서비스 로그인은 [데스크톱 앱](#folio-다운로드)을 이용하세요.
+
+### 개발 실행
 
 데스크톱 앱을 실행하려면 Git, Python 3.12 이상, Rust 1.93.1과 [운영체제별 Tauri 빌드 도구](https://v2.tauri.app/start/prerequisites/)를 추가로 설치합니다. 같은 폴더에서 아래 명령을 실행하세요.
 
@@ -63,8 +76,8 @@ npm run desktop
 
 ## 창작 도구와 CLI
 
-- **창작 도구**는 사진·영상·오디오·CAD·3D 등 17개입니다. [엔진을 직접 빌드](engines/studio/README.md)하거나 [같은 버전의 로컬 팩을 추가](docs/guide.ko.md#창작-도구를-포함하려면)하면 위 화면처럼 사용할 수 있습니다. 브라우저 체험판과 Android 빌드에는 문서 편집기만 포함됩니다.
-- **CLI와 MCP**로 앱 창을 열지 않고 파일을 다룰 수 있습니다. Apple Silicon Mac에서 [전체 설치 패키지](docs/open-source-release.md#mac에서-전체-앱과-cli를-로컬로-빌드할-때)를 만들고 설치할 때 CLI를 선택하세요. `folio doctor`로 설치를 확인한 뒤 [전용 폴더에 읽기 권한만 부여](docs/cli.md)해 시작하세요.
+- **창작 도구**는 위 설치 파일에 포함되어 있습니다. 소스에서 직접 실행할 때는 [엔진을 빌드](engines/studio/README.md)하거나 [같은 버전의 팩을 추가](docs/guide.ko.md#창작-도구를-포함하려면)하세요. 브라우저 체험판과 Android 빌드에는 문서 편집기만 포함됩니다.
+- **CLI와 MCP**는 선택 사항입니다. Apple Silicon Mac에서 CLI나 기본 앱 연결을 설정하려면 DMG 대신 [설치 마법사 PKG](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-macOS-arm64.pkg)를 열고 원하는 확장자를 확인하세요. CLI가 필요하면 **Folio CLI 함께 설치**를 선택한 뒤 [전용 폴더에 읽기 권한만 부여](docs/cli.md)해 시작하세요.
 - **AI 편집**을 켜면 변경 제안을 검토하고 원하는 부분만 적용할 수 있습니다. 문서 문맥·첨부·대화·저장한 지침이 [선택한 AI 서비스](docs/agent-harness.md)에 전달될 수 있습니다.
 
 ## 기여하기

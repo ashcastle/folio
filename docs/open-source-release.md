@@ -1,6 +1,6 @@
 # Folio 공개 후보 만들기
 
-이 문서는 저장소에 올릴 소스를 준비하는 절차입니다. 사용자의 최종 검토와 승인 전에는 업로드, 저장소 공개, 태그 생성, 설치본 배포를 진행하지 않습니다. 워크플로에는 게시 단계가 없습니다.
+이 문서는 저장소에 올릴 소스를 준비하는 절차입니다. 사용자의 최종 검토와 승인 전에는 업로드, 저장소 공개, 태그 생성, 설치본 배포를 진행하지 않습니다. 일반 CI는 검증만 수행합니다. 수동으로 실행하는 [설치본 워크플로](../.github/workflows/installers.yml)는 검증한 설치 파일을 릴리즈 초안에만 첨부합니다. 초안 공개는 별도 단계입니다.
 
 ## 검토 대상
 
@@ -82,3 +82,9 @@ python3 -B scripts/package-macos.py \
 ```
 
 [Apple의 macOS 소프트웨어 공증 안내](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)와 [플랫폼별 검증 기록](verification.md)을 함께 확인하세요.
+
+## 데스크톱 설치본 준비
+
+- **macOS**는 같은 소스와 Studio 팩으로 Apple Silicon용 앱과 Intel용 앱을 각각 빌드합니다. Intel용 빌드는 Rust의 `x86_64-apple-darwin` 타깃을 준비하고 별도 작업 폴더에서 `OFFICER_LICENSE_TARGET=x86_64-apple-darwin npm run build:mac -- --target x86_64-apple-darwin`을 실행합니다. `python3 -B scripts/package-universal-mac.py --arm "$ARM_APP" --intel "$INTEL_APP" --output "$DMG"`에 두 앱 경로와 새 DMG 경로를 전달합니다. 이 도구는 로컬 서명 후 디스크 이미지를 다시 열어 두 아키텍처와 앱 내용을 확인합니다. CLI 선택이 필요한 경우 위에서 생성한 Apple Silicon용 PKG도 제공합니다.
+- **Windows와 Linux**는 `v`와 `package.json`의 `officerRelease`를 합친 태그로 GitHub 릴리즈 초안을 만들고 같은 버전의 검증된 Studio ZIP을 첨부합니다. `main`에서 **Desktop installers**에 초안의 숫자 ID를 입력해 실행합니다. Windows는 EXE, Ubuntu는 DEB를 설치한 후 창이 열리는지 확인합니다. RPM은 압축을 풀어 엔진을 검증하고 DEB와 실행 파일을 대조한 뒤 Ubuntu에서 실행합니다. RPM 배포판에서의 실행은 따로 확인해야 합니다.
+- **공개 전** 소스와 설치본의 커밋, 엔진, 서명·공증 상태를 검토합니다. 최종 첨부 파일 전체의 SHA-256으로 `SHA256SUMS`를 만들고 네 언어 README의 다운로드 링크를 대조합니다.

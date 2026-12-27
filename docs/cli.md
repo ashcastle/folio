@@ -4,9 +4,9 @@ Mac에서 앱 창을 열지 않고 문서를 읽고 수정하거나 결과물을
 
 ## 설치
 
-소스 베타에서는 먼저 [창작 엔진 전체를 포함한 Mac 앱](../engines/studio/README.md)과 [로컬 설치본](open-source-release.md)을 빌드합니다. 문서 전용 소스 빌드에는 이 CLI를 설치할 수 없습니다.
+Apple Silicon Mac에서 앱과 CLI를 함께 설치할 수 있습니다. 일반 DMG는 앱만 설치합니다. 소스에서 직접 빌드할 경우 [창작 엔진 전체](../engines/studio/README.md)를 포함한 [Mac 설치본](open-source-release.md)이 필요합니다.
 
-1. Apple Silicon Mac에서 DMG를 열고 **Folio 설치.pkg**를 실행합니다.
+1. [Apple Silicon용 PKG](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-macOS-arm64.pkg)를 받아 더블 클릭합니다. 이 베타는 Apple 공증을 받지 않아 macOS에서 설치를 차단할 수 있습니다.
 2. **설치 유형 → Folio CLI 함께 설치**를 체크합니다. 처음에는 선택되어 있지 않습니다.
 3. **설치 위치 확인**에서 선택한 경로를 확인하세요. 앱은 `/Applications/Folio.app`에, 명령은 `/usr/local/bin/folio`에 설치됩니다. `/usr/local/bin/officer`는 이전 이름으로도 실행할 수 있는 링크입니다. 파일 연결 선택은 독립적입니다. 웹 브라우저와 URL 연결은 변경하지 않습니다.
 4. **설치 결과**에서 **작업 폴더 선택…**으로 AI에 제공할 폴더를 고르고 **Codex (TOML)** 또는 **MCP (JSON)** 형식을 선택합니다. **연결 설정 복사**를 누른 뒤 아래 안내에 따라 사용할 AI 앱의 설정에 추가합니다. 새 결과물을 만들려면 **새 파일 만들기 허용**을 켜고 복사하세요. 자동으로 설정 파일을 수정하거나 AI에 데이터를 보내지 않습니다. 이 단계가 표시되지 않으면 아래의 `mcp-config` 명령을 사용하세요.

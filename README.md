@@ -8,27 +8,22 @@
 
 Draft a report, adjust a chart, then mark up the PDF. Folio keeps ordinary editing on your device. You can also work in Markdown with the source and preview side by side.
 
-[Try it locally](#try-it-locally) · [Supported files](#supported-files) · [Desktop app](#build-the-document-editors) · [User guide](docs/guide.en.md)
+## Download Folio
+
+**[Beta 0.1.0-beta.1](https://github.com/ashcastle/folio/releases/tag/v0.1.0-beta.1)** includes the document editors and all 17 Studio tools. No terminal or developer tools required.
+
+| System | Download | Install |
+| --- | --- | --- |
+| macOS · Apple silicon and Intel | [**Mac DMG**](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-macOS-universal.dmg) | Open the disk image and drag **Folio** to **Applications**. |
+| Windows · x64 | [**Windows EXE**](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-Windows-x64.exe) | Double-click the installer and follow the prompts. Stay online if setup needs [WebView2](https://developer.microsoft.com/en-us/microsoft-edge/webview2/). |
+| Linux · Ubuntu 24.04 · DEB | [x64](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-Linux-x64.deb) · [arm64](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-Linux-arm64.deb) | Open the package with App Center or your software installer and choose **Install**. |
+| Linux · RPM | [x64](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-Linux-x64.rpm) · [arm64](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-Linux-arm64.rpm) | Open with your distribution’s graphical package installer. |
+
+Most Intel and AMD PCs use **x64**. On Linux, choose **arm64** for ARM devices. This beta has no Windows publisher signature or [Apple notarization](https://support.apple.com/en-us/102445). Your system may warn you or block installation. [Checksums](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/SHA256SUMS)
 
 [![Folio start screen in English with the optional Studio tools installed](docs/assets/folio-en.png)](docs/assets/folio-en.png)
 
-[Watch a chart edit (11 seconds)](docs/assets/chart-edit.gif) · [Spreadsheet screenshot](docs/assets/spreadsheet.png) · [Changelog](CHANGELOG.md)
-
-## Try it locally
-
-**Source beta 0.1.0-beta.1** · The quickest way to try the document editors is in your browser. You only need [Node.js 24 LTS](https://nodejs.org/en/download) (24.15.0 or later in the 24.x series) with npm.
-
-1. On GitHub, choose **Code → Download ZIP** and extract the archive.
-2. Open a terminal in the extracted folder containing `package.json`.
-3. Run the following command.
-
-```sh
-npm start
-```
-
-The first run downloads the locked dependencies and builds the editors. Your browser opens automatically. If it stays closed, open the **Local** URL printed in the terminal. Choose **Word document** or **Markdown** to start. Save your work before pressing **Ctrl+C** in the terminal to stop the server.
-
-The preview runs on your computer. It needs no Git, Rust or Python. For system printing, native file dialogs, desktop conversions and provider sign-in, use the [desktop app](#build-the-document-editors). This beta ships as source, without an installer.
+[Watch a chart edit (11 seconds)](docs/assets/chart-edit.gif) · [User guide](docs/guide.en.md) · [Changelog](CHANGELOG.md)
 
 ## Supported files
 
@@ -49,7 +44,25 @@ The document editors open files up to **32 MiB**. Keep the original and check fo
 
 The app interface is available in **English** and **한국어**. Switch languages at the top right of the start screen. Some templates and dialogs retain their original language.
 
-## Build the document editors
+## Run from source
+
+### Try it locally
+
+The quickest way to try the document editors is in your browser. You only need [Node.js 24 LTS](https://nodejs.org/en/download) (24.15.0 or later in the 24.x series) with npm.
+
+1. On GitHub, choose **Code → Download ZIP** and extract the archive.
+2. Open a terminal in the extracted folder containing `package.json`.
+3. Run the following command.
+
+```sh
+npm start
+```
+
+The first run downloads the locked dependencies and builds the editors. Your browser opens automatically. If it stays closed, open the **Local** URL printed in the terminal. Choose **Word document** or **Markdown** to start. Save your work before pressing **Ctrl+C** in the terminal to stop the server.
+
+The preview runs on your computer. For system printing, native file dialogs, desktop conversions and provider sign-in, use the [desktop app](#download-folio).
+
+### Build the document editors
 
 For the desktop development app, also install Git, Python 3.12+, Rust 1.93.1 and the [Tauri prerequisites for your platform](https://v2.tauri.app/start/prerequisites/). From the same folder, run the following command.
 
@@ -63,8 +76,8 @@ This fetches the locked Rust dependencies, installs npm packages on a fresh chec
 
 ## Optional Studio and CLI
 
-- **Studio** adds 17 creative tools for photo, video, sound, CAD and 3D work. [Build the engines](engines/studio/README.md) or [import a matching local pack](docs/guide.en.md#optional-studio-and-cli). The screenshot above shows the full installation. The browser preview and Android build contain the document editors only.
-- **CLI and MCP** let you work with files without opening a window. On Apple Silicon, build the [full Mac package](docs/open-source-release.md#mac에서-전체-앱과-cli를-로컬로-빌드할-때) and select the CLI during installation. Run `folio doctor` to check it. Start with [read-only access to a dedicated folder](docs/cli.md).
+- **Studio** is built into the downloads above. For a source build, [build the engines](engines/studio/README.md) or [import a matching pack](docs/guide.en.md#optional-studio-and-cli). The browser preview and Android build contain the document editors only.
+- **CLI and MCP** are optional. On Apple silicon, use the [Mac installer with CLI and file association choices](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-macOS-arm64.pkg) instead of the DMG. Select the CLI during installation. Start with [read-only access to a dedicated folder](docs/cli.md).
 - **AI editing** is optional. Review suggested changes before applying them. Requests can include document context, attachments, chat history and saved instructions. Check what you share with your [chosen provider](docs/agent-harness.md).
 
 ## Contributing

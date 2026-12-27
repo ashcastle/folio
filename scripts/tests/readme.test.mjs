@@ -18,7 +18,19 @@ test('all README translations link to one another and offer the same runnable co
     const switches = [...doc.querySelectorAll('p:first-of-type a')].map(a => a.getAttribute('href'));
     assert.deepEqual(switches, readmes.filter(other => other !== name), name);
     assert.deepEqual([...doc.querySelectorAll('pre code')].map(el => el.textContent.trim()), commands, name);
-    assert.match(doc.querySelector('table').textContent, /HWPX/, name);
+    const [downloads, formats] = doc.querySelectorAll('table');
+    assert.match(formats.textContent, /HWPX/, name);
+    const version = pkg.officerRelease;
+    const base = `https://github.com/ashcastle/folio/releases/download/v${version}/`;
+    const installer = suffix => `${base}Folio-${version}-${suffix}`;
+    const expected = ['macOS-universal.dmg', 'Windows-x64.exe', 'Linux-x64.deb',
+      'Linux-arm64.deb', 'Linux-x64.rpm', 'Linux-arm64.rpm'].map(installer);
+    assert.deepEqual([...downloads.querySelectorAll('a')].map(a => a.href)
+      .filter(href => href.startsWith(base)), expected, name);
+    assert.ok(markdown.indexOf(expected.at(-1)) < markdown.indexOf('npm start'), name);
+    for (const url of [installer('macOS-arm64.pkg'), base + 'SHA256SUMS']) {
+      assert.ok(doc.querySelector(`a[href="${url}"]`), name);
+    }
     assert.equal(markdown.split('## ')[0].includes('HWP'), name === 'README.ko.md', name);
   }
 });

@@ -8,27 +8,22 @@
 
 写报告、调整图表、给 PDF 添加批注，都可以在本机完成。用 Markdown 写作时，还能并排查看源码和预览。
 
-[快速开始](#快速开始) · [支持的格式](#支持的格式) · [桌面应用](#运行桌面应用) · [使用指南（英文）](docs/guide.en.md)
+## 下载 Folio
+
+**[测试版 0.1.0-beta.1](https://github.com/ashcastle/folio/releases/tag/v0.1.0-beta.1)** 已包含文档编辑器和全部 17 款 Studio 创作工具。无需打开终端或安装开发工具。
+
+| 系统 | 下载 | 安装方法 |
+| --- | --- | --- |
+| macOS · Apple 芯片和 Intel | [**Mac 版 DMG**](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-macOS-universal.dmg) | 打开磁盘映像，将 **Folio** 拖入**应用程序**文件夹。 |
+| Windows · x64 | [**Windows 版 EXE**](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-Windows-x64.exe) | 双击安装程序并按提示操作。安装 [WebView2](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) 时可能需要联网。 |
+| Linux · Ubuntu 24.04 · DEB | [x64](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-Linux-x64.deb) · [arm64](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-Linux-arm64.deb) | 用应用中心或软件安装程序打开软件包，点击**安装**。 |
+| Linux · RPM | [x64](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-Linux-x64.rpm) · [arm64](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-Linux-arm64.rpm) | 用发行版自带的图形软件包管理器打开并安装。 |
+
+大多数 Intel 和 AMD 电脑请选择 **x64**，ARM 架构的 Linux 设备请选择 **arm64**。此测试版尚无 Windows 发布者签名，也未通过 [Apple 公证](https://support.apple.com/zh-cn/102445)。系统可能会显示警告或阻止安装。[校验和](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/SHA256SUMS)
 
 [![安装了可选 Studio 工具的 Folio 英文主界面](docs/assets/folio-en.png)](docs/assets/folio-en.png)
 
-[观看图表编辑演示（11 秒）](docs/assets/chart-edit.gif) · [电子表格截图](docs/assets/spreadsheet.png) · [更新记录（韩文）](CHANGELOG.md)
-
-## 快速开始
-
-**源码测试版 0.1.0-beta.1** · 想先在浏览器里试用文档编辑器，只需安装自带 npm 的 [Node.js 24 LTS](https://nodejs.org/zh-cn/download)。请使用 24.15.0 或更新的 24.x 版本。
-
-1. 在 GitHub 上选择 **Code → Download ZIP**，下载并解压源码。
-2. 在包含 `package.json` 的文件夹中打开终端。
-3. 运行以下命令。
-
-```sh
-npm start
-```
-
-首次运行时，程序会按锁定的版本下载依赖并构建编辑器。如果浏览器没有自动打开，请访问终端里 **Local** 后面显示的网址。选择 **Word document** 或 **Markdown** 即可新建文档。结束时先保存文件，再回到终端按 **Ctrl+C** 停止服务。
-
-浏览器预览在本机运行，无需安装 Git、Rust 或 Python。系统打印、原生文件选择窗口、系统文件转换和 AI 服务登录等功能需要使用[桌面应用](#运行桌面应用)。当前测试版提供源码，尚未附带安装包。
+[观看图表编辑演示（11 秒）](docs/assets/chart-edit.gif) · [使用指南（英文）](docs/guide.en.md) · [更新记录（韩文）](CHANGELOG.md)
 
 ## 支持的格式
 
@@ -49,7 +44,25 @@ npm start
 
 目前应用界面支持**英文和韩文**，可在主界面右上角切换。部分模板和对话框仍使用原始语言。
 
-## 运行桌面应用
+## 从源码运行
+
+### 快速开始
+
+想先在浏览器里试用文档编辑器，只需安装自带 npm 的 [Node.js 24 LTS](https://nodejs.org/zh-cn/download)。请使用 24.15.0 或更新的 24.x 版本。
+
+1. 在 GitHub 上选择 **Code → Download ZIP**，下载并解压源码。
+2. 在包含 `package.json` 的文件夹中打开终端。
+3. 运行以下命令。
+
+```sh
+npm start
+```
+
+首次运行时，程序会按锁定的版本下载依赖并构建编辑器。如果浏览器没有自动打开，请访问终端里 **Local** 后面显示的网址。选择 **Word document** 或 **Markdown** 即可新建文档。结束时先保存文件，再回到终端按 **Ctrl+C** 停止服务。
+
+浏览器预览在本机运行。系统打印、原生文件选择窗口、系统文件转换和 AI 服务登录等功能需要使用[桌面应用](#下载-folio)。
+
+### 运行桌面应用
 
 在 Node.js 的基础上，安装 Git、Python 3.12 或更高版本、Rust 1.93.1 和[适用于当前系统的 Tauri 构建工具](https://v2.tauri.app/start/prerequisites/)。在同一文件夹中运行以下命令。
 
@@ -63,8 +76,8 @@ npm run desktop
 
 ## 可选的 Studio 工具与命令行
 
-- **Studio** 提供 17 款创作工具，涵盖照片、视频、音频、CAD 和三维建模。可以[从源码构建引擎](engines/studio/README.md)，也可以[导入版本匹配的本地资源包](docs/guide.en.md#optional-studio-and-cli)。上方截图展示的是完整版。浏览器预览和 Android 版仅包含文档编辑器。
-- **CLI 和 MCP** 支持在不开启应用窗口的情况下处理文件。在搭载 Apple 芯片的 Mac 上[构建完整安装包](docs/open-source-release.md#mac에서-전체-앱과-cli를-로컬로-빌드할-때)，安装时勾选 CLI，再运行 `folio doctor` 检查安装结果。建议先[仅授予专用文件夹的只读权限](docs/cli.md)。
+- **Studio** 已随上述安装包提供。从源码运行时，可[自行构建引擎](engines/studio/README.md)或[导入版本匹配的资源包](docs/guide.en.md#optional-studio-and-cli)。浏览器预览和 Android 版仅包含文档编辑器。
+- **CLI 和 MCP** 为可选功能。在搭载 Apple 芯片的 Mac 上，如需安装 CLI 或选择文件关联，请改用 [Mac 安装向导 PKG](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-macOS-arm64.pkg)。安装时勾选 CLI，建议先[仅授予专用文件夹的只读权限](docs/cli.md)。
 - **AI 编辑**可按需启用。你可以先审阅修改建议，再决定是否应用。请求可能会将文档上下文、附件、对话记录和已保存的指令发送给[所选 AI 服务](docs/agent-harness.md)。
 
 ## 参与开发

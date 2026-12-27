@@ -8,27 +8,22 @@
 
 報告書を書き、グラフを整え、PDF に注釈を入れる。こうした作業は手元の端末で完結します。Markdown では、原文とプレビューを並べて編集できます。
 
-[すぐに試す](#すぐに試す) · [対応形式](#対応形式) · [デスクトップアプリ](#デスクトップアプリを起動する) · [使い方（英語）](docs/guide.en.md)
+## Folio をダウンロード
+
+**[ベータ版 0.1.0-beta.1](https://github.com/ashcastle/folio/releases/tag/v0.1.0-beta.1)** には文書エディターと 17 種類の Studio ツールがすべて含まれています。ターミナルや開発ツールは不要です。
+
+| OS | ダウンロード | インストール方法 |
+| --- | --- | --- |
+| macOS · Apple シリコンと Intel に対応 | [**Mac 用 DMG**](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-macOS-universal.dmg) | ディスクイメージを開き、**Folio** を **アプリケーション** フォルダーにドラッグします。 |
+| Windows · x64 | [**Windows 用 EXE**](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-Windows-x64.exe) | インストーラーをダブルクリックし、画面の案内に従います。[WebView2](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) の導入時にインターネット接続が必要な場合があります。 |
+| Linux · Ubuntu 24.04 · DEB | [x64](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-Linux-x64.deb) · [arm64](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-Linux-arm64.deb) | アプリセンターなどでパッケージを開き、**インストール**を選びます。 |
+| Linux · RPM | [x64](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-Linux-x64.rpm) · [arm64](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-Linux-arm64.rpm) | ディストリビューション付属のパッケージ管理アプリで開いてインストールします。 |
+
+一般的な Intel・AMD 搭載 PC では **x64**、ARM 搭載の Linux 端末では **arm64** を選んでください。このベータ版には Windows の発行元署名がなく、[Apple の公証](https://support.apple.com/ja-jp/102445)も受けていないため、警告が表示されたり、インストールがブロックされたりする場合があります。[チェックサム](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/SHA256SUMS)
 
 [![別途 Studio ツールを追加した Folio のスタート画面（英語）](docs/assets/folio-en.png)](docs/assets/folio-en.png)
 
-[グラフ編集のデモ（11 秒）](docs/assets/chart-edit.gif) · [表計算の画面](docs/assets/spreadsheet.png) · [変更履歴（韓国語）](CHANGELOG.md)
-
-## すぐに試す
-
-**ソースコード版 0.1.0-beta.1** · ブラウザーで文書エディターを試すには、npm 付属の [Node.js 24 LTS](https://nodejs.org/ja/download) をインストールします。24.15.0 以降の 24.x をお使いください。
-
-1. GitHub で **Code → Download ZIP** を選び、ダウンロードしたファイルを展開します。
-2. 展開先の `package.json` があるフォルダーでターミナルを開きます。
-3. 次のコマンドを実行します。
-
-```sh
-npm start
-```
-
-初回は指定されたバージョンの依存パッケージを取得し、エディターをビルドします。ブラウザーが自動で開かない場合は、ターミナルの **Local** に表示された URL を開いてください。**Word document** または **Markdown** を選ぶと書き始められます。終了するときは、作業を保存してからターミナルで **Ctrl+C** を押してください。
-
-プレビューは手元のパソコンで動作し、Git、Rust、Python のインストールは不要です。OS の印刷機能やファイル選択画面、システムを使った形式変換、AI サービスへのログインには[デスクトップアプリ](#デスクトップアプリを起動する)をお使いください。現在のベータ版はソースコードで提供しており、インストーラーは付属しません。
+[グラフ編集のデモ（11 秒）](docs/assets/chart-edit.gif) · [使い方（英語）](docs/guide.en.md) · [変更履歴（韓国語）](CHANGELOG.md)
 
 ## 対応形式
 
@@ -49,7 +44,25 @@ npm start
 
 アプリの表示言語はスタート画面の右上で**英語と韓国語**から選べます。一部のテンプレートやダイアログは元の言語で表示されます。
 
-## デスクトップアプリを起動する
+## ソースから実行する
+
+### すぐに試す
+
+ブラウザーで文書エディターを試すには、npm 付属の [Node.js 24 LTS](https://nodejs.org/ja/download) をインストールします。24.15.0 以降の 24.x をお使いください。
+
+1. GitHub で **Code → Download ZIP** を選び、ダウンロードしたファイルを展開します。
+2. 展開先の `package.json` があるフォルダーでターミナルを開きます。
+3. 次のコマンドを実行します。
+
+```sh
+npm start
+```
+
+初回は指定されたバージョンの依存パッケージを取得し、エディターをビルドします。ブラウザーが自動で開かない場合は、ターミナルの **Local** に表示された URL を開いてください。**Word document** または **Markdown** を選ぶと書き始められます。終了するときは、作業を保存してからターミナルで **Ctrl+C** を押してください。
+
+プレビューは手元のパソコンで動作します。OS の印刷機能やファイル選択画面、システムを使った形式変換、AI サービスへのログインには[デスクトップアプリ](#folio-をダウンロード)をお使いください。
+
+### デスクトップアプリを起動する
 
 Node.js に加えて Git、Python 3.12 以降、Rust 1.93.1、[各 OS 用の Tauri ビルドツール](https://v2.tauri.app/start/prerequisites/)を用意します。同じフォルダーで次のコマンドを実行してください。
 
@@ -63,8 +76,8 @@ npm run desktop
 
 ## Studio とコマンドライン
 
-- **Studio** を追加すると、写真、動画、音声、CAD、3D モデリングなど 17 種類のツールを使えます。[ソースからビルド](engines/studio/README.md)するか、[同じバージョンのローカルパックを読み込みます](docs/guide.en.md#optional-studio-and-cli)。冒頭の画像は全ツールを追加した状態です。ブラウザーでのプレビューと Android 版には文書エディターのみが含まれます。
-- **CLI と MCP** を使うと、ウィンドウを開かずにファイルを処理できます。Apple シリコン搭載の Mac で[全ツールを含むパッケージ](docs/open-source-release.md#mac에서-전체-앱과-cli를-로컬로-빌드할-때)を作り、インストール時に CLI を選んでください。`folio doctor` で動作を確認し、まずは[専用フォルダーへの読み取りだけを許可](docs/cli.md)することをお勧めします。
+- **Studio** は上記のインストーラーに含まれています。ソースから実行する場合は、[エンジンをビルド](engines/studio/README.md)するか、[同じバージョンのパックを読み込んでください](docs/guide.en.md#optional-studio-and-cli)。ブラウザーでのプレビューと Android 版は文書編集専用です。
+- **CLI と MCP** はオプションです。Apple シリコン搭載の Mac で CLI やファイルの関連付けを設定する場合は、DMG の代わりに [Mac 用インストーラー PKG](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-macOS-arm64.pkg) を使います。インストール時に CLI を選び、まずは[専用フォルダーへの読み取りだけを許可](docs/cli.md)してください。
 - **AI 編集**は任意です。修正案を確認してから反映できます。文書の一部、添付ファイル、会話履歴、保存した指示が[選択した AI サービス](docs/agent-harness.md)に送信される場合があります。
 
 ## 開発に参加する
