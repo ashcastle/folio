@@ -74,7 +74,7 @@ jobs:
         if: env.VERSION && runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev build-essential rpm cpio xvfb xauth xdotool dbus-x11
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev build-essential rpm libarchive-tools xvfb xauth xdotool dbus-x11
       - name: Verify dependencies and all 17 engines
         if: env.VERSION
         run: |
@@ -119,23 +119,43 @@ jobs:
           mkdir installers "$RUNNER_TEMP/rpmcheck"
           cp src-tauri/target/release/bundle/deb/*.deb "installers/Folio-$VERSION-Linux-$ARCH.deb"
           cp src-tauri/target/release/bundle/rpm/*.rpm "installers/Folio-$VERSION-Linux-$ARCH.rpm"
+          set -x
           rpm -K installers/*.rpm
-          rpm2cpio installers/*.rpm | (cd "$RUNNER_TEMP/rpmcheck" && cpio -id --quiet)
+          bsdtar -xf installers/*.rpm -C "$RUNNER_TEMP/rpmcheck"
           sudo apt-get install -y ./installers/*.deb
           python3 scripts/check-installer.py /usr/lib
           python3 scripts/check-installer.py "$RUNNER_TEMP/rpmcheck/usr/lib"
-          exe=$(dpkg-deb -c installers/*.deb | awk '$NF ~ /^\.\/usr\/bin\/[^/]+$/ {print substr($NF,2)}')
+          exe=$(dpkg-deb -c installers/*.deb | awk '$NF ~ /^(\.\/|\/)?usr\/bin\/[^/]+$/ {sub(/^(\.\/|\/)?usr/, "/usr", $NF); print $NF}')
           test -x "$exe"
-          cmp "$exe" "$RUNNER_TEMP/rpmcheck$exe"
+          rpm_exe="$RUNNER_TEMP/rpmcheck$exe"
+          test -x "$rpm_exe"
+          python3 - "$exe" "$rpm_exe" <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+          deb, rpm = (Path(path).read_bytes() for path in sys.argv[1:])
+          # Tauri patches a single equal-length bundle marker at packaging time.
+          marker = b"__TAURI_BUNDLE_TYPE_VAR_"
+          if deb != rpm and not any(
+              deb[:m.start()] + marker + b"RPM" + deb[m.end():] == rpm
+              for m in re.finditer(marker + b"DEB", deb)
+          ):
+              raise ValueError("Unexpected executable difference between DEB and RPM")
+          PY
           export WEBKIT_DISABLE_DMABUF_RENDERER=1 LIBGL_ALWAYS_SOFTWARE=1
           xvfb-run -a dbus-run-session -- bash -euc '
-            "$1" &
-            pid=$!
-            trap "kill $pid || true" EXIT
-            timeout 60 xdotool search --sync --onlyvisible --name Folio
-            sleep 4
-            kill -0 "$pid"
-          ' bash "$exe"
+            for binary in "$@"; do
+              "$binary" &
+              pid=$!
+              trap "kill $pid || true" EXIT
+              timeout 60 xdotool search --sync --onlyvisible --name Folio
+              sleep 4
+              kill -0 "$pid"
+              kill "$pid"
+              wait "$pid" || true
+              trap - EXIT
+            done
+          ' bash "$exe" "$rpm_exe"
       - name: Attach verified installers to the draft only
         if: env.VERSION
         env:
