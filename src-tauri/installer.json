@@ -1,0 +1,14 @@
+{
+  "mainBinaryName": "Folio",
+  "bundle": {
+    "publisher": "Folio Contributors",
+    "shortDescription": "Local document, spreadsheet, presentation and PDF editor",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["English", "Korean", "Japanese", "SimpChinese"],
+        "compression": "zlib"
+      }
+    }
+  }
+}

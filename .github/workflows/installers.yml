@@ -1,0 +1,147 @@
+name: Desktop installers
+on:
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: GitHub release draft ID with the verified Studio ZIP
+        required: true
+        type: string
+      platform:
+        description: Runner to build
+        type: choice
+        options: [all, windows, linux, linux-arm]
+        default: all
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {id: windows, os: windows-2025, bundles: nsis, arch: x64}
+          - {id: linux, os: ubuntu-24.04, bundles: 'deb,rpm', arch: x64}
+          - {id: linux-arm, os: ubuntu-24.04-arm, bundles: 'deb,rpm', arch: arm64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      RUSTUP_TOOLCHAIN: '1.93.1'
+      PYTHONUTF8: '1'
+      NODE_OPTIONS: --max-old-space-size=4096
+      CARGO_PROFILE_RELEASE_LTO: 'false'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+      DRAFT: ${{ inputs.draft }}
+      ARCH: ${{ matrix.arch }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: inputs.platform == 'all' || inputs.platform == matrix.id
+        with:
+          persist-credentials: false
+      - name: Download pinned Studio data from the release draft
+        if: inputs.platform == 'all' || inputs.platform == matrix.id
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$DRAFT" =~ ^[0-9]+$ ]]
+          version=$(node -p "require('./package.json').officerRelease")
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          asset=$(gh api "repos/$GITHUB_REPOSITORY/releases/$DRAFT" | python -c '
+          import json,sys
+          r=json.load(sys.stdin)
+          assert r["draft"] and r["tag_name"]=="v"+sys.argv[1]
+          [asset]=[a for a in r["assets"] if a["name"]=="Folio-Studio-"+sys.argv[1]+".zip"]
+          print(asset["id"])' "$version")
+          gh api "repos/$GITHUB_REPOSITORY/releases/assets/$asset" -H "Accept: application/octet-stream" > "$RUNNER_TEMP/studio.zip"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        if: env.VERSION
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        if: env.VERSION
+        with:
+          python-version: '3.12'
+      - name: Prepare Linux package and graphical test tools
+        if: env.VERSION && runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev build-essential rpm cpio xvfb xauth xdotool dbus-x11
+      - name: Verify dependencies and all 17 engines
+        if: env.VERSION
+        run: |
+          rustup toolchain install 1.93.1 --profile minimal --no-self-update
+          cargo fetch --locked --manifest-path src-tauri/Cargo.toml
+          npm ci --no-audit --no-fund
+          npm run studio:install -- "$RUNNER_TEMP/studio.zip"
+          npm run studio:verify
+      - name: Build desktop packages
+        if: env.VERSION
+        run: |
+          npm run tauri -- build --ci --bundles ${{ matrix.bundles }} --config src-tauri/installer.json
+          git diff --exit-code
+      - name: Install and launch Windows package
+        if: env.VERSION && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = Get-Item src-tauri/target/release/bundle/nsis/*.exe
+          $dest = Join-Path $env:RUNNER_TEMP 'FolioTest'
+          $result = Start-Process $installer.FullName -ArgumentList "/S /D=$dest" -Wait -PassThru
+          if ($result.ExitCode -ne 0) { throw "Installer exit $($result.ExitCode)" }
+          python scripts/check-installer.py "$dest"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $bin = Get-ChildItem "$dest/*.exe" | Where-Object { $_.Name -notmatch 'unins' } | Sort-Object Length -Descending | Select-Object -First 1
+          $app = Start-Process $bin.FullName -PassThru
+          for ($i = 0; $i -lt 60; $i++) {
+            Start-Sleep 1
+            $app.Refresh()
+            if ($app.HasExited) { throw "Folio exited during startup" }
+            if ($app.MainWindowHandle -ne 0) { break }
+          }
+          if (!$app.MainWindowHandle) { throw 'No desktop window' }
+          Write-Host "Windows installer launched $($app.MainWindowTitle)"
+          $null = $app.CloseMainWindow()
+          if (!$app.WaitForExit(5000)) { $app.Kill() }
+          New-Item -ItemType Directory -Path installers
+          Copy-Item $installer.FullName "installers/Folio-$env:VERSION-Windows-x64.exe"
+      - name: Check RPM, install DEB and open the Linux window
+        if: env.VERSION && runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          mkdir installers "$RUNNER_TEMP/rpmcheck"
+          cp src-tauri/target/release/bundle/deb/*.deb "installers/Folio-$VERSION-Linux-$ARCH.deb"
+          cp src-tauri/target/release/bundle/rpm/*.rpm "installers/Folio-$VERSION-Linux-$ARCH.rpm"
+          rpm -K installers/*.rpm
+          rpm2cpio installers/*.rpm | (cd "$RUNNER_TEMP/rpmcheck" && cpio -id --quiet)
+          sudo apt-get install -y ./installers/*.deb
+          python3 scripts/check-installer.py /usr/lib
+          python3 scripts/check-installer.py "$RUNNER_TEMP/rpmcheck/usr/lib"
+          exe=$(dpkg-deb -c installers/*.deb | awk '$NF ~ /^\.\/usr\/bin\/[^/]+$/ {print substr($NF,2)}')
+          test -x "$exe"
+          cmp "$exe" "$RUNNER_TEMP/rpmcheck$exe"
+          export WEBKIT_DISABLE_DMABUF_RENDERER=1 LIBGL_ALWAYS_SOFTWARE=1
+          xvfb-run -a dbus-run-session -- bash -euc '
+            "$1" &
+            pid=$!
+            trap "kill $pid || true" EXIT
+            timeout 60 xdotool search --sync --onlyvisible --name Folio
+            sleep 4
+            kill -0 "$pid"
+          ' bash "$exe"
+      - name: Attach verified installers to the draft only
+        if: env.VERSION
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/$DRAFT" --jq '.draft')" = true
+          sha256sum installers/*
+          gh release upload "v$VERSION" installers/*

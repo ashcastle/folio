@@ -73,6 +73,7 @@ SCOPES = (
     "src-tauri/build.rs",
     "src-tauri/Info.plist",
     "src-tauri/tauri.conf.json",
+    "src-tauri/installer.json",
     "src-tauri/tauri.android.conf.json",
     "src-tauri/src",
     "src-tauri/icons",
