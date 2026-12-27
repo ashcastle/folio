@@ -1,0 +1,109 @@
+diff --git a/src/document_core/commands/table_ops.rs b/src/document_core/commands/table_ops.rs
+index 66d5f34..c1939e9 100644
+--- a/src/document_core/commands/table_ops.rs
++++ b/src/document_core/commands/table_ops.rs
+@@ -3808,6 +3808,59 @@ impl DocumentCore {
+         ))
+     }
+ 
++    /// 셀 경로의 마지막 표가 가진 배치 값만 읽는다.
++    pub fn table_placement_by_path(
++        &self,
++        sec: usize,
++        parent: usize,
++        path: &[(usize, usize, usize)],
++    ) -> Result<String, HwpError> {
++        let table = self.resolve_table_by_path(sec, parent, path)?;
++        Ok(serde_json::json!({
++            "treatAsChar": table.common.treat_as_char,
++            "horzOffset": table.common.horizontal_offset as i32,
++            "vertOffset": table.common.vertical_offset as i32,
++        }).to_string())
++    }
++
++    /// 중첩 표를 같은 소유 셀 안에서 옮긴다. 본문 문단끼리 교환하지 않고
++    /// 절대 위치를 적용하므로 미리보기 취소와 실행 취소가 같은 값을 복원한다.
++    pub fn set_nested_table_offset_by_path(
++        &mut self,
++        sec: usize,
++        parent: usize,
++        path: &[(usize, usize, usize)],
++        x: i32,
++        y: i32,
++    ) -> Result<(), HwpError> {
++        if path.len() < 2 {
++            return Err(HwpError::RenderError("중첩 표 경로가 필요합니다".to_string()));
++        }
++        let table = self.resolve_table_mut_by_cell_path(sec, parent, path)?;
++        if table.common.treat_as_char {
++            return Err(HwpError::RenderError("글자처럼 취급하는 표입니다".to_string()));
++        }
++        if table.common.horizontal_offset == x as u32 && table.common.vertical_offset == y as u32 {
++            return Ok(());
++        }
++        table.common.horizontal_offset = x as u32;
++        table.common.vertical_offset = y as u32;
++        patch_raw_ctrl_field(
++            &mut table.raw_ctrl_data,
++            common_obj_offsets::H_OFFSET,
++            &x.to_le_bytes(),
++        );
++        patch_raw_ctrl_field(
++            &mut table.raw_ctrl_data,
++            common_obj_offsets::V_OFFSET,
++            &y.to_le_bytes(),
++        );
++        self.document.sections[sec].raw_stream = None;
++        self.recompose_section(sec);
++        self.paginate_if_needed();
++        Ok(())
++    }
++
+     /// 표 위치 오프셋을 이동한다 (네이티브).
+     ///
+     /// treat_as_char(본문배치) 표의 경우, v_offset이 현재 줄 높이를 넘으면
+diff --git a/src/wasm_api.rs b/src/wasm_api.rs
+index c522847..a7c4c3c 100644
+--- a/src/wasm_api.rs
++++ b/src/wasm_api.rs
+@@ -5460,6 +5460,40 @@ impl HwpDocument {
+         .map_err(|e| e.into())
+     }
+ 
++    /// 가장 안쪽 표의 글자 취급 여부와 부호 있는 HWPUNIT 좌표를 읽는다.
++    #[wasm_bindgen(js_name = getTablePlacementByPath)]
++    pub fn get_table_placement_by_path(
++        &self,
++        section_idx: u32,
++        parent_para_idx: u32,
++        path_json: &str,
++    ) -> Result<String, JsValue> {
++        let path = parse_cell_path_arg(path_json)?;
++        self.table_placement_by_path(section_idx as usize, parent_para_idx as usize, &path)
++            .map_err(|e| e.into())
++    }
++
++    /// 본문 표를 건드리지 않고 지정한 중첩 표의 위치만 갱신한다.
++    #[wasm_bindgen(js_name = setNestedTableOffsetByPath)]
++    pub fn set_nested_table_offset(
++        &mut self,
++        section_idx: u32,
++        parent_para_idx: u32,
++        path_json: &str,
++        x: i32,
++        y: i32,
++    ) -> Result<(), JsValue> {
++        let path = parse_cell_path_arg(path_json)?;
++        self.set_nested_table_offset_by_path(
++            section_idx as usize,
++            parent_para_idx as usize,
++            &path,
++            x,
++            y,
++        )
++        .map_err(|e| e.into())
++    }
++
+     /// 표의 위치 오프셋(vertical_offset, horizontal_offset)을 이동한다.
+     ///
+     /// delta_h, delta_v: HWPUNIT 단위 이동량 (양수=오른쪽/아래, 음수=왼쪽/위)

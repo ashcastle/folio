@@ -1,0 +1,29 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Folio",
+        "width": 400,
+        "height": 800,
+        "minWidth": 0,
+        "minHeight": 0,
+        "decorations": true,
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "capabilities": [
+        "mobile"
+      ]
+    }
+  },
+  "bundle": {
+    "android": {
+      "minSdkVersion": 26,
+      "versionCode": 2026122601
+    },
+    "resources": [],
+    "fileAssociations": []
+  }
+}

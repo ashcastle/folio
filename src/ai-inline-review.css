@@ -1,0 +1,54 @@
+/* AI suggestions live in the document's original typography and table layout. */
+.tiptap .ai-inline-original { display: none !important; }
+.tiptap .ai-inline-preview { cursor: default; }
+.tiptap .ai-inline-preview del.ai-inline-delete,
+.ai-inline-comparison del.ai-inline-delete,
+.ai-inline-list-summary del.ai-inline-delete { background: #ffe8e5; color: #9b2525; text-decoration: line-through; text-decoration-thickness: 1px; }
+.tiptap .ai-inline-preview ins.ai-inline-insert,
+.ai-inline-comparison ins.ai-inline-insert,
+.ai-inline-list-summary ins.ai-inline-insert { background: #e2f3df; color: #165b20; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
+.tiptap .ai-inline-target { cursor: context-menu; }
+.tiptap .ai-inline-target.is-active { outline: none; }
+.tiptap .ai-inline-target.is-excluded { text-decoration: underline dotted #999; text-underline-offset: 3px; }
+.tiptap .ai-inline-format { box-shadow: inset 2px 0 #4d7dba; padding-left: 4px; }
+.tiptap .ai-inline-format-label,.tiptap .ai-inline-excluded-label { color: #666; font: 9px Tahoma,'Gulim',sans-serif; margin-left: 4px; vertical-align: super; }
+.tiptap .ai-inline-added-node { border-left: 2px solid #478d4c; }
+.tiptap .ai-inline-deleted-node { border-left: 2px solid #b3645c; }
+.tiptap .ai-inline-rejected-insertion { color: #666; font: 10px Tahoma,'Gulim',sans-serif; margin: 3px 0; }
+.ai-review-card.ai-inline-card { border: 1px solid #aca899; box-shadow: 1px 1px #fff; margin: 0; }
+.ai-inline-card .ai-review-card-title { padding: 3px 5px; }
+.ai-inline-comparison { background: #fff; padding: 6px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 130px; overflow: auto; font: 12px/1.55 Tahoma,'Gulim',sans-serif; }
+.ai-inline-note { padding: 3px 5px; color: #555; font-size: 10px; border-top: 1px solid #d4d0c8; }
+.ai-review-list-item.ai-inline-list-item { padding: 4px 3px; display: grid; grid-template-columns: 47px minmax(0,1fr); column-gap: 3px; }
+.ai-inline-list-item .ai-review-jump { margin: 0; }
+.ai-inline-list-item .ai-review-choice { align-self: start; margin-top: 2px; font-size: 10px; }
+.ai-inline-list-summary { grid-column: 1/-1; font-size: 10px; line-height: 1.5; margin-top: 3px; overflow-wrap: anywhere; max-height: 45px; overflow: hidden; color: #444; }
+.ai-inline-list-item.is-excluded .ai-inline-list-summary { opacity: .65; }
+@media print {
+  .tiptap .ai-inline-original { display: revert !important; }
+  .tiptap .ai-inline-preview { display: none !important; }
+}
+
+.tiptap .ai-inline-delete.ai-inline-number + .ai-inline-insert.ai-inline-number,
+.ai-inline-comparison .ai-inline-delete.ai-inline-number + .ai-inline-insert.ai-inline-number,
+.ai-inline-list-summary .ai-inline-delete.ai-inline-number + .ai-inline-insert.ai-inline-number { margin-left: .24em; }
+
+/* The default is the accepted result; deletion text appears only in Diff view. */
+.tiptap .ai-inline-view-result .ai-inline-clean-change { background: #edf6e9; color: inherit; text-decoration: none; }
+.tiptap .ai-inline-view-original .ai-inline-clean-change { background: #eef2f7; color: inherit; text-decoration: none; }
+.tiptap .ai-inline-view-result .ai-inline-clean-change.is-active,
+.tiptap .ai-inline-view-original .ai-inline-clean-change.is-active { background: #dce9f9; }
+.tiptap .ai-inline-clean-change.ai-inline-number { margin-left: 0; }
+.tiptap .ai-inline-change-marker { display: inline-block; padding: 0 3px; margin: 0 3px; border: 1px solid #a4adb5; background: #f4f3ed; color: #59616a; font: 9px/13px Tahoma,'Gulim',sans-serif; vertical-align: middle; white-space: nowrap; cursor: context-menu; }
+.tiptap .ai-inline-marker-slot { position: relative; height: 0; min-height: 0; margin: 0; padding: 0; overflow: visible; }
+.tiptap .ai-inline-marker-slot > .ai-inline-change-marker { position: absolute; right: 100%; top: 0; margin-right: 5px; }
+.tiptap .ai-inline-marker-row { height: 0; }
+.tiptap .ai-inline-marker-row > .ai-inline-marker-cell { height: 0; min-height: 0; line-height: 0; border: 0; padding: 0; overflow: visible; position: relative; }
+.tiptap .ai-inline-marker-cell > .ai-inline-change-marker { position: absolute; right: 100%; top: 0; margin-right: 5px; }
+.ai-inline-list-summary { max-height: 30px; }
+
+.tiptap .ai-inline-has-deletion { position: relative; }
+.tiptap .ai-inline-intext-delete-marker { position: absolute; right: 100%; top: 0; margin-right: 5px; }
+.tiptap .ai-inline-replaced-table { box-shadow: -3px 0 #7caa79; }
+.tiptap .ai-inline-replaced-table.is-active { box-shadow: -3px 0 #6b94c9; }
+.tiptap .ai-inline-table-label { font: 10px Tahoma,'Gulim',sans-serif; color: #555; margin: 5px 0; }

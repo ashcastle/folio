@@ -1,0 +1,16 @@
+name: 기능 제안 / Feature request
+description: Folio에서 더 쉽게 처리하고 싶은 작업을 알려 주세요.
+body:
+  - type: textarea
+    id: workflow
+    attributes:
+      label: 현재 작업 흐름 / Current workflow
+      description: "문서 종류와 지금 어려운 단계를 설명해 주세요. Use fictional data and avoid private attachments."
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 원하는 동작과 확인 방법 / Desired behavior and acceptance criteria
+    validations:
+      required: true

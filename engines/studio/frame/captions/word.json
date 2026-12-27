@@ -1,0 +1,14 @@
+{
+  "canvas/reading_metrics.rs": [
+    [".label(", "Reading metrics", "읽기 영역 측정", 1]
+  ],
+  "file_dialogs.rs": [
+    ["self.status(format!(", "No file dialog can open: {cause}", "파일 선택 창을 열 수 없습니다. {cause}", 1]
+  ],
+  "panes/nav.rs": [
+    ["Text::new(format!(", "{} results", "검색 결과 {}건", 1]
+  ],
+  "system_clipboard.rs": [
+    ["app.status(format!(", "Couldn't copy the picture: {e}", "그림을 복사하지 못했습니다. {e}", 1]
+  ]
+}

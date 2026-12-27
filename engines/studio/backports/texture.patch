@@ -1,0 +1,556 @@
+diff --git a/crates/engine/src/lib.rs b/crates/engine/src/lib.rs
+index 8ddbb26..3e06129 100644
+--- a/crates/engine/src/lib.rs
++++ b/crates/engine/src/lib.rs
+@@ -120,6 +120,7 @@ mod session_log;
+ pub mod session_marker;
+ pub mod set_cmds;
+ pub mod shader_parameters;
++pub mod shader_settings;
+ pub mod smart_masks;
+ mod solo;
+ mod stylized_lighting_params;
+diff --git a/crates/engine/src/painting.rs b/crates/engine/src/painting.rs
+index 660b26c..78826a1 100644
+--- a/crates/engine/src/painting.rs
++++ b/crates/engine/src/painting.rs
+@@ -1046,7 +1046,7 @@ impl Session {
+             if stroke.stencil.is_some() {
+                 self.discard_unused_stroke_mask(&stroke);
+             } else {
+-                self.doc = stroke.before;
++                self.doc.swap_content(&mut stroke.before);
+             }
+ 
+             return Ok(());
+diff --git a/crates/engine/src/path_tool.rs b/crates/engine/src/path_tool.rs
+index f6d8fb9..ced4f05 100644
+--- a/crates/engine/src/path_tool.rs
++++ b/crates/engine/src/path_tool.rs
+@@ -682,10 +682,10 @@ impl Session {
+ 
+         let stored = self.tool.path.editing.and_then(|(effect, index)| self.paths(effect)?.get(index));
+         let hidden_materials = self.path_visibility(stored);
+-        if let Some(draft) = self.path_draft.take() {
++        if let Some(mut draft) = self.path_draft.take() {
+             // Changed settings paint again from the document before the preview
+-            let preview = std::mem::replace(&mut self.doc, draft.base);
+-            self.changed_without_history(&preview);
++            self.doc.swap_content(&mut draft.base);
++            self.changed_without_history(&draft.base);
+             self.tool.path.editing = None;
+         }
+ 
+@@ -1056,9 +1056,9 @@ impl Session {
+ 
+     /// Stop editing a stored path (its changes are already applied) and clear the tool; a new path's preview is removed
+     pub fn stop_path_edit(&mut self) {
+-        if let Some(draft) = self.path_draft.take() {
+-            let preview = std::mem::replace(&mut self.doc, draft.base);
+-            self.changed_without_history(&preview);
++        if let Some(mut draft) = self.path_draft.take() {
++            self.doc.swap_content(&mut draft.base);
++            self.changed_without_history(&draft.base);
+         }
+         if self.tool.path.editing.is_some() {
+             self.tool.path.clear();
+diff --git a/crates/engine/src/polygon_fill.rs b/crates/engine/src/polygon_fill.rs
+index 6e3f821..b013398 100644
+--- a/crates/engine/src/polygon_fill.rs
++++ b/crates/engine/src/polygon_fill.rs
+@@ -303,7 +303,8 @@ impl Session {
+         }
+ 
+         let texture_set = drag.ts;
+-        let previous = std::mem::replace(&mut self.doc, drag.before.clone());
++        let mut previous = drag.before.clone();
++        self.doc.swap_content(&mut previous);
+         if let Some(masks) = &drag.quick_mask_before {
+             self.quick_mask.masks = masks.clone();
+             self.quick_mask.revision = self.quick_mask.revision.wrapping_add(1);
+diff --git a/crates/engine/src/session.rs b/crates/engine/src/session.rs
+index 46472aa..3da9628 100644
+--- a/crates/engine/src/session.rs
++++ b/crates/engine/src/session.rs
+@@ -15,6 +15,7 @@ use texturecraft_texel::TILE;
+ 
+ pub use crate::display_padding::DisplayPadding;
+ use crate::fill_mode::FillMode;
++use crate::shader_settings::ShaderSettings;
+ pub use crate::stencil_look::StencilLook;
+ use crate::{EngineError, Result};
+ 
+@@ -38,6 +39,15 @@ pub struct Document {
+     pub(crate) painted_regions: BTreeMap<usize, crate::bake::PaintedRegion>,
+ }
+ 
++impl Document {
++    /// Restore a layer or paint snapshot without rolling back either settings panel
++    pub(crate) fn swap_content(&mut self, snapshot: &mut Self) {
++        std::mem::swap(self, snapshot);
++        // Invalidation compares the displaced document against the restored one. Both use the live display
++        self.project.display.clone_from(&snapshot.project.display);
++    }
++}
++
+ mod display_stroke_end;
+ mod released_dab;
+ 
+@@ -613,6 +623,8 @@ pub struct Session {
+     pub caches: Vec<SetCache>,
+     pub(crate) undo: VecDeque<(String, Document)>,
+     pub(crate) redo: Vec<(String, Document)>,
++    pub(crate) shader_undo: VecDeque<ShaderSettings>,
++    pub(crate) shader_redo: Vec<ShaderSettings>,
+     /// New undo steps so far: it moves even when a full history keeps its length
+     steps_added: u64,
+     /// Set by [`crate::execute`] from a command's `merge` param: its edits continue the previous
+@@ -762,6 +774,8 @@ impl Session {
+             caches,
+             undo: VecDeque::new(),
+             redo: Vec::new(),
++            shader_undo: VecDeque::new(),
++            shader_redo: Vec::new(),
+             steps_added: 0,
+             merge_edits: false,
+             tool: ToolState::default(),
+@@ -1515,9 +1529,9 @@ impl Session {
+ 
+     /// Exchange a history snapshot with the live document, preserving both on failure.
+     fn switch_document(&mut self, snapshot: &mut Document) -> Result<()> {
+-        std::mem::swap(&mut self.doc, snapshot);
++        self.doc.swap_content(snapshot);
+         if let Err(error) = self.after_history(snapshot) {
+-            std::mem::swap(&mut self.doc, snapshot);
++            self.doc.swap_content(snapshot);
+             return Err(error);
+         }
+ 
+@@ -1602,15 +1616,24 @@ impl Session {
+     /// Points tool images at a resource's name on this side of an undone or redone rename
+     fn follow_renamed_resources(&mut self, other: &Document) {
+         let names: Vec<String> = self.tool_images_mut().map(|name| name.clone()).collect();
+-        let renames: Vec<(String, String)> = names
+-            .into_iter()
+-            .filter(|name| !self.doc.resources.contains_key(name))
+-            .filter_map(|name| {
+-                let bytes = other.resources.get(&name)?;
+-                let to = self.doc.resources.iter().find(|(_, here)| Arc::ptr_eq(here, bytes)).map(|(here, _)| here.clone())?;
+-                Some((name, to))
+-            })
+-            .collect();
++        let renamed = |name: &str| {
++            let bytes = other.resources.get(name)?;
++            self.doc.resources.iter().find(|(_, here)| Arc::ptr_eq(here, bytes)).map(|(here, _)| here.clone())
++        };
++        let display = &mut self.doc.project.display;
++        // Only a history step that removes the image should break the link to a future reimport
++        if let Some(name) = display.environment_resource()
++            && other.resources.contains_key(name)
++            && !self.doc.resources.contains_key(name)
++        {
++            display.environment = renamed(name).map_or_else(
++                || texturecraft_core::project::DisplaySettings::default().environment,
++                |to| format!("{}{to}", texturecraft_core::project::ENV_RESOURCE_PREFIX),
++            );
++        }
++
++        let renames: Vec<(String, String)> =
++            names.into_iter().filter(|name| !self.doc.resources.contains_key(name)).filter_map(|name| renamed(&name).map(|to| (name, to))).collect();
+ 
+         for (name, to) in renames {
+             for tool_image in self.tool_images_mut().filter(|tool_image| **tool_image == name) {
+diff --git a/crates/engine/src/shader_settings.rs b/crates/engine/src/shader_settings.rs
+new file mode 100644
+index 0000000..bc7d2f3
+--- /dev/null
++++ b/crates/engine/src/shader_settings.rs
+@@ -0,0 +1,76 @@
++//! The built-in shader's undo steps contain only the fields edited in Shader Settings.
++
++use serde::Serialize;
++use texturecraft_core::project::DisplaySettings;
++
++use crate::{EngineError, Result, Session};
++
++/// The shader subset of `display.set`, independent of lighting, camera and post effects.
++#[derive(Clone, Copy, PartialEq, Serialize)]
++#[serde(rename_all = "camelCase")]
++pub struct ShaderSettings {
++    pub ao_intensity: f32,
++    pub spec_gloss: bool,
++    pub ior: f32,
++    pub ior_specular: bool,
++    pub scatter_color: [f32; 3],
++    pub scatter_radius: f32,
++    pub displacement: bool,
++    pub parallax: bool,
++}
++
++impl From<&DisplaySettings> for ShaderSettings {
++    fn from(display: &DisplaySettings) -> Self {
++        Self {
++            ao_intensity: display.ao_intensity,
++            spec_gloss: display.spec_gloss,
++            ior: display.ior,
++            ior_specular: display.ior_specular,
++            scatter_color: display.scatter_color,
++            scatter_radius: display.scatter_radius,
++            displacement: display.displacement,
++            parallax: display.parallax,
++        }
++    }
++}
++
++impl ShaderSettings {
++    fn apply(self, display: &mut DisplaySettings) {
++        display.ao_intensity = self.ao_intensity;
++        display.spec_gloss = self.spec_gloss;
++        display.ior = self.ior;
++        display.ior_specular = self.ior_specular;
++        display.scatter_color = self.scatter_color;
++        display.scatter_radius = self.scatter_radius;
++        display.displacement = self.displacement;
++        display.parallax = self.parallax;
++    }
++}
++
++impl Session {
++    pub(crate) fn record_shader_edit(&mut self, before: ShaderSettings) {
++        if !self.merge_edits || self.shader_undo.is_empty() || !self.shader_redo.is_empty() {
++            self.shader_undo.push_back(before);
++            let excess = crate::history_limit::excess_steps(self.shader_undo.len());
++            self.shader_undo.drain(..excess);
++        }
++        self.shader_redo.clear();
++        self.mark_modified();
++    }
++
++    pub(crate) fn undo_shader(&mut self) -> Result<()> {
++        let previous = self.shader_undo.pop_back().ok_or_else(|| EngineError::Other("nothing to undo".into()))?;
++        self.shader_redo.push(ShaderSettings::from(&self.doc.project.display));
++        previous.apply(&mut self.doc.project.display);
++        self.mark_modified();
++        Ok(())
++    }
++
++    pub(crate) fn redo_shader(&mut self) -> Result<()> {
++        let next = self.shader_redo.pop().ok_or_else(|| EngineError::Other("nothing to redo".into()))?;
++        self.shader_undo.push_back(ShaderSettings::from(&self.doc.project.display));
++        next.apply(&mut self.doc.project.display);
++        self.mark_modified();
++        Ok(())
++    }
++}
+diff --git a/crates/engine/src/view_cmds.rs b/crates/engine/src/view_cmds.rs
+index 6f84dc3..f401b70 100644
+--- a/crates/engine/src/view_cmds.rs
++++ b/crates/engine/src/view_cmds.rs
+@@ -7,6 +7,7 @@ use texturecraft_core::{BakedMap, Channel, EnvAlignment, ShadowMode, ToneMapping
+ use crate::commands::{CommandSpec, always, bad, boolp, can_redo, can_undo, color_param, f32p, strp, u64p, vec3};
+ use crate::frame_target::FrameTarget;
+ use crate::session::ViewMode;
++use crate::shader_settings::ShaderSettings;
+ use crate::{Result, Session, cmd};
+ 
+ /// The farthest depth-of-field focus distance, in world units
+@@ -79,6 +80,30 @@ pub fn specs() -> Vec<CommandSpec> {
+ 
+ pub(crate) fn edit_specs() -> Vec<CommandSpec> {
+     vec![
++        cmd!(
++            "shader.undo",
++            "Undo shader settings",
++            [],
++            None,
++            "{}",
++            |s| if s.shader_undo.is_empty() { Err("nothing to undo".into()) } else { Ok(()) },
++            |s, _| {
++                s.undo_shader()?;
++                Ok(json!(ShaderSettings::from(&s.doc.project.display)))
++            }
++        ),
++        cmd!(
++            "shader.redo",
++            "Redo shader settings",
++            [],
++            None,
++            "{}",
++            |s| if s.shader_redo.is_empty() { Err("nothing to redo".into()) } else { Ok(()) },
++            |s, _| {
++                s.redo_shader()?;
++                Ok(json!(ShaderSettings::from(&s.doc.project.display)))
++            }
++        ),
+         cmd!(
+             "edit.undo",
+             "Undo",
+@@ -321,9 +346,7 @@ fn display(s: &mut Session, p: &Value) -> Result<Value> {
+     let scatter_color = color_param("display.set", p, "scatterColor")?;
+     let (environment_before, rotation_before_degrees) = (s.doc.project.display.environment.clone(), s.doc.project.display.env_rotation);
+     let settings = &mut s.doc.project.display;
+-    let (ior_before, ior_specular_before, spec_gloss_before) = (settings.ior, settings.ior_specular, settings.spec_gloss);
+-    let (ao_intensity_before, scatter_color_before, scatter_radius_before) = (settings.ao_intensity, settings.scatter_color, settings.scatter_radius);
+-    let (parallax_before, displacement_before) = (settings.parallax, settings.displacement);
++    let shader_before = ShaderSettings::from(&*settings);
+ 
+     if let Some(picked) = environment {
+         settings.environment = picked;
+@@ -388,24 +411,14 @@ fn display(s: &mut Session, p: &Value) -> Result<Value> {
+         }
+     }
+ 
+-    // The settings the Shader Settings panel edits are saved with the project; the viewport's own settings are not
+-    let saved_settings_changed = settings.ior_specular != ior_specular_before
+-        || settings.ior != ior_before
+-        || settings.spec_gloss != spec_gloss_before
+-        || settings.ao_intensity != ao_intensity_before
+-        || settings.scatter_color != scatter_color_before
+-        || settings.scatter_radius != scatter_radius_before
+-        || settings.parallax != parallax_before
+-        || settings.displacement != displacement_before;
+-
+     // The field of view applies to the view only when set (a saved camera keeps its own)
+     if f32p(p, "fov").is_some() {
+         s.camera.fov = s.doc.project.display.fov;
+     }
+ 
+     relight_environment(s, &environment_before, rotation_before_degrees);
+-    if saved_settings_changed {
+-        s.mark_modified();
++    if ShaderSettings::from(&s.doc.project.display) != shader_before {
++        s.record_shader_edit(shader_before);
+     } else {
+         s.revision = s.revision.wrapping_add(1);
+     }
+diff --git a/crates/engine/tests/it/filter_light.rs b/crates/engine/tests/it/filter_light.rs
+index 1e91c78..f8f4423 100644
+--- a/crates/engine/tests/it/filter_light.rs
++++ b/crates/engine/tests/it/filter_light.rs
+@@ -209,6 +209,23 @@ fn environment_lighting_follows_the_viewport_environment() {
+     assert!(center(&mut s)[0] > night[0], "exposure brightens it");
+ }
+ 
++#[test]
++fn undo_keeps_an_unchanged_sets_environment_composite() {
++    let mut s = Session::new_project("t", primitives::material_ball(), "builtin:material_ball", None, SIZE).unwrap();
++    execute(&mut s, "textureSet.select", &json!({"ts": 1})).unwrap();
++    execute(&mut s, "layer.add.fill", &json!({})).unwrap();
++    add_filter(&mut s, json!({"filter": "bakedLightingEnvironment"}));
++    execute(&mut s, "textureSet.select", &json!({"ts": 0})).unwrap();
++    execute(&mut s, "layer.add.paint", &json!({})).unwrap();
++    execute(&mut s, "display.set", &json!({"environment": "Night"})).unwrap();
++    s.update();
++    let revision = s.caches[1].material_revision;
++
++    s.undo().unwrap();
++
++    assert_eq!(s.caches[1].material_revision, revision, "undoing another set's layer leaves the relit set alone");
++}
++
+ #[test]
+ fn reimporting_the_selected_environment_relights_the_composite() {
+     let mut session = session();
+@@ -231,6 +248,12 @@ fn reimporting_the_selected_environment_relights_the_composite() {
+ 
+     execute(&mut session, "resource.remove", &json!({"name": name})).unwrap();
+     let fallback = sample(&mut session);
++
++    // Undoing an unrelated layer keeps the missing image reference available for reimport
++    execute(&mut session, "layer.add.paint", &json!({})).unwrap();
++    session.undo().unwrap();
++    assert_eq!(session.doc.project.display.environment_resource(), Some(name.as_str()));
++
+     let replacement = session.import_resource_bytes("lighting.png", image_bytes([0, 255, 0])).unwrap();
+     let green = sample(&mut session);
+ 
+diff --git a/crates/engine/tests/it/ior_specular.rs b/crates/engine/tests/it/ior_specular.rs
+index 239e6c0..4a2cca1 100644
+--- a/crates/engine/tests/it/ior_specular.rs
++++ b/crates/engine/tests/it/ior_specular.rs
+@@ -13,6 +13,80 @@ fn session() -> Session {
+     Session::new_project("Ior", primitives::sphere(1.0, 16, 8), "builtin:sphere", None, 128).unwrap()
+ }
+ 
++#[test]
++fn undoing_a_stroke_keeps_the_current_shader_and_display() {
++    let mut session = session();
++    execute(&mut session, "layer.add.paint", &json!({})).unwrap();
++    let before = session.history_labels();
++    session.begin_stroke_uv([0.5, 0.5].into(), 1.0).unwrap();
++    session.end_stroke().unwrap();
++    let painted = session.history_labels();
++    assert_ne!(before, painted);
++    execute(&mut session, "display.set", &json!({"ior": 2.0, "environment": "Night", "exposure": 2.0, "postEffects": true})).unwrap();
++    let edited = session.doc.project.display.clone();
++
++    session.undo().unwrap();
++
++    assert_eq!(session.history_labels(), before);
++    assert_eq!(session.doc.project.display, edited);
++
++    execute(&mut session, "display.set", &json!({"exposure": -1.0})).unwrap();
++    session.redo().unwrap();
++
++    assert_eq!(session.history_labels(), painted);
++    assert_eq!(session.doc.project.display.env_exposure, -1.0);
++    assert_eq!(session.doc.project.display.ior, edited.ior);
++}
++
++#[test]
++fn shader_history_leaves_layers_and_lighting_alone() {
++    let mut session = session();
++    let initial = session.doc.project.display.ior;
++    execute(&mut session, "display.set", &json!({"ior": 1.8})).unwrap();
++    execute(&mut session, "display.set", &json!({"ior": 2.0, "merge": true})).unwrap();
++    execute(&mut session, "layer.add.fill", &json!({})).unwrap();
++    let layer = session.selected_layer();
++    execute(&mut session, "display.set", &json!({"environment": "Night"})).unwrap();
++
++    execute(&mut session, "shader.undo", &json!({})).unwrap();
++
++    assert_eq!(session.doc.project.display.ior, initial);
++    assert_eq!(session.doc.project.display.environment, "Night");
++    assert_eq!(session.selected_layer(), layer);
++    assert!(session.can_undo());
++    assert!(execute(&mut session, "shader.undo", &json!({})).is_err());
++
++    session.undo().unwrap();
++    execute(&mut session, "shader.redo", &json!({})).unwrap();
++
++    assert_eq!(session.doc.project.display.ior, 2.0);
++    assert!(session.can_redo());
++    execute(&mut session, "shader.undo", &json!({})).unwrap();
++    execute(&mut session, "display.set", &json!({"parallax": true})).unwrap();
++    assert!(execute(&mut session, "shader.redo", &json!({})).is_err());
++}
++
++#[test]
++fn environment_follows_renames_and_falls_back_when_undo_removes_the_image() {
++    let mut session = session();
++    execute(&mut session, "display.set", &json!({"environment": "Night"})).unwrap();
++    let png = texturecraft_formats::gray16_png(1, 1, [0.5].into_iter()).unwrap();
++    let name = session.import_resource_bytes("sky.png", png).unwrap();
++    let renamed = execute(&mut session, "resource.rename", &json!({"name": name, "to": "sunset"})).unwrap()["name"].as_str().unwrap().to_string();
++    execute(&mut session, "display.set", &json!({"environment": format!("resource:{renamed}"), "exposure": 1.0})).unwrap();
++
++    session.undo().unwrap();
++    assert_eq!(session.doc.project.display.environment_resource(), Some(name.as_str()));
++    session.redo().unwrap();
++    assert_eq!(session.doc.project.display.environment_resource(), Some(renamed.as_str()));
++    session.undo().unwrap();
++    session.undo().unwrap();
++
++    let display = &session.doc.project.display;
++    assert!(texturecraft_engine::core::project::ENVIRONMENTS.contains(&display.environment.as_str()));
++    assert_eq!(display.env_exposure, 1.0);
++}
++
+ fn opt_in(session: &mut Session) {
+     execute(session, "display.set", &json!({"iorSpecular": true, "ior": IOR})).unwrap();
+ }
+diff --git a/crates/engine/tests/it/path_tool.rs b/crates/engine/tests/it/path_tool.rs
+index aa2e5dc..8dc48a0 100644
+--- a/crates/engine/tests/it/path_tool.rs
++++ b/crates/engine/tests/it/path_tool.rs
+@@ -272,8 +272,10 @@ fn undo_while_placing_removes_the_preview_only() {
+     execute(&mut s, "tool.path", &json!({"points": [[140, 210], [200, 180], [260, 210]], "commit": true})).unwrap();
+     let steps = s.history_labels().len();
+     execute(&mut s, "tool.path", &json!({"points": [[140, 260], [200, 250], [260, 260]]})).unwrap();
++    execute(&mut s, "display.set", &json!({"ior": 2.0})).unwrap();
+     execute(&mut s, "edit.undo", &Value::Null).unwrap();
+     s.update();
++    assert_eq!(s.doc.project.display.ior, 2.0);
+     assert!(!red_at(&s, 200.0, 250.0), "the preview is gone");
+     assert!(red_at(&s, 200.0, 180.0), "the applied path stays");
+     assert_eq!(s.history_labels().len(), steps);
+diff --git a/crates/ui-egui/src/shader_settings.rs b/crates/ui-egui/src/shader_settings.rs
+index a038ab4..38a4ae8 100644
+--- a/crates/ui-egui/src/shader_settings.rs
++++ b/crates/ui-egui/src/shader_settings.rs
+@@ -114,9 +114,9 @@ fn display_slider(app: &mut TextureCraftApp, ui: &mut Ui, key: &str, value: f32,
+     }
+     let shown = field.show(ui);
+     let events: Vec<_> = shown.edit.events.iter().cloned().collect();
+-    // `display.set` takes no merge flag
+-    for (value, _merge) in crate::edit_merge::merged(ui.ctx(), &events) {
+-        app.run("display.set", json!({ key: value }));
++    // One continuous drag belongs to a single shader undo step.
++    for (value, merge) in crate::edit_merge::merged(ui.ctx(), &events) {
++        app.run("display.set", json!({ key: value, "merge": merge }));
+     }
+ }
+ 
+@@ -133,8 +133,11 @@ fn display_checkbox(app: &mut TextureCraftApp, ui: &mut Ui, key: &str, label: &s
+ fn header(app: &mut TextureCraftApp, ui: &mut Ui) {
+     // Undo and Redo share the row's width in equal halves
+     let _ = Row::new().fill_width().show(ui, |ui, _| {
+-        for label in ["Undo", "Redo"] {
+-            let _ = Button::new(tr(label)).fill_weight(1.0).enabled(false).tooltip(unavailable()).show(ui);
++        for (command, label) in [("shader.undo", "Undo"), ("shader.redo", "Redo")] {
++            let enabled = crate::menus::enabled(app, command);
++            if Button::new(tr(label)).fill_weight(1.0).enabled(enabled).show(ui).clicked() {
++                app.run(command, json!({}));
++            }
+         }
+     });
+ 
+@@ -202,7 +205,7 @@ fn shader_parameters(app: &mut TextureCraftApp, ui: &mut Ui) {
+ 
+         let description = tr("Color of the light that travels under the surface (each channel goes as far as its value)");
+         if let Some(edit) = color_bar(app, ui, tr("Scatter color"), Some(description), display.scatter_color, ColorPopoverKind::Hanging) {
+-            app.run("display.set", json!({"scatterColor": edit.color}));
++            app.run("display.set", json!({"scatterColor": edit.color, "merge": edit.merge}));
+         }
+     });
+ }
+diff --git a/crates/ui-egui/tests/it/side_panels.rs b/crates/ui-egui/tests/it/side_panels.rs
+index c7af9ef..ae12658 100644
+--- a/crates/ui-egui/tests/it/side_panels.rs
++++ b/crates/ui-egui/tests/it/side_panels.rs
+@@ -165,6 +165,45 @@ fn the_log_tabs_show_one_channel_each() {
+     assert!(!log_lists(&harness, "[Project] Saved /somewhere/project.tcraft"));
+ }
+ 
++#[test]
++fn shader_buttons_undo_and_redo_a_whole_slider_drag() {
++    let mut harness = app();
++    // A project template can supply a finite scatter color beyond the slider range
++    let scatter = [2.0, 0.5, 0.5];
++    harness.state_mut().session.doc.project.display.scatter_color = scatter;
++    click_rail(&mut harness, "Shader Settings");
++    harness.get_by_role_and_label(Role::Slider, "Index of refraction").scroll_to_me();
++    harness.run_steps(SETTLE_FRAMES);
++    let original = harness.state().session.doc.project.display.ior;
++    let slider = harness.get_by_role_and_label(Role::Slider, "Index of refraction").rect();
++    let track = |fraction: f32| egui::pos2(slider.left() + slider.width() * fraction, slider.center().y);
++
++    harness.drag_at(track(0.08));
++    harness.run_steps(2);
++    for offset in [0.30, 0.56, 0.85] {
++        harness.hover_at(track(offset));
++        harness.run_steps(2);
++    }
++    harness.drop_at(track(0.85));
++    harness.run_steps(SETTLE_FRAMES);
++    let dragged = harness.state().session.doc.project.display.ior;
++    assert_ne!(dragged, original, "drag on {slider:?}");
++    assert_eq!(harness.state().session.doc.project.display.scatter_color, scatter, "an IOR edit preserves the template's scatter color");
++
++    let undo = harness.get_by_role_and_label(Role::Button, "Undo");
++    assert!(!undo.accesskit_node().is_disabled());
++    undo.focus();
++    harness.run_steps(SETTLE_FRAMES);
++    harness.key_press(egui::Key::Space);
++    harness.run_steps(SETTLE_FRAMES);
++
++    assert_eq!(harness.state().session.doc.project.display.ior, original);
++    assert!(harness.get_by_role_and_label(Role::Button, "Undo").accesskit_node().is_disabled());
++    harness.get_by_role_and_label(Role::Button, "Redo").click();
++    harness.run_steps(SETTLE_FRAMES);
++    assert_eq!(harness.state().session.doc.project.display.ior, dragged);
++}
++
+ #[test]
+ fn a_shader_edit_marks_the_project_modified() {
+     let mut harness = app();

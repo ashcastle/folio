@@ -1,0 +1,37 @@
+// This iframe has its own locale and bundle. Only look up Folio control text,
+// never workbook names, font choices, cell text or drawing properties.
+const english={
+  'Folio 스프레드시트':'Folio Spreadsheet','서식':'Format','글꼴':'Font','글자 크기':'Font size',
+  '굵게':'Bold','기울임':'Italic','밑줄':'Underline','왼쪽 정렬':'Align left','가운데 정렬':'Center','오른쪽 정렬':'Align right',
+  '자동 줄 바꿈':'Wrap text','셀 병합':'Merge cells','백분율':'Percentage','쉼표 스타일':'Comma style','모든 테두리':'All borders',
+  '채우기 색':'Fill color','글자 색':'Text color','그림 삽입':'Insert picture','차트 삽입':'Insert chart',
+  '개체 편집':'Edit objects','개체 선택':'Select object','이 시트의 그림과 차트':'Pictures and charts on this sheet',
+  '그림 편집…':'Edit picture…','차트 편집…':'Edit chart…','그림 바꾸기…':'Change picture…','데이터 선택…':'Select data…',
+  '복사':'Copy','잘라내기':'Cut','복제':'Duplicate','맨 앞으로':'Bring to front','맨 뒤로':'Send to back','삭제':'Delete',
+  '셀을 선택하세요':'Select a cell','데이터 범위':'Data range','선택 완료':'Use selection','취소':'Cancel','닫기':'Close','회전 ↻':'Rotate ↻',
+  '차트 편집':'Edit chart','그림 편집':'Edit picture','차트':'Chart','제목':'Title','종류':'Type','범례':'Legend','배치':'Layout',
+  '세로 막대':'Column','가로 막대':'Bar','꺾은선':'Line','영역':'Area','원형':'Pie','도넛':'Doughnut','분산형':'Scatter','방사형':'Radar',
+  '혼합형':'Combo','3차원':'3D','거품형':'Bubble','주식형':'Stock','보조 원형':'Pie of pie',
+  '숨기기':'Hide','왼쪽':'Left','위쪽':'Top','오른쪽':'Right','아래쪽':'Bottom','기본':'Default','누적':'Stacked','100% 누적':'100% stacked',
+  '데이터 레이블':'Data labels','가로축':'X axis','세로축':'Y axis','데이터':'Data','시트':'Sheet','범위':'Range','셀 선택':'Select cells',
+  '계열':'Series','열 기준':'By column','행 기준':'By row','첫 행은 제목':'First row headers','첫 열은 제목':'First column headers',
+  '첫 열은 항목':'First column labels','첫 행은 항목':'First row labels','기존 계열 유지':'Keep existing series','예) A1:B5':'e.g. A1:B5',
+  '그림':'Picture','회전 (°)':'Rotation (°)','불투명도 (%)':'Opacity (%)','좌우 뒤집기':'Flip horizontally','상하 뒤집기':'Flip vertically',
+  '자르기 (%)':'Crop (%)','원래 그림으로':'Reset picture','설명':'Description','대체 텍스트':'Alt text',
+  '위치와 크기 (px)':'Position and size (px)','너비':'Width','높이':'Height','가로 위치':'X position','세로 위치':'Y position',
+  '가로세로 비율 고정':'Lock aspect ratio','셀과 함께 이동':'Move with cells','셀과 함께 이동 및 크기 조절':'Move and size with cells',
+  '위치와 크기 고정':'Fixed position and size','이름':'Name','삽입':'Insert','적용':'Apply',
+  '이름을 입력하세요.':'Enter a name.','자르고 남은 너비와 높이가 있어야 합니다.':'Leave some of the picture visible after cropping.',
+  '데이터 범위를 선택하세요.':'Select a data range.','계열 개수를 바꾸려면 새 차트 종류를 선택하세요.':'Select a new chart type to change the number of series.',
+  '원형 차트는 한 계열만 선택하세요. 여러 계열은 도넛을 선택하세요.':'Select one series for a pie chart. Use a doughnut chart for multiple series.',
+  '분산형 차트의 가로축에는 숫자를 선택하세요.':'Select numbers for the X axis of a scatter chart.',
+  '너비와 높이는 0보다 커야 합니다.':'Width and height must be greater than zero.',
+  '데이터 시트를 선택하세요.':'Select a worksheet.','데이터 범위가 시트를 벗어납니다.':'The data range is outside the sheet.',
+  '제목과 항목을 제외한 숫자 셀이 필요합니다.':'Include numeric cells in addition to headers and labels.',
+  '계열 32개, 항목 5,000개, 숫자 셀 50,000개 이내로 선택하세요.':'Select up to 32 series, 5,000 categories and 50,000 numeric cells.',
+  '선택한 범위에 숫자가 없습니다.':'The selected range contains no numbers.',
+  'Excel 범위를 읽지 못했습니다.':'Enter a valid cell range.','Excel 범위를 벗어났습니다.':'The range is outside the worksheet.',
+};
+export type SheetLabel=keyof typeof english;
+export const sheetLabel=(key:SheetLabel)=>document.documentElement.lang==='en'?english[key]:key;
+export const sheetControlText=(name:string)=>Object.hasOwn(english,name)?sheetLabel(name as SheetLabel):name;

@@ -1,0 +1,33 @@
+name: 오류 신고 / Bug report
+description: 편집, 저장, 설치 또는 빌드 문제를 재현할 수 있도록 알려 주세요.
+body:
+  - type: markdown
+    attributes:
+      value: "개인 문서, 서명·인감, 인증키, 계정 경로는 올리지 마세요. 보안 문제는 SECURITY.md의 비공개 경로를 사용하세요. Use only synthetic examples. Report vulnerabilities privately."
+  - type: input
+    id: version
+    attributes:
+      label: 버전과 사용 환경 / Version and environment
+      placeholder: "0.1.0-beta.1, macOS arm64, document-only, Korean IME"
+    validations:
+      required: true
+  - type: input
+    id: area
+    attributes:
+      label: 편집기 또는 명령 / Editor or command
+      placeholder: "XLSX, HWPX, PDF, CLI…"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 새 문서에서 재현하는 순서 / Steps from a new file
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 예상한 결과와 실제 결과 / Expected and observed results
+      description: "저장 후 다시 열어도 같은지 적어 주세요. If relevant, note what changed after reopening."
+    validations:
+      required: true

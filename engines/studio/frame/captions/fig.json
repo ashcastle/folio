@@ -1,0 +1,14 @@
+{
+  "dialogs/branch_ui.rs": [
+    ["Window::new(", "Review and merge", "검토 및 병합", 1]
+  ],
+  "dialogs/version_compare.rs": [
+    ["Window::new(", "Compare versions", "버전 비교", 1]
+  ],
+  "panels/dev_compare.rs": [
+    ["Window::new(", "Compare changes", "변경 내용 비교", 1]
+  ],
+  "windows.rs": [
+    ["app.toast(format!(", "Internal error (please report): {msg}", "내부 오류가 발생했습니다. {msg}", 1]
+  ]
+}

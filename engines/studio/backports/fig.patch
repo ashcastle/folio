@@ -1,0 +1,79 @@
+diff --git a/crates/format/src/rest/text.rs b/crates/format/src/rest/text.rs
+index 1d59ba3..12f7822 100644
+--- a/crates/format/src/rest/text.rs
++++ b/crates/format/src/rest/text.rs
+@@ -14,6 +14,8 @@ use super::props::{flag, len, num, paints, text};
+ 
+ /// Most characters read from one text node.
+ const MAX_CHARS: usize = 1 << 20;
++/// The most bytes the styles of one text's runs hold together (each run owns its style).
++const MAX_RUN_STYLE_BYTES: usize = 64 << 20;
+ 
+ /// The text content of a TEXT node.
+ pub(super) fn text_data(cx: &mut Ctx, v: &Value) -> TextData {
+@@ -266,8 +268,12 @@ fn runs(cx: &mut Ctx, v: &Value, td: &TextData) -> Vec<StyleRun> {
+         per_char.push(ids.get(unit).copied().unwrap_or(0));
+         unit += ch.len_utf16();
+     }
+-    let mut styles: BTreeMap<u64, TextStyle> = BTreeMap::new();
++    let mut styles: BTreeMap<u64, (TextStyle, usize)> = BTreeMap::new();
+     let mut out: Vec<StyleRun> = Vec::new();
++    // Every run owns a copy of its style (a long link included): the copies together stay within
++    // `MAX_RUN_STYLE_BYTES`, so a few large styles can't be multiplied by a million alternating
++    // runs.
++    let mut kept = 0usize;
+     let mut i = 0;
+     while i < per_char.len() {
+         let Some(&id) = per_char.get(i) else { break };
+@@ -277,12 +283,13 @@ fn runs(cx: &mut Ctx, v: &Value, td: &TextData) -> Vec<StyleRun> {
+         }
+         if id != 0 {
+             let style = match styles.get(&id) {
+-                Some(s) => Some(s.clone()),
++                Some((s, weight)) => Some((s.clone(), *weight)),
+                 None => match table.get(&id.to_string()) {
+                     Some(o) => {
+                         let s = type_style(cx, o, &td.style);
+-                        styles.insert(id, s.clone());
+-                        Some(s)
++                        let weight = std::mem::size_of::<TextStyle>() + serde_json::to_vec(&s).map_or(0, |v| v.len());
++                        styles.insert(id, (s.clone(), weight));
++                        Some((s, weight))
+                     }
+                     None => {
+                         cx.warn("text style overrides refer to missing table entries");
+@@ -290,7 +297,12 @@ fn runs(cx: &mut Ctx, v: &Value, td: &TextData) -> Vec<StyleRun> {
+                     }
+                 },
+             };
+-            if let Some(style) = style.filter(|s| *s != td.style) {
++            if let Some((style, weight)) = style.filter(|(s, _)| *s != td.style) {
++                kept = kept.saturating_add(weight);
++                if kept > MAX_RUN_STYLE_BYTES {
++                    cx.warn("text style overrides past what one text may keep were left out");
++                    break;
++                }
+                 out.push(StyleRun { start: i, end: j, style });
+             }
+         }
+diff --git a/crates/format/src/rest/text_position_tests.rs b/crates/format/src/rest/text_position_tests.rs
+index dc63b7b..32411bb 100644
+--- a/crates/format/src/rest/text_position_tests.rs
++++ b/crates/format/src/rest/text_position_tests.rs
+@@ -53,3 +53,16 @@ fn an_override_can_put_characters_of_a_raised_layer_back_on_the_line() {
+     assert_eq!(positions(&td), [sup, none, sub, sup]);
+     assert!(!td.features.contains_key("sups") && !td.features.contains_key("subs"), "the position lives on the characters: {:?}", td.features);
+ }
++
++#[test]
++fn spaced_korean_styles_still_follow_utf16_runs() {
++    // The flag is a surrogate pair. The superscript run must start on the following syllable.
++    let td = imported(
++        "한🚩글 표",
++        json!({"fontSize": 16}),
++        json!([0,0,0,1,0,2]),
++        json!({"1":{"opentypeFlags":{"SUPS":1}}, "2":{"opentypeFlags":{"SUBS":1}}}),
++    );
++    use TextPosition::{None, Subscript, Superscript};
++    assert_eq!(positions(&td), [None, None, Superscript, None, Subscript]);
++}

@@ -1,0 +1,1712 @@
+diff --git a/crates/doc/src/styles.rs b/crates/doc/src/styles.rs
+index cf0c4d988d..81f97683f6 100644
+--- a/crates/doc/src/styles.rs
++++ b/crates/doc/src/styles.rs
+@@ -79,6 +79,10 @@ pub struct TableStyleParts {
+     pub fill: Option<Rgb>,
+     /// Cell margins, points: [top, left, bottom, right] (`w:tblCellMar`).
+     pub cell_margins: Option<[f32; 4]>,
++    /// Indent of the table from the leading margin, points (`w:tblInd`). Kept even when 0:
++    /// Word places a table whose style chain sets no indent differently from one set to 0.
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub indent: Option<f32>,
+     pub header_fill: Option<Rgb>,
+     pub header_chr: CharProps,
+     /// Cell borders of the header row (`firstRow` region's `w:tcBorders`): `between` is the
+@@ -336,6 +340,7 @@ impl TableStyleParts {
+         self.band_chr.overlay(&patch.band_chr);
+         self.fill = patch.fill.or(self.fill);
+         self.cell_margins = patch.cell_margins.or(self.cell_margins);
++        self.indent = patch.indent.or(self.indent);
+         self.header_fill = patch.header_fill.or(self.header_fill);
+         self.header_chr.overlay(&patch.header_chr);
+         self.band_fill = patch.band_fill.or(self.band_fill);
+@@ -859,6 +864,14 @@ impl StyleSheet {
+             (l || set(s.para.indent_left, s.para.indent_left_chars), f || set(s.para.indent_first, s.para.indent_first_chars))
+         })
+     }
++    /// The indent a table is placed at, points: its own (`w:tblInd`), else its style's through
++    /// the based-on chain, else 0. What the layout draws, so editing reads it from here too.
++    pub fn table_indent(&self, t: &crate::props::TableProps) -> f32 {
++        t.indent
++            .or_else(|| t.style.as_deref().and_then(|id| self.table_style(id)).and_then(|s| s.parts.indent))
++            .filter(|i| i.is_finite())
++            .unwrap_or(0.0)
++    }
+     /// Table style `id` with its based-on chain merged, base styles first (`None` when there is no
+     /// such table style). Styles of other kinds in the chain are skipped.
+     pub fn table_style(&self, id: &str) -> Option<TableStyleProps> {
+diff --git a/crates/engine/src/cmd/equation.rs b/crates/engine/src/cmd/equation.rs
+index fd3b6db30f..9b5822625e 100644
+--- a/crates/engine/src/cmd/equation.rs
++++ b/crates/engine/src/cmd/equation.rs
+@@ -372,7 +372,7 @@ fn current(s: &Session) -> Result<MathEdit, CmdError> {
+ /// inserts literal runs, while built-up form applies AutoCorrect and build-up before spaces and
+ /// relational characters.
+ fn type_text(s: &mut Session, v: &Value) -> CmdResult {
+-    let text = p::req_str(v, "text")?.to_string();
++    let text = p::line_feeds(p::req_str(v, "text")?);
+     let m = current(s)?;
+     if text.is_empty() {
+         // No normalization, no linear-cache rewrite, no revision: an empty commit is a no-op.
+diff --git a/crates/engine/src/cmd/file.rs b/crates/engine/src/cmd/file.rs
+index 42064d23d9..a223ae0e4d 100644
+--- a/crates/engine/src/cmd/file.rs
++++ b/crates/engine/src/cmd/file.rs
+@@ -72,6 +72,11 @@ fn rename(s: &mut Session, v: &Value) -> CmdResult {
+             // Renamed, the file is the same one, with the same size and modified time: the stamp
+             // taken when it was read or saved still says whether another program changed it.
+             s.path = Some(destination);
++            // Without a stamp (in the browser) only the document has the new name: what was opened
++            // or saved keeps the old one, so Undo back to it stays unsaved.
++            if s.disk_stamp.is_none() {
++                s.saved = None;
++            }
+             s.relayout();
+         }
+     } else {
+@@ -231,6 +236,11 @@ fn new(s: &mut Session, v: &Value) -> CmdResult {
+         _ => s.normal_document(),
+     };
+     s.add_document(doc);
++    // The host can discard a truly blank starting point without prompting.
++    // A document created from a nonempty template has no such backing copy.
++    if p::str(v, "template").unwrap_or("blank") == "blank" && s.is_untouched_blank() {
++        s.mark_saved(None);
++    }
+     sel_result(s)
+ }
+ 
+@@ -280,6 +290,11 @@ fn open(s: &mut Session, v: &Value) -> CmdResult {
+     if encrypted {
+         s.password = password.map(crate::io::Password::new);
+     }
++    // Bytes passed in are in no file that is known here, so Undo back to them stays unsaved. In the
++    // browser the user's files come as bytes too, and the app marks those saved.
++    if disk_stamp.is_some() {
++        s.mark_saved(None);
++    }
+     Ok(
+         json!({"path": path, "paragraphs": s.doc.paragraph_count(), "words": s.doc.word_count(), "encrypted": encrypted, "alreadyOpen": false, "id": s.document_id()}),
+     )
+@@ -550,9 +565,11 @@ fn save(s: &mut Session, v: &Value) -> CmdResult {
+         result["metricFontNotices"] = json!(notices);
+     }
+     if as_copy {
+-        // A copy over the document's own file is the file now: what AutoSave checks against.
++        // A copy over the document's own file is the file now: what AutoSave checks against. What
++        // was saved there is gone, so an Undo back to it is unsaved.
+         if s.path.as_deref() == Some(path.as_path()) {
+             s.disk_stamp = Some(stamp);
++            s.saved = None;
+         }
+         result["copy"] = json!(true);
+         return Ok(result);
+@@ -561,7 +578,7 @@ fn save(s: &mut Session, v: &Value) -> CmdResult {
+         s.path = Some(path.clone());
+         // The file this save wrote, not whatever is there by the time it is looked at again.
+         s.disk_stamp = Some(stamp);
+-        s.dirty = false;
++        s.mark_saved(copy);
+         s.relayout();
+         // What the file holds now.
+         s.md_file = super::md_source::FileText::saved(exact.filter(|_| super::md_source::is_markdown_file(&path)));
+@@ -739,7 +756,8 @@ fn properties(s: &mut Session, v: &Value) -> CmdResult {
+     let c = &mut s.doc.core;
+     let set = |dst: &mut String, k: &str| {
+         if let Some(x) = p::str(v, k) {
+-            *dst = x.to_string();
++            // A copied manual line break is `\n` (#3383).
++            *dst = p::line_feeds(x);
+         }
+     };
+     set(&mut c.title, "title");
+@@ -776,6 +794,8 @@ fn properties(s: &mut Session, v: &Value) -> CmdResult {
+             if value.len() > MAX_CUSTOM_VALUE {
+                 return Err(bad_value());
+             }
++            let value = p::line_feeds(value);
++            let value = value.as_str();
+             if name.trim().is_empty() || name.chars().count() > MAX_CUSTOM_NAME {
+                 return Err(CmdError::Params(format!("custom property names are 1–{MAX_CUSTOM_NAME} characters")));
+             }
+diff --git a/crates/engine/src/cmd/mailings/labels.rs b/crates/engine/src/cmd/mailings/labels.rs
+index 43178ecaea..4a90ec52e4 100644
+--- a/crates/engine/src/cmd/mailings/labels.rs
++++ b/crates/engine/src/cmd/mailings/labels.rs
+@@ -37,7 +37,8 @@ const MAX_LABEL_TEXT: usize = 2_000;
+ fn label_text(v: &Value, key: &str) -> Result<Option<String>, CmdError> {
+     match p::str(v, key) {
+         Some(t) if t.chars().count() > MAX_LABEL_TEXT => Err(CmdError::Params(format!("`{key}` is longer than {MAX_LABEL_TEXT} characters"))),
+-        t => Ok(t.map(str::to_string)),
++        // A copied manual line break is a line of the address (#3383).
++        t => Ok(t.map(p::line_feeds)),
+     }
+ }
+ 
+diff --git a/crates/engine/src/cmd/md_source.rs b/crates/engine/src/cmd/md_source.rs
+index b302e0a969..378208e4db 100644
+--- a/crates/engine/src/cmd/md_source.rs
++++ b/crates/engine/src/cmd/md_source.rs
+@@ -108,6 +108,12 @@ fn exact_text(s: &Session) -> Option<String> {
+     res
+ }
+ 
++/// Whether the kept text that stands for the document is the file's own, with no edits waiting in
++/// the view: the document can be as it was saved while its text (a code block's language) is not.
++pub(crate) fn text_is_saved(s: &Session) -> bool {
++    !s.md_source.as_ref().is_some_and(MdSource::is_pending) && exact_text(s) == s.md_file.saved
++}
++
+ /// What Save writes to the Markdown file `path`, in place of the document written out again: the
+ /// file's own text, while it stands for the document. Not for a Print Markup copy, which adds
+ /// the comments.
+diff --git a/crates/engine/src/cmd/objects/select.rs b/crates/engine/src/cmd/objects/select.rs
+index 681c175fc3..4c748ef64b 100644
+--- a/crates/engine/src/cmd/objects/select.rs
++++ b/crates/engine/src/cmd/objects/select.rs
+@@ -203,11 +203,11 @@ pub(super) fn alt_text(s: &mut Session, v: &Value) -> CmdResult {
+     }
+     with_obj(s, |o| {
+         if let Some(t) = text {
+-            o.set_alt_text(t);
++            o.set_alt_text(&p::line_feeds(t));
+         }
+         if let Some(f) = o.float_mut() {
+             if let Some(t) = title {
+-                f.alt.title = wordcraft_doc::para::cap_alt(t);
++                f.alt.title = wordcraft_doc::para::cap_alt(&p::line_feeds(t));
+             }
+             if let Some(d) = decorative {
+                 f.alt.decorative = d;
+diff --git a/crates/engine/src/cmd/review/comments.rs b/crates/engine/src/cmd/review/comments.rs
+index 9aa57f336a..575546dd8f 100644
+--- a/crates/engine/src/cmd/review/comments.rs
++++ b/crates/engine/src/cmd/review/comments.rs
+@@ -66,7 +66,7 @@ fn comment_para(text: &str, style: Option<&str>) -> Paragraph {
+ }
+ 
+ pub(super) fn new_comment(s: &mut Session, v: &Value) -> CmdResult {
+-    let text = p::str(v, "text").unwrap_or("").to_string();
++    let text = p::line_feeds(p::str(v, "text").unwrap_or(""));
+     let (a, b) = s.sel.ordered();
+     let (a, b) = if a == b {
+         // Comment on the word at the caret.
+@@ -123,9 +123,9 @@ pub(super) fn reply(s: &mut Session, v: &Value) -> CmdResult {
+     if !s.doc.comments.contains_key(&parent) {
+         return Err(CmdError::Params("no such comment".into()));
+     }
+-    let text = p::req_str(v, "text")?;
++    let text = p::line_feeds(p::req_str(v, "text")?);
+     let style = comment_style(s);
+-    let part = s.doc.try_add_part(PartKind::Comment, vec![para_block(comment_para(text, style.as_deref()))])?;
++    let part = s.doc.try_add_part(PartKind::Comment, vec![para_block(comment_para(&text, style.as_deref()))])?;
+     let id = comment_id(s)?;
+     let initials = s.user_initials();
+     let now = now_iso();
+@@ -164,7 +164,7 @@ pub(super) fn comments_change(s: &Session) -> Option<&'static str> {
+ pub(super) fn edit_comment(s: &mut Session, v: &Value) -> CmdResult {
+     validate_comment_id(v)?;
+     let id = p::u64(v, "id").and_then(|x| u32::try_from(x).ok()).ok_or_else(|| CmdError::Params("`id` required".into()))?;
+-    let text = p::req_str(v, "text")?;
++    let text = p::line_feeds(p::req_str(v, "text")?);
+     let part = s.doc.comments.get(&id).map(|c| c.part).ok_or_else(|| CmdError::Params("no such comment".into()))?;
+     const MAX_PARAGRAPHS: usize = 10_000;
+     if text.matches('\n').nth(MAX_PARAGRAPHS - 1).is_some() {
+diff --git a/crates/engine/src/cmd/table.rs b/crates/engine/src/cmd/table.rs
+index 40625565dd..5ada3b8315 100644
+--- a/crates/engine/src/cmd/table.rs
++++ b/crates/engine/src/cmd/table.rs
+@@ -185,7 +185,7 @@ pub fn specs() -> Vec<CommandSpec> {
+             }
+             let set = |x: Option<&str>, cur: &Option<String>| match x {
+                 Some(x) if x.trim().is_empty() => None,
+-                Some(x) => Some(wordcraft_doc::para::cap_alt(x)),
++                Some(x) => Some(wordcraft_doc::para::cap_alt(&p::line_feeds(x))),
+                 None => cur.clone(),
+             };
+             with_table(s, |t| {
+diff --git a/crates/engine/src/cmd/table/layout.rs b/crates/engine/src/cmd/table/layout.rs
+index a3b1753173..6e1b06ae73 100644
+--- a/crates/engine/src/cmd/table/layout.rs
++++ b/crates/engine/src/cmd/table/layout.rs
+@@ -15,7 +15,7 @@ pub(super) fn autofit(s: &mut Session, v: &Value) -> CmdResult {
+         "fixed" => with_table(s, |t| t.props.fixed = true),
+         "contents" => {
+             let t = s.doc.table(story, &tp).ok_or_else(|| CmdError::Disabled("the cursor isn't in a table".into()))?;
+-            let avail = (tw - t.props.indent.filter(|i| i.is_finite()).unwrap_or(0.0).max(0.0)).max(72.0);
++            let avail = (tw - s.doc.styles.table_indent(&t.props).max(0.0)).max(72.0);
+             let widths = wordcraft_layout::autofit_widths(&wordcraft_layout::measure_table_columns(&s.doc, t), avail);
+             with_table(s, |t| {
+                 t.props.fixed = false;
+@@ -186,6 +186,12 @@ pub(super) fn properties(s: &mut Session, v: &Value) -> CmdResult {
+     if wrapping == Some("around") && !(s.sel.focus.story == wordcraft_doc::StoryRef::Body && tp.0.len() == 1) {
+         return Err(CmdError::Disabled("only top-level tables in the body text can wrap text".into()));
+     }
++    // The offset that keeps a wrapped table at the indent it is drawn at. Its style's indent counts
++    // left-to-right from Word 2013 layout: before, the layout adds the indent to the offset itself,
++    // and a right-to-left table placed by an offset stands at the left margin, not indented.
++    let drawn_indent = s.doc.table(s.sel.focus.story, &tp).map_or(0.0, |t| s.doc.styles.table_indent(&t.props));
++    let offset_has_indent = s.doc.settings.effective_compat_mode() >= 15;
++    let start_x = |t: &Table| t.props.indent.unwrap_or(if offset_has_indent && !t.props.bidi_visual { drawn_indent } else { 0.0 });
+     with_table(s, |t| {
+         if let Some(a) = align {
+             t.props.align = Some(a);
+@@ -206,19 +212,20 @@ pub(super) fn properties(s: &mut Session, v: &Value) -> CmdResult {
+                     h_rel: wordcraft_doc::para::Anchor::Column,
+                     v_rel: wordcraft_doc::para::Anchor::Paragraph,
+                     h_align,
+-                    x: if h_align.is_none() { t.props.indent.unwrap_or(0.0) } else { 0.0 },
++                    x: if h_align.is_none() { start_x(t) } else { 0.0 },
+                     dist: [9.0, 0.0, 9.0, 0.0],
+                     overlap: true,
+                     ..Default::default()
+                 });
+             }
+         }
++        let x = start_x(t);
+         if (align.is_some() || rtl.is_some())
+             && let Some(f) = &mut t.props.float
+         {
+             f.h_align = float_align_for_table(t.props.align, t.props.bidi_visual);
+             if f.h_align.is_none() {
+-                f.x = t.props.indent.unwrap_or(0.0);
++                f.x = x;
+             }
+         } else if let Some(i) = indent
+             && let Some(f) = &mut t.props.float
+diff --git a/crates/engine/src/cmd/table_resize.rs b/crates/engine/src/cmd/table_resize.rs
+index 735b7ec4f6..def0b2dbb3 100644
+--- a/crates/engine/src/cmd/table_resize.rs
++++ b/crates/engine/src/cmd/table_resize.rs
+@@ -608,6 +608,7 @@ fn resize_drag(s: &mut Session, v: &Value) -> CmdResult {
+     if plan.widths.is_none() && plan.heights.is_empty() && plan.cells.is_empty() {
+         return sel_result(s);
+     }
++    let base = s.doc.table(target.story, &target.table).map_or(0.0, |t| s.doc.styles.table_indent(&t.props));
+     let t = s.doc.table_mut(target.story, &target.table)?;
+     // A floating table placed at an offset keeps its start edge where it is when only its width
+     // changes; the offset places its left edge, so a right-to-left table's has to move.
+@@ -623,7 +624,7 @@ fn resize_drag(s: &mut Session, v: &Value) -> CmdResult {
+             }
+         }
+     }
+-    let moved = plan.indent_by.is_some_and(|d| move_start_edge(t, d, true));
++    let moved = plan.indent_by.is_some_and(|d| move_start_edge(t, base, d, true));
+     if !plan.cells.is_empty() {
+         regrid(t, &target.start_cols(), &plan.cells)?;
+     }
+@@ -635,7 +636,8 @@ fn resize_drag(s: &mut Session, v: &Value) -> CmdResult {
+         && let Some(got) = drawn_start_in(&s.layout(), page, &target)
+         && (got - d).abs() > 0.05
+     {
+-        move_start_edge(s.doc.table_mut(target.story, &target.table)?, d - got, false);
++        let base = s.doc.table(target.story, &target.table).map_or(0.0, |t| s.doc.styles.table_indent(&t.props));
++        move_start_edge(s.doc.table_mut(target.story, &target.table)?, base, d - got, false);
+         touch(s, &target)?;
+     }
+     if keep_start {
+@@ -679,12 +681,13 @@ fn resize_drag(s: &mut Session, v: &Value) -> CmdResult {
+     sel_result(s)
+ }
+ 
+-/// Moves `t`'s start edge (left, or a right-to-left table's right) in by `by` points: its indent,
+-/// or a floating table's offset; whether it did. With `first_narrows` its first column narrows
++/// Moves `t`'s start edge (left, or a right-to-left table's right) in by `by` points: its indent
++/// (from `base`, the indent it is drawn at, which may come from its style), or a floating table's
++/// offset; whether it did. With `first_narrows` its first column narrows
+ /// by as much, so its other borders stay put; without, the whole table moves. A centred or
+ /// end-aligned table keeps its alignment, as in Word: the first column's new width is all that
+ /// changes.
+-fn move_start_edge(t: &mut Table, by: f32, first_narrows: bool) -> bool {
++fn move_start_edge(t: &mut Table, base: f32, by: f32, first_narrows: bool) -> bool {
+     let rtl = t.props.bidi_visual;
+     match t.props.float.as_mut() {
+         Some(f) => {
+@@ -701,7 +704,7 @@ fn move_start_edge(t: &mut Table, by: f32, first_narrows: bool) -> bool {
+         }
+         None if matches!(t.props.align, Some(Align::Center | Align::Right)) => false,
+         None => {
+-            t.props.indent = Some((t.props.indent.unwrap_or(0.0) + by).clamp(-MAX_LEN, MAX_LEN));
++            t.props.indent = Some((base + by).clamp(-MAX_LEN, MAX_LEN));
+             true
+         }
+     }
+@@ -789,7 +792,8 @@ pub(crate) fn keep_start_edge(s: &mut Session, page: usize, target: &ResizeTarge
+         && grew.abs() > 0.05
+     {
+         // The right edge moved out by `grew`: move the table back in by as much.
+-        move_start_edge(s.doc.table_mut(target.story, &target.table)?, grew, false);
++        let base = s.doc.table(target.story, &target.table).map_or(0.0, |t| s.doc.styles.table_indent(&t.props));
++        move_start_edge(s.doc.table_mut(target.story, &target.table)?, base, grew, false);
+         touch(s, target)?;
+     }
+     Ok(())
+diff --git a/crates/engine/src/cmd/table_resize/tests.rs b/crates/engine/src/cmd/table_resize/tests.rs
+index c7e0835329..2b8ee880af 100644
+--- a/crates/engine/src/cmd/table_resize/tests.rs
++++ b/crates/engine/src/cmd/table_resize/tests.rs
+@@ -661,3 +661,31 @@ fn triple_click_selects_a_cell_only_on_its_last_paragraph() {
+         assert_eq!(moved, !last, "last paragraph {last}: the column moves only without a cell selection");
+     }
+ }
++
++/// A table whose indent comes from its style is moved from where it is drawn: dragging its left
++/// edge 10 points in gives it an indent of the style's plus 10, not 10 from the margin.
++#[test]
++fn the_left_edge_moves_a_style_indent_from_where_it_is() {
++    let mut doc = table_session(1, 3).doc;
++    std::sync::Arc::make_mut(&mut doc.styles).upsert(wordcraft_doc::styles::Style {
++        id: "Indented".into(),
++        name: "Indented".into(),
++        kind: wordcraft_doc::styles::StyleKind::Table,
++        table: Some(wordcraft_doc::styles::TableStyleParts { indent: Some(36.0), ..Default::default() }),
++        ..Default::default()
++    });
++    for b in &mut doc.body {
++        if let wordcraft_doc::Block::Table(t) = std::sync::Arc::make_mut(b) {
++            t.props.style = Some("Indented".into());
++            t.props.indent = None;
++        }
++    }
++    let mut s = Session::new(doc);
++    let a = cell_rect(&mut s, 0, 0);
++    let y = a.y + a.h / 2.0;
++    s.run("table.resizeDrag", &json!({"page": 0, "x": a.x - 1.0, "y": y, "toX": a.x + 9.0, "toY": y})).unwrap();
++    let a1 = cell_rect(&mut s, 0, 0);
++    assert!((a1.x - (a.x + 10.0)).abs() < 0.5, "moved 10 points: {a:?} → {a1:?}");
++    let indent = first_table(&s).props.indent;
++    assert!(indent.is_some_and(|i| (i - 46.0).abs() < 0.5), "{indent:?}");
++}
+diff --git a/crates/engine/src/cmd/tools/compare.rs b/crates/engine/src/cmd/tools/compare.rs
+index dbfe542049..3a564e70f4 100644
+--- a/crates/engine/src/cmd/tools/compare.rs
++++ b/crates/engine/src/cmd/tools/compare.rs
+@@ -183,8 +183,10 @@ fn compare_impl(s: &mut Session, v: &Value, accept_deletions: bool) -> CmdResult
+     s.note_body_replaced();
+     s.math = None;
+     if show_in != "original" || p::str(v, "original").is_some() {
+-        // The result is a new, untitled document: saving it never overwrites either file.
++        // The result is a new, untitled document: saving it never overwrites either file, and it
++        // stays unsaved after Undo.
+         s.path = None;
++        s.saved = None;
+         s.file_name = None;
+         // Version snapshots belong to the document they were taken from, including when
+         // Compare creates an untitled result from the current document.
+diff --git a/crates/engine/src/cmd/tools/specs.rs b/crates/engine/src/cmd/tools/specs.rs
+index 72e8b6a27c..044d682f18 100644
+--- a/crates/engine/src/cmd/tools/specs.rs
++++ b/crates/engine/src/cmd/tools/specs.rs
+@@ -141,6 +141,7 @@ pub fn specs() -> Vec<CommandSpec> {
+             // (#9865), as for a copy saved there.
+             if s.path.as_deref() == Some(written) {
+                 s.disk_stamp = Some(stamp);
++                s.saved = None;
+             }
+             Ok(json!({"path": path}))
+         })
+diff --git a/crates/engine/src/doc_state.rs b/crates/engine/src/doc_state.rs
+index 9b66a66ec0..821211101b 100644
+--- a/crates/engine/src/doc_state.rs
++++ b/crates/engine/src/doc_state.rs
+@@ -217,6 +217,15 @@ pub struct StashedResults {
+     from: Option<SearchKey>,
+ }
+ 
++/// What a document's file holds, as this session read or wrote it ([`crate::Session::mark_saved`]).
++/// The blocks are shared with the document and its undo steps.
++pub(crate) struct SavedFile {
++    pub(super) doc: Document,
++    pub(super) password: Option<crate::io::Password>,
++    /// The browser save that is writing it, until it says that the file is written.
++    pub(super) unconfirmed: Option<u64>,
++}
++
+ #[derive(Clone)]
+ pub(super) struct Undo {
+     pub(super) label: String,
+diff --git a/crates/engine/src/lib.rs b/crates/engine/src/lib.rs
+index 288aa664fd..f89d07ce1b 100644
+--- a/crates/engine/src/lib.rs
++++ b/crates/engine/src/lib.rs
+@@ -187,6 +187,11 @@ pub mod p {
+     pub fn str<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
+         v.get(k).and_then(Value::as_str)
+     }
++    /// Field text with the vertical tab many programs write for a manual line break turned into `\n`:
++    /// the .docx writer cannot hold the vertical tab (#3383).
++    pub fn line_feeds(text: &str) -> String {
++        text.replace('\u{B}', "\n")
++    }
+     pub fn req_str<'a>(v: &'a Value, k: &str) -> Result<&'a str, CmdError> {
+         str(v, k).ok_or_else(|| CmdError::Params(format!("`{k}` (string) is required")))
+     }
+diff --git a/crates/engine/src/session.rs b/crates/engine/src/session.rs
+index 32de5ad59d..23bac33941 100644
+--- a/crates/engine/src/session.rs
++++ b/crates/engine/src/session.rs
+@@ -31,7 +31,7 @@ use crate::snapshot as snapshot_types;
+ use crate::view;
+ pub(crate) use doc_state::Widened;
+ pub use doc_state::{CellRange, ColumnBlock, FindState, MathEdit, Selection, UNDO_LIST_MAX, next_math_session};
+-use doc_state::{TypedWord, Undo, doc_bib_style};
++use doc_state::{SavedFile, TypedWord, Undo, doc_bib_style};
+ use ime_state::ImeCaretState;
+ pub use locale::set_system_locale;
+ pub use locale::system_locale;
+@@ -62,6 +62,10 @@ pub struct Session {
+     /// last saved to it: AutoSave writes it only while it still looks so (#7069). `None` when the
+     /// document didn't come from that file here.
+     pub disk_stamp: Option<crate::io::FileStamp>,
++    /// What the document's file holds: Undo and Redo back to it leave nothing to save (#10653).
++    /// `None` when that isn't known: a document never read from a file or saved here, or one whose
++    /// file something other than its own save has written.
++    pub(crate) saved: Option<SavedFile>,
+     /// Name given to a document not saved yet (File › Info › Rename): what Save suggests. A file
+     /// name, not document metadata, so it is not part of the document or its undo history.
+     pub file_name: Option<String>,
+diff --git a/crates/engine/src/session/documents.rs b/crates/engine/src/session/documents.rs
+index 4d6076c64e..b75bb7111d 100644
+--- a/crates/engine/src/session/documents.rs
++++ b/crates/engine/src/session/documents.rs
+@@ -46,6 +46,7 @@ pub struct DocState {
+     pub(super) pending_at: Option<Pos>,
+     pub(super) path: Option<PathBuf>,
+     pub(super) disk_stamp: Option<crate::io::FileStamp>,
++    pub(super) saved: Option<super::SavedFile>,
+     pub(super) file_name: Option<String>,
+     pub(super) dirty: bool,
+     pub(super) pending_move: Option<crate::cmd::moves::PendingMove>,
+@@ -107,6 +108,7 @@ impl DocState {
+             pending_at: None,
+             path: None,
+             disk_stamp: None,
++            saved: None,
+             file_name: None,
+             dirty: false,
+             pending_move: None,
+@@ -215,6 +217,7 @@ impl Session {
+             pending_at: _,
+             path: _,
+             disk_stamp: _,
++            saved: _,
+             file_name: _,
+             dirty: _,
+             pending_move: _,
+@@ -329,6 +332,7 @@ impl Session {
+             pending_at,
+             path,
+             disk_stamp,
++            saved,
+             file_name,
+             dirty,
+             pending_move,
+@@ -383,6 +387,7 @@ impl Session {
+         swap(&mut self.pending_at, pending_at);
+         swap(&mut self.path, path);
+         swap(&mut self.disk_stamp, disk_stamp);
++        swap(&mut self.saved, saved);
+         swap(&mut self.file_name, file_name);
+         swap(&mut self.dirty, dirty);
+         swap(&mut self.pending_move, pending_move);
+diff --git a/crates/engine/src/session/history.rs b/crates/engine/src/session/history.rs
+index 321b2b63bf..bb82221aa9 100644
+--- a/crates/engine/src/session/history.rs
++++ b/crates/engine/src/session/history.rs
+@@ -170,6 +170,46 @@ impl Session {
+         core.revision = core.revision.saturating_add(1);
+     }
+ 
++    /// The document is saved: its file holds the document as it is now, or `written` when the save
++    /// left something out. For a caller that has set `path`, `disk_stamp` and `password` for it.
++    pub fn mark_saved(&mut self, written: Option<Document>) {
++        let doc = written.unwrap_or_else(|| self.doc.clone());
++        self.saved = Some(super::SavedFile { doc, password: self.password.clone(), unconfirmed: None });
++        self.dirty = false;
++    }
++
++    /// The browser was handed a file to write. It may be any open document's and can't be looked at
++    /// again, so what their files hold is no longer known. `ticket` is this document's own save,
++    /// with no other file being written: [`Self::save_written`] says when its file holds it.
++    pub fn save_handed_over(&mut self, ticket: Option<u64>) {
++        for d in &mut self.others {
++            d.saved = None;
++        }
++        self.saved = ticket.map(|t| super::SavedFile { doc: self.doc.clone(), password: self.password.clone(), unconfirmed: Some(t) });
++    }
++
++    /// The browser wrote the file of the save `ticket` ([`Self::save_handed_over`]). The active
++    /// document has nothing to save if Undo or Redo had already gone back to what was written.
++    pub fn save_written(&mut self, ticket: u64) {
++        let own = self.saved.as_ref().is_some_and(|f| f.unconfirmed == Some(ticket));
++        for file in self.saved.iter_mut().chain(self.others.iter_mut().filter_map(|d| d.saved.as_mut())) {
++            if file.unconfirmed == Some(ticket) {
++                file.unconfirmed = None;
++            }
++        }
++        if own && self.is_saved() {
++            self.dirty = false;
++        }
++    }
++
++    /// Whether the document is what its file holds: the content, password and Markdown text are the
++    /// same, and nothing else has written the file since (the check AutoSave makes, #7069).
++    fn is_saved(&self) -> bool {
++        self.saved.as_ref().is_some_and(|f| f.unconfirmed.is_none() && f.password == self.password && f.doc.same_content(&self.doc))
++            && crate::cmd::md_source::text_is_saved(self)
++            && self.path.as_deref().and_then(crate::io::file_stamp) == self.disk_stamp
++    }
++
+     /// Whether typing is still collecting into one undo step (no other command since).
+     pub fn typing_open(&self) -> bool {
+         self.typing_open
+@@ -284,6 +324,7 @@ impl Session {
+     /// Undoes the newest step: closes typing, records an AutoCorrect exception when the undone step
+     /// was its automatic capital, swaps the document, selection, pending formatting and column with
+     /// the redo snapshot, replaces the body identity, refreshes equation editing and touches layout.
++    /// Back at what the file holds, the document has nothing to save.
+     pub fn undo(&mut self) -> bool {
+         self.typing_open = false;
+         // Undoing the automatic capitalisation's own step makes its word an exception; any
+@@ -316,6 +357,7 @@ impl Session {
+         self.note_body_replaced();
+         self.refresh_math_session();
+         self.touch();
++        self.dirty = !self.is_saved();
+         true
+     }
+ 
+@@ -326,7 +368,8 @@ impl Session {
+     }
+ 
+     /// Redoes the newest undone step by swapping the snapshots back, replacing the body identity,
+-    /// refreshing equation editing and touching layout.
++    /// refreshing equation editing and touching layout. Back at what the file holds, the document
++    /// has nothing to save.
+     pub fn redo(&mut self) -> bool {
+         self.typing_open = false;
+         let Some(u) = self.redo.pop().map(Arc::unwrap_or_clone) else { return false };
+@@ -352,6 +395,7 @@ impl Session {
+         self.note_body_replaced();
+         self.refresh_math_session();
+         self.touch();
++        self.dirty = !self.is_saved();
+         true
+     }
+ 
+diff --git a/crates/engine/src/session/lifecycle.rs b/crates/engine/src/session/lifecycle.rs
+index 778285d5f3..7f87cb49e7 100644
+--- a/crates/engine/src/session/lifecycle.rs
++++ b/crates/engine/src/session/lifecycle.rs
+@@ -44,6 +44,7 @@ impl Session {
+             pending_at,
+             path,
+             disk_stamp,
++            saved,
+             file_name,
+             dirty,
+             pending_move,
+@@ -100,6 +101,7 @@ impl Session {
+             last_highlight: wordcraft_doc::props::Highlight::Yellow,
+             path,
+             disk_stamp,
++            saved,
+             file_name,
+             user_dict_path: None,
+             normal_store: None,
+diff --git a/crates/engine/src/session/snapshot.rs b/crates/engine/src/session/snapshot.rs
+index e0faadc2d7..17fef94857 100644
+--- a/crates/engine/src/session/snapshot.rs
++++ b/crates/engine/src/session/snapshot.rs
+@@ -21,6 +21,7 @@ impl Session {
+         self.file_name = None;
+         // The file the old document was read from or saved to is not this one's (file.open stamps its own).
+         self.disk_stamp = None;
++        self.saved = None;
+         // The old document's equation is gone: its editing session cannot carry over.
+         self.math = None;
+         self.sel = Selection::caret(self.doc.start_of(StoryRef::Body));
+@@ -79,8 +80,9 @@ impl Session {
+             pending_at,
+             last_highlight: _,
+             path: _,
+-            // How the file looked when read or saved: like the file path, not an edit.
++            // How the file looked when read or saved, and what it holds: like the file path, not an edit.
+             disk_stamp: _,
++            saved: _,
+             file_name: _,
+             // The custom dictionary file, like the file path: host wiring, not an edit.
+             user_dict_path: _,
+diff --git a/crates/engine/src/tests.rs b/crates/engine/src/tests.rs
+index 5f8f57efc0..0ab800cb5e 100644
+--- a/crates/engine/src/tests.rs
++++ b/crates/engine/src/tests.rs
+@@ -24,6 +24,7 @@ mod fonts;
+ mod format_painter;
+ mod home_borders_cells;
+ mod ime_noop;
++mod line_breaks_in_fields;
+ mod linked_styles;
+ mod normal_template;
+ mod page_number_formats_in_lists;
+@@ -33,6 +34,8 @@ mod paste_line_breaks;
+ mod paste_table_in_cell;
+ mod revision_checks;
+ mod similar;
++#[cfg(not(target_arch = "wasm32"))]
++mod saved_dirty_state;
+ mod table_sort;
+ mod typing;
+ mod unbold_pasted;
+@@ -4438,6 +4441,38 @@ fn autofit_contents_sizes_columns_to_their_text() {
+     assert!(w.is_some_and(|w| (w - g[0]).abs() < 0.5), "{w:?} vs {g:?}");
+ }
+ 
++/// AutoFit Contents fits a table indented by its style into the room right of that indent, as
++/// it does for a table's own indent: long text doesn't run the table past the right margin.
++#[test]
++fn autofit_contents_leaves_room_for_a_style_indent() {
++    let mut s = s();
++    run(&mut s, "insert.table", json!({"rows": 1, "cols": 2}));
++    run(&mut s, "text.insert", json!({"text": "A"}));
++    run(&mut s, "text.tab", json!({}));
++    run(
++        &mut s,
++        "text.insert",
++        json!({"text": "This cell holds a long sentence that would wrap many times in half of the page width, so it takes all the room there is."}),
++    );
++    std::sync::Arc::make_mut(&mut s.doc.styles).upsert(wordcraft_doc::styles::Style {
++        id: "Indented".into(),
++        name: "Indented".into(),
++        kind: wordcraft_doc::styles::StyleKind::Table,
++        table: Some(wordcraft_doc::styles::TableStyleParts { indent: Some(72.0), ..Default::default() }),
++        ..Default::default()
++    });
++    for b in &mut s.doc.body {
++        if let wordcraft_doc::Block::Table(t) = std::sync::Arc::make_mut(b) {
++            t.props.style = Some("Indented".into());
++            t.props.indent = None;
++        }
++    }
++    run(&mut s, "table.autofit", json!({"mode": "contents"}));
++    let total: f32 = s.doc.body.iter().find_map(|b| b.as_table()).unwrap().grid.iter().sum();
++    let tw = cmd::page::sect(&s).text_width();
++    assert!(total <= tw - 72.0 + 0.5 && total > tw - 72.0 - 1.0, "fills the room right of the indent: {total} vs {tw} - 72");
++}
++
+ /// The Height and Width boxes (Table Layout › Cell Size) run `table.rowHeight` and
+ /// `table.columnWidth`; each edit is one Undo.
+ #[test]
+@@ -4827,6 +4862,50 @@ fn table_properties_text_wrapping_float_alignment_and_preservation() {
+     assert!((x_rtl_right_none - x_rtl_right_around).abs() < 1.0, "RTL right-aligned table retains position when wrapped around");
+ }
+ 
++/// A table indented only by its style stays where it is drawn when Table Properties wraps text
++/// around it or aligns it left again, in Word 2013 layout and before it, in both directions.
++#[test]
++fn wrapping_text_keeps_a_table_at_its_style_indent() {
++    let left = |s: &mut Session| {
++        let l = s.layout();
++        let cells = l.pages[0].items.iter().filter_map(|it| match it {
++            wordcraft_layout::Placed::Cell { rect, .. } => Some(rect.x),
++            _ => None,
++        });
++        cells.fold(f32::INFINITY, f32::min)
++    };
++    for mode in [14, 15] {
++        for (align, rtl) in [("left", false), ("right", true)] {
++            let mut s = s();
++            s.doc.settings.compat_mode = Some(mode);
++            run(&mut s, "insert.table", json!({"rows": 1, "cols": 2}));
++            run(&mut s, "table.columnWidth", json!({"width": 80.0}));
++            std::sync::Arc::make_mut(&mut s.doc.styles).upsert(wordcraft_doc::styles::Style {
++                id: "Indented".into(),
++                name: "Indented".into(),
++                kind: wordcraft_doc::styles::StyleKind::Table,
++                table: Some(wordcraft_doc::styles::TableStyleParts { indent: Some(36.0), ..Default::default() }),
++                ..Default::default()
++            });
++            let (tp, _, _) = s.sel.focus.path.cell().unwrap();
++            let t = s.doc.table_mut(s.sel.focus.story, &tp).unwrap();
++            t.props.style = Some("Indented".into());
++            t.props.indent = None;
++            run(&mut s, "table.properties", json!({"align": align, "rtl": rtl}));
++            let inline = left(&mut s);
++            run(&mut s, "table.properties", json!({"wrapping": "around"}));
++            let wrapped = left(&mut s);
++            assert!((wrapped - inline).abs() < 1.0, "mode {mode}, {align}: {inline} → {wrapped} when wrapped");
++            run(&mut s, "table.properties", json!({"align": "center"}));
++            run(&mut s, "table.properties", json!({"align": align}));
++            let realigned = left(&mut s);
++            assert!((realigned - inline).abs() < 1.0, "mode {mode}, {align}: {inline} → {realigned} when aligned again");
++            let own = s.doc.table(s.sel.focus.story, &tp).unwrap().props.indent;
++            assert_eq!(own, None, "the indent stays the style's");
++        }
++    }
++}
++
+ /// #5884: DOCX round-trip preserves table text wrapping ("around" and "none").
+ #[test]
+ fn table_properties_text_wrapping_docx_round_trip() {
+diff --git a/crates/engine/src/tests/line_breaks_in_fields.rs b/crates/engine/src/tests/line_breaks_in_fields.rs
+new file mode 100644
+index 0000000000..be20c2ce5f
+--- /dev/null
++++ b/crates/engine/src/tests/line_breaks_in_fields.rs
+@@ -0,0 +1,96 @@
++//! U+000B, a manual line break in the plain text of many programs, reaching a text parameter is a
++//! line feed: the .docx writer drops the vertical tab, running the lines together (#3383).
++
++use serde_json::{Value, json};
++use wordcraft_doc::para::InlineObject;
++use wordcraft_doc::{Block, Document, StoryRef};
++
++use crate::Session;
++
++fn run(s: &mut Session, id: &str, v: Value) -> Value {
++    s.run(id, &v).unwrap_or_else(|e| panic!("{id}: {e}"))
++}
++
++fn reopened(s: &Session) -> Document {
++    let bytes = crate::io::save_bytes("f.docx", &s.doc).unwrap();
++    crate::io::open_bytes("f.docx", &bytes).unwrap()
++}
++
++/// The non-empty lines of the body after `command`.
++fn body_lines(command: &str, params: Value) -> Vec<String> {
++    let mut s = Session::new(Document::new());
++    run(&mut s, command, params);
++    s.doc.plain_text(StoryRef::Body).split('\n').filter(|l| !l.is_empty()).map(str::to_string).collect()
++}
++
++#[test]
++fn a_comment_keeps_the_lines_through_a_docx_save() {
++    let mut s = Session::new(Document::new());
++    run(&mut s, "text.insert", json!({"text": "word"}));
++    let lines = |s: &Session, id: &Value| {
++        let doc = reopened(s);
++        let part = doc.comments[&(id.as_u64().unwrap() as u32)].part;
++        doc.plain_text(StoryRef::Part(part))
++    };
++    let id = run(&mut s, "review.newComment", json!({"text": "a\u{B}b"}))["id"].clone();
++    let reply = run(&mut s, "review.reply", json!({"id": id, "text": "c\u{B}d"}))["id"].clone();
++    assert_eq!((lines(&s, &id), lines(&s, &reply)), ("a\nb".into(), "c\nd".into()));
++    run(&mut s, "review.editComment", json!({"id": id, "text": "x\u{B}y"}));
++    assert_eq!(lines(&s, &id), "x\ny");
++    // Lines past the limit would be dropped, so the edit is refused.
++    let long = "x\u{B}".repeat(10_000) + "tail";
++    assert!(s.run("review.editComment", &json!({"id": id, "text": long})).is_err());
++    assert_eq!(lines(&s, &id), "x\ny");
++}
++
++#[test]
++fn an_address_is_lines_on_an_envelope_and_a_label() {
++    let envelope = body_lines("mailings.envelopes", json!({"delivery": "one\u{B}two", "return": "three\u{B}four"}));
++    for line in ["one", "two", "three", "four"] {
++        assert!(envelope.iter().any(|l| l == line), "{line}: {envelope:?}");
++    }
++    let label = body_lines("mailings.labels", json!({"text": "one\u{B}two"}));
++    assert!(label.iter().all(|l| !l.contains('\u{B}')) && !label.iter().any(|l| l.contains("onetwo")), "{label:?}");
++}
++
++#[test]
++fn properties_and_equations_save_as_with_a_line_feed() {
++    let properties = |text: &str| {
++        let mut s = Session::new(Document::new());
++        run(&mut s, "file.properties", json!({"title": text, "keywords": text, "custom": {"Note": text}}));
++        let doc = reopened(&s);
++        vec![doc.core.title, doc.core.keywords, doc.custom_props.iter().map(|p| p.value.clone()).collect()]
++    };
++    let equation = |text: &str| {
++        let mut s = Session::new(Document::new());
++        run(&mut s, "insert.equation", json!({"linear": ""}));
++        run(&mut s, "equation.type", json!({"text": text}));
++        let doc = reopened(&s);
++        let p = doc.para(StoryRef::Body, &doc.para_paths(StoryRef::Body)[0]).unwrap();
++        p.object_offsets()
++            .into_iter()
++            .filter_map(|o| match p.object_at(o) {
++                Some(InlineObject::Equation { linear, .. }) => Some(linear.clone()),
++                _ => None,
++            })
++            .collect::<Vec<_>>()
++    };
++    for saved in [&properties as &dyn Fn(&str) -> Vec<String>, &equation] {
++        let got = saved("one\u{B}two");
++        assert_eq!(got, saved("one\ntwo"));
++        assert!(!got.is_empty() && got.iter().all(|t| !t.contains("onetwo")), "{got:?}");
++    }
++}
++
++#[test]
++fn alt_text_has_line_feeds() {
++    let mut s = Session::new(Document::new());
++    run(&mut s, "insert.table", json!({"rows": 1, "cols": 1}));
++    run(&mut s, "table.altText", json!({"title": "a\u{B}b", "text": "c\u{B}d"}));
++    let t = s.doc.body.iter().find_map(|b| if let Block::Table(t) = &**b { Some(t.clone()) } else { None }).unwrap();
++    assert_eq!((t.props.caption.as_deref(), t.props.description.as_deref()), (Some("a\nb"), Some("c\nd")));
++    run(&mut s, "insert.shape", json!({"kind": "ellipse"}));
++    run(&mut s, "object.altText", json!({"text": "x\u{B}y", "title": "p\u{B}q"}));
++    let (_, o) = crate::cmd::objects::selected(&s).unwrap();
++    assert_eq!((o.alt_text(), o.frame().map(|f| f.2.alt.title.as_str())), ("x\ny", Some("p\nq")));
++}
+diff --git a/crates/engine/src/tests/saved_dirty_state.rs b/crates/engine/src/tests/saved_dirty_state.rs
+new file mode 100644
+index 0000000000..a6f2ee528e
+--- /dev/null
++++ b/crates/engine/src/tests/saved_dirty_state.rs
+@@ -0,0 +1,269 @@
++//! Undo and Redo back to what the document's file holds leave nothing to save (#10653), and
++//! nothing else they reach does.
++
++use std::path::Path;
++
++use serde_json::json;
++use wordcraft_doc::Document;
++
++use super::{run, scratch_dir, text};
++use crate::Session;
++
++const OPENED: &str = "The words that the file held when it was opened";
++
++/// A file holding `words`, opened in a session of its own.
++fn opened(path: &Path, words: &str) -> Session {
++    run(&mut Session::new(Document::from_text(words)), "file.save", json!({"path": path.to_string_lossy()}));
++    let mut s = Session::new(Document::new());
++    run(&mut s, "file.open", json!({"path": path.to_string_lossy()}));
++    assert!(!s.dirty);
++    s
++}
++
++/// `bytes` (base64) opened as `name` and marked saved, as the app does it in the browser: there
++/// they are the user's file, which can't be looked at again.
++fn opened_in_browser(name: &str, bytes: &str) -> Session {
++    let mut s = Session::new(Document::new());
++    run(&mut s, "file.open", json!({"path": name, "data": bytes}));
++    s.mark_saved(None);
++    s
++}
++
++fn edit_and_undo(s: &mut Session) {
++    run(s, "text.insert", json!({"text": "x"}));
++    assert!(s.dirty);
++    run(s, "edit.undo", json!({}));
++}
++
++#[test]
++fn undo_and_redo_to_what_the_file_holds_leave_nothing_to_save() {
++    let dir = scratch_dir("saved-undo");
++    let mut s = opened(&dir.join("a.docx"), OPENED);
++    edit_and_undo(&mut s);
++    assert!(!s.dirty, "as it was opened");
++    run(&mut s, "edit.redo", json!({}));
++    assert!(s.dirty);
++    // The file holds this once it is saved, and no longer what was opened.
++    run(&mut s, "file.save", json!({}));
++    run(&mut s, "para.align", json!({"value": "center"}));
++    run(&mut s, "edit.undo", json!({}));
++    assert!(!s.dirty, "as it was saved");
++    run(&mut s, "edit.undo", json!({}));
++    assert_eq!(text(&s), OPENED);
++    assert!(s.dirty, "saved over since");
++    run(&mut s, "edit.redo", json!({}));
++    assert!(s.run("file.closeDocument", &json!({})).is_ok(), "closes without asking");
++    let _ = std::fs::remove_dir_all(&dir);
++}
++
++/// The file can be written by something other than the document's own save. Undo back to the words
++/// it held then must not let Close drop them.
++#[test]
++fn undo_stays_unsaved_once_something_else_wrote_the_file() {
++    let dir = scratch_dir("saved-overwritten");
++    let cases: [(&str, fn(&mut Session, &str)); 6] = [
++        ("a copy of the document", |s, path| {
++            run(s, "file.saveAs", json!({"path": path, "copy": true}));
++        }),
++        ("the document as a template", |s, path| {
++            run(s, "file.saveTemplate", json!({"path": path}));
++        }),
++        ("a mail merge", |s, path| {
++            run(s, "mailings.recipients", json!({"rows": [{"Name": "Ada"}]}));
++            run(s, "mailings.finish", json!({"path": path}));
++        }),
++        ("another open document", |s, path| {
++            let first = s.document_id();
++            run(s, "file.new", json!({}));
++            run(s, "text.insert", json!({"text": "Other"}));
++            run(s, "file.saveAs", json!({"path": path}));
++            s.activate(first).unwrap();
++        }),
++        ("another program", |_, path| std::fs::write(path, "Theirs").unwrap()),
++        ("a move to another folder", |_, path| std::fs::rename(path, format!("{path}.moved")).unwrap()),
++    ];
++    for (i, (what, write)) in cases.into_iter().enumerate() {
++        let path = dir.join(format!("{i}.dotx"));
++        let mut s = opened(&path, OPENED);
++        run(&mut s, "document.setText", json!({"text": "Short"}));
++        write(&mut s, &path.to_string_lossy());
++        run(&mut s, "edit.undo", json!({}));
++        assert_eq!(text(&s), OPENED, "{what}");
++        assert!(s.dirty, "{what}");
++        assert!(s.run("file.closeDocument", &json!({})).is_err(), "{what}: Close asks");
++    }
++    let _ = std::fs::remove_dir_all(&dir);
++}
++
++#[test]
++fn writing_elsewhere_or_failing_to_write_keeps_what_the_file_holds() {
++    let dir = scratch_dir("saved-elsewhere");
++    let at = |name: &str| dir.join(name).to_string_lossy().to_string();
++    let mut s = opened(&dir.join("a.docx"), OPENED);
++    run(&mut s, "text.insert", json!({"text": "New "}));
++    let unsaved = text(&s);
++    run(&mut s, "file.saveAs", json!({"path": at("copy.docx"), "copy": true}));
++    run(&mut s, "file.saveAs", json!({"path": at("copy.txt")}));
++    assert!(s.run("file.save", &json!({"path": at("no such folder/a.docx")})).is_err());
++    run(&mut s, "text.newParagraph", json!({}));
++    run(&mut s, "text.insert", json!({"text": "Later "}));
++    run(&mut s, "edit.undoTo", json!({"count": 2}));
++    assert_eq!(text(&s), unsaved);
++    assert!(s.dirty, "the words that no save wrote to the file");
++    run(&mut s, "edit.undo", json!({}));
++    assert!(!s.dirty, "the words that it still holds");
++    let _ = std::fs::remove_dir_all(&dir);
++}
++
++#[test]
++fn undo_does_not_hide_a_change_made_outside_the_history() {
++    let dir = scratch_dir("saved-outside");
++    let mut s = opened(&dir.join("title.docx"), OPENED);
++    s.doc.core.title = "Set directly".into();
++    edit_and_undo(&mut s);
++    assert!(s.dirty, "the title is not in the file");
++
++    let mut s = opened(&dir.join("password.docx"), OPENED);
++    run(&mut s, "file.encrypt", json!({"password": "fixture"}));
++    edit_and_undo(&mut s);
++    assert!(s.dirty, "the file has no password");
++    run(&mut s, "file.save", json!({}));
++    edit_and_undo(&mut s);
++    assert!(!s.dirty, "now it has");
++    let _ = std::fs::remove_dir_all(&dir);
++}
++
++/// A code block's language is only in a Markdown file's own text. Undo brings the document back, not
++/// that text, which a save would write.
++#[test]
++fn markdown_text_that_undo_leaves_changed_is_unsaved() {
++    let dir = scratch_dir("saved-markdown");
++    let path = dir.join("a.md");
++    std::fs::write(&path, "```rust\nsample\n```\n").unwrap();
++    let open = || {
++        let mut s = Session::new(Document::new());
++        run(&mut s, "file.open", json!({"path": path.to_string_lossy()}));
++        s
++    };
++    for (typed, undone) in [("```rust\nother\n```\n", true), ("```text\nsample\n```\n", false)] {
++        let mut s = open();
++        run(&mut s, "view.markdownSource", json!({"value": true}));
++        run(&mut s, "view.markdownSourceText", json!({"text": typed}));
++        run(&mut s, "view.markdownSource", json!({"value": false}));
++        run(&mut s, "edit.undo", json!({}));
++        assert_eq!(s.dirty, !undone, "{typed:?}");
++    }
++    // Text still waiting in the view is not in the document yet.
++    let mut s = open();
++    run(&mut s, "text.insert", json!({"text": "x"}));
++    run(&mut s, "view.markdownSource", json!({"value": true}));
++    run(&mut s, "view.markdownSourceText", json!({"text": "waiting"}));
++    s.undo();
++    assert!(s.dirty);
++    let _ = std::fs::remove_dir_all(&dir);
++}
++
++/// A header made and left empty is not written (#960), so the file does not hold it.
++#[test]
++fn a_part_that_a_save_left_out_is_unsaved() {
++    let dir = scratch_dir("saved-header");
++    let mut s = opened(&dir.join("a.docx"), OPENED);
++    run(&mut s, "insert.createHeader", json!({}));
++    run(&mut s, "file.save", json!({}));
++    run(&mut s, "insert.closeHeader", json!({}));
++    run(&mut s, "insert.header", json!({"text": ""}));
++    edit_and_undo(&mut s);
++    assert!(s.dirty);
++    let _ = std::fs::remove_dir_all(&dir);
++}
++
++#[test]
++fn undo_in_a_document_that_was_never_saved_stays_unsaved() {
++    let dir = scratch_dir("saved-never");
++    let path = dir.join("a.dotx");
++    let mut s = opened(&path, OPENED);
++    run(&mut s, "file.newFromTemplate", json!({"path": path.to_string_lossy()}));
++    edit_and_undo(&mut s);
++    assert!(s.dirty, "a new document with a saved one's words");
++
++    // One that a script passes in as bytes: `path` only names them.
++    let bytes = crate::cmd::insert::base64_encode(&std::fs::read(&path).unwrap());
++    let mut s = Session::new(Document::new());
++    run(&mut s, "file.open", json!({"path": "a script's name.dotx", "data": bytes}));
++    edit_and_undo(&mut s);
++    assert!(s.run("file.closeDocument", &json!({})).is_err(), "no file holds it, so Close asks");
++
++    // One put in the place of a document from the browser, with no file to look at.
++    let mut s = opened_in_browser("a.dotx", &bytes);
++    edit_and_undo(&mut s);
++    assert!(!s.dirty);
++    s.set_document(s.doc.clone());
++    s.dirty = true;
++    edit_and_undo(&mut s);
++    assert!(s.dirty);
++
++    // Compare's new document takes the place of the one compared, and has no file either.
++    let mut s = opened_in_browser("a.dotx", &bytes);
++    run(&mut s, "review.compare", json!({"text": "Revised", "showIn": "new"}));
++    run(&mut s, "edit.undo", json!({}));
++    assert_eq!(text(&s), OPENED);
++    assert!(s.dirty, "untitled");
++    let _ = std::fs::remove_dir_all(&dir);
++}
++
++/// Rename moves the document's own file. In the browser there is none to move: what was opened keeps
++/// the old name.
++#[test]
++fn undo_after_rename_is_saved_only_where_the_file_was_renamed_too() {
++    let dir = scratch_dir("saved-renamed");
++    let mut s = opened(&dir.join("a.docx"), OPENED);
++    run(&mut s, "file.rename", json!({"name": "b"}));
++    edit_and_undo(&mut s);
++    assert!(!s.dirty, "the file has the new name too");
++
++    let path = dir.join("b.docx");
++    let bytes = crate::cmd::insert::base64_encode(&std::fs::read(&path).unwrap());
++    let mut s = opened_in_browser(&path.to_string_lossy(), &bytes);
++    run(&mut s, "file.rename", json!({"name": "c"}));
++    // Outside the browser Rename needs a file to move: take it away before Undo looks for it.
++    std::fs::remove_file(dir.join("c.docx")).unwrap();
++    edit_and_undo(&mut s);
++    assert!(s.dirty, "no file has the new name");
++    let _ = std::fs::remove_dir_all(&dir);
++}
++
++#[test]
++fn each_open_document_knows_what_its_own_file_holds() {
++    let dir = scratch_dir("saved-each");
++    let second = dir.join("b.docx");
++    opened(&second, "The words of the second file");
++    let mut s = opened(&dir.join("a.docx"), OPENED);
++    let first = s.document_id();
++    run(&mut s, "text.insert", json!({"text": "x"}));
++    run(&mut s, "file.open", json!({"path": second.to_string_lossy()}));
++    run(&mut s, "text.insert", json!({"text": "x"}));
++    let second = s.document_id();
++    s.activate(first).unwrap();
++    run(&mut s, "edit.undo", json!({}));
++    assert!(!s.dirty && s.document_dirty(second));
++    s.activate(second).unwrap();
++    run(&mut s, "edit.undo", json!({}));
++    assert!(!s.dirty);
++    let _ = std::fs::remove_dir_all(&dir);
++}
++
++#[test]
++fn folio_blank_is_clean_after_undo_and_dirty_again_after_redo() {
++    let mut s = Session::new(Document::new());
++    run(&mut s, "file.new", json!({}));
++    assert!(!s.dirty);
++    run(&mut s, "text.insert", json!({"text":"편집한 본문"}));
++    assert!(s.dirty);
++    run(&mut s, "edit.undo", json!({}));
++    assert!(!s.dirty, "blank again");
++    run(&mut s, "edit.redo", json!({}));
++    assert!(s.dirty && text(&s).contains("편집한 본문"));
++    run(&mut s, "file.new", json!({"template":"letter"}));
++    edit_and_undo(&mut s);
++    assert!(s.dirty, "unsaved letter has no backing file");
++}
+diff --git a/crates/formats/src/txt.rs b/crates/formats/src/txt.rs
+index 2179a62464..c86487c3d3 100644
+--- a/crates/formats/src/txt.rs
++++ b/crates/formats/src/txt.rs
+@@ -4,11 +4,15 @@
+ //! Export writes UTF-8 with CRLF line ends; list paragraphs get their label and a tab, table
+ //! cells are separated by tabs; footnotes and endnotes follow the text as `[mark] note`.
+ 
++use std::collections::VecDeque;
++use std::sync::Arc;
++
++use wordcraft_doc::numbering::Counters;
+ use wordcraft_doc::{Document, Paragraph, para_block};
+ 
+ pub use wordcraft_doc::encoding::cp1252;
+ 
+-use crate::model::{FBlock, FlowOpts, Fmt, Inline, ListCounter, from_doc_with, part_flow};
++use crate::model::{FBlock, FlowOpts, Fmt, Inline, from_doc_with, part_flow};
+ 
+ #[cfg(test)]
+ mod legacy_oracle_tests;
+@@ -92,20 +96,109 @@ pub fn import_on(bytes: &[u8], page: &wordcraft_doc::SectionProps) -> Document {
+     doc
+ }
+ 
++fn para_label(doc: &Document, p: &Paragraph, counters: &mut Counters) -> Option<(u8, String)> {
++    let n = p.props.numbering.or_else(|| doc.styles.resolve_para(&p.props).numbering).filter(|n| n.num != 0)?;
++    let (label, def) = counters.next_label(&doc.numbering, n.num, n.level)?;
++    let font = doc.styles.resolve_char(p.props.style.as_deref(), &p.mark.clone().overlaid(&def.chr)).font;
++    let label = wordcraft_doc::symbol_fonts::map_text(&font, &label);
++    (!label.is_empty()).then_some((n.level.min(8), label))
++}
++
++fn visible_note_ids(p: &Paragraph) -> Vec<u32> {
++    let mut ids = Vec::new();
++    let mut k = 0usize;
++    for (range, props) in p.run_ranges() {
++        let hidden = props.hidden.unwrap_or(false) || props.del.is_some();
++        for c in p.text[range].chars() {
++            if c == wordcraft_doc::para::OBJ {
++                if !hidden && let Some(wordcraft_doc::InlineObject::NoteRef { id, .. }) = p.objects.get(k) {
++                    ids.push(*id);
++                }
++                k += 1;
++            }
++        }
++    }
++    ids
++}
++
++struct LabelCollector<'a> {
++    doc: &'a Document,
++    shared: &'a craft_wordmodel::Document,
++    opts: FlowOpts,
++    counters: Counters,
++    out: VecDeque<Option<(u8, String)>>,
++    note_ids: VecDeque<u32>,
++}
++
++impl<'a> LabelCollector<'a> {
++    fn collect(
++        &mut self,
++        flow_blocks: &[FBlock],
++        doc_blocks: &[Arc<wordcraft_doc::Block>],
++        shared_blocks: &[Arc<craft_wordmodel::Block>],
++        depth: usize,
++    ) -> usize {
++        let mut fi = 0;
++        for (db, sb) in doc_blocks.iter().zip(shared_blocks) {
++            match (&**db, &**sb) {
++                (wordcraft_doc::Block::Para(dp), craft_wordmodel::Block::Para(_)) => {
++                    let label = para_label(self.doc, dp, &mut self.counters);
++                    if dp.section.is_some() {
++                        self.counters.section_break(&self.doc.numbering);
++                    }
++                    if self.opts.notes {
++                        self.note_ids.extend(visible_note_ids(dp));
++                    }
++                    let pieces = part_flow(self.shared, &vec![sb.clone()], self.opts).len().max(1);
++                    self.out.push_back(label);
++                    for _ in 1..pieces {
++                        self.out.push_back(None);
++                    }
++                    fi += pieces;
++                }
++                (wordcraft_doc::Block::Table(dt), craft_wordmodel::Block::Table(st)) => {
++                    if let Some(FBlock::Table(ft)) = flow_blocks.get(fi) {
++                        if depth <= 8 {
++                            for ((dr, sr), fr) in dt.rows.iter().zip(&st.rows).zip(&ft.rows) {
++                                for ((dc, sc), fc) in dr.cells.iter().zip(&sr.cells).zip(fr.iter().skip(sr.first_grid())) {
++                                    if !fc.covered {
++                                        self.collect(&fc.blocks, &dc.blocks, &sc.blocks, depth + 1);
++                                    }
++                                }
++                            }
++                        }
++                        fi += 1;
++                    } else {
++                        // `craft_flow` flattens tables at `depth >= MAX_DEPTH` into their cells'
++                        // blocks in place instead of emitting an `FBlock::Table`.
++                        for (dr, sr) in dt.rows.iter().zip(&st.rows) {
++                            for (dc, sc) in dr.cells.iter().zip(&sr.cells) {
++                                let rest = flow_blocks.get(fi..).unwrap_or(&[]);
++                                fi += self.collect(rest, &dc.blocks, &sc.blocks, depth);
++                            }
++                        }
++                    }
++                }
++                _ => {
++                    fi += 1;
++                }
++            }
++        }
++        fi
++    }
++}
++
+ /// `starts` (body level only) says which of `blocks` begin a paragraph of the document rather
+ /// than continue one after a page break inside it.
+-fn blocks_text(blocks: &[FBlock], starts: &[bool], out: &mut Vec<String>, lists: &mut ListCounter, depth: usize) {
++fn blocks_text(blocks: &[FBlock], starts: &[bool], labels: &mut VecDeque<Option<(u8, String)>>, out: &mut Vec<String>, depth: usize) {
+     for (i, b) in blocks.iter().enumerate() {
+         match b {
+             FBlock::Para(p) => {
+                 let mut line = String::new();
+-                match p.list {
+-                    Some(li) => {
+-                        line.push_str(&"\t".repeat(li.level as usize));
+-                        line.push_str(&lists.label(li));
+-                        line.push('\t');
+-                    }
+-                    None => lists.reset(),
++                if let Some((level, label)) = labels.pop_front().flatten() {
++                    line.push_str(&"\t".repeat(level as usize));
++                    line.push_str(&label);
++                    line.push('\t');
+                 }
+                 let text = p.shown_text();
+                 if depth == 0 {
+@@ -129,7 +222,6 @@ fn blocks_text(blocks: &[FBlock], starts: &[bool], out: &mut Vec<String>, lists:
+                 out.push(line);
+             }
+             FBlock::Table(t) => {
+-                lists.reset();
+                 let cols = t.cols();
+                 for row in &t.rows {
+                     let mut cells: Vec<String> = Vec::new();
+@@ -138,7 +230,7 @@ fn blocks_text(blocks: &[FBlock], starts: &[bool], out: &mut Vec<String>, lists:
+                             cells.push(String::new());
+                         } else {
+                             let mut parts = Vec::new();
+-                            blocks_text(&c.blocks, &[], &mut parts, &mut ListCounter::default(), depth + 1);
++                            blocks_text(&c.blocks, &[], labels, &mut parts, depth + 1);
+                             parts.retain(|part| !part.is_empty());
+                             // Flatten structural separators while preserving spaces typed in the cell.
+                             cells.push(
+@@ -161,9 +253,9 @@ fn blocks_text(blocks: &[FBlock], starts: &[bool], out: &mut Vec<String>, lists:
+ }
+ 
+ /// A note's text on one line: its paragraphs and cells apart by a space.
+-fn note_text(blocks: &[FBlock]) -> String {
++fn note_text(blocks: &[FBlock], labels: &mut VecDeque<Option<(u8, String)>>) -> String {
+     let mut lines = Vec::new();
+-    blocks_text(blocks, &[], &mut lines, &mut ListCounter::default(), 1);
++    blocks_text(blocks, &[], labels, &mut lines, 1);
+     let text = lines.join(" ").replace('\u{000E}', " ");
+     text.split_whitespace().collect::<Vec<_>>().join(" ")
+ }
+@@ -171,19 +263,35 @@ fn note_text(blocks: &[FBlock]) -> String {
+ /// Puts the mark of each note reference in the text as `[mark]` and adds its `[mark] note` line to
+ /// `notes`. Footnotes and endnotes share one numbering, so no two automatic marks are the same; a
+ /// custom mark takes a number too, as in the layout.
+-fn mark_notes(blocks: &mut [FBlock], notes: &mut Vec<String>) {
++fn mark_notes(blocks: &mut [FBlock], doc: &Document, shared: &craft_wordmodel::Document, note_ids: &mut VecDeque<u32>, notes: &mut Vec<String>) {
+     for b in blocks {
+         match b {
+             FBlock::Para(p) => {
+                 for i in &mut p.inlines {
+                     if let Inline::Note { custom, blocks, .. } = i {
++                        let note_id = note_ids.pop_front();
+                         // A reference whose note isn't in the document (a copied fragment has only
+                         // the body) has no text to show: it leaves no mark and no note.
+                         let mark = if blocks.is_empty() {
+                             String::new()
+                         } else {
+                             let mark = if custom.is_empty() { format!("[{}]", notes.len() + 1) } else { format!("[{custom}]") };
+-                            notes.push(format!("{mark} {}", note_text(blocks)));
++                            let mut labels = VecDeque::new();
++                            if let Some(id) = note_id
++                                && let (Some(dp), Some(sp)) = (doc.parts.get(&id), shared.parts.get(&id))
++                            {
++                                let mut collector = LabelCollector {
++                                    doc,
++                                    shared,
++                                    opts: FlowOpts::default(),
++                                    counters: Counters::default(),
++                                    out: VecDeque::new(),
++                                    note_ids: VecDeque::new(),
++                                };
++                                collector.collect(blocks, &dp.blocks, &sp.blocks, 1);
++                                labels = collector.out;
++                            }
++                            notes.push(format!("{mark} {}", note_text(blocks, &mut labels)));
+                             mark
+                         };
+                         *i = Inline::Text(mark, Fmt::default());
+@@ -192,7 +300,7 @@ fn mark_notes(blocks: &mut [FBlock], notes: &mut Vec<String>) {
+             }
+             FBlock::Table(t) => {
+                 for c in t.rows.iter_mut().flatten().filter(|c| !c.covered) {
+-                    mark_notes(&mut c.blocks, notes);
++                    mark_notes(&mut c.blocks, doc, shared, note_ids, notes);
+                 }
+             }
+         }
+@@ -221,10 +329,12 @@ pub fn export(doc: &Document) -> Vec<u8> {
+         })
+         .collect();
+     let starts = if starts.len() == flow.blocks.len() { starts } else { Vec::new() };
++    let mut collector = LabelCollector { doc, shared: &shared, opts, counters: Counters::default(), out: VecDeque::new(), note_ids: VecDeque::new() };
++    collector.collect(&flow.blocks, &doc.body, &shared.body, 0);
+     let mut notes = Vec::new();
+-    mark_notes(&mut flow.blocks, &mut notes);
++    mark_notes(&mut flow.blocks, doc, &shared, &mut collector.note_ids, &mut notes);
+     let mut lines = Vec::new();
+-    blocks_text(&flow.blocks, &starts, &mut lines, &mut ListCounter::default(), 0);
++    blocks_text(&flow.blocks, &starts, &mut collector.out, &mut lines, 0);
+     if !notes.is_empty() {
+         lines.push(String::new());
+         lines.extend(notes);
+@@ -379,7 +489,7 @@ mod tests {
+ 
+         let mut out = Vec::new();
+         let blocks = vec![FBlock::Table(t)];
+-        blocks_text(&blocks, &[], &mut out, &mut ListCounter::default(), 0);
++        blocks_text(&blocks, &[], &mut VecDeque::new(), &mut out, 0);
+ 
+         assert_eq!(out.len(), 2);
+         // The second field pads the two-column span of the first cell.
+@@ -387,4 +497,156 @@ mod tests {
+         // Row 2: Covered cell is empty -> "\tRow 2 Col 2\tRow 2 Col 3"
+         assert_eq!(out[1], "\tRow 2 Col 2\tRow 2 Col 3");
+     }
++
++    /// #11625: plain-text export uses document numbering so formats, restarts and custom bullets
++    /// match what the document displays.
++    #[test]
++    fn txt_export_preserves_list_format_restarts_and_custom_bullets() {
++        use wordcraft_doc::ListKind;
++        use wordcraft_doc::props::NumRef;
++
++        let mut doc = Document::new();
++        let roman = Arc::make_mut(&mut doc.numbering).add_list(ListKind::LowerRoman);
++        let restarted = Arc::make_mut(&mut doc.numbering).restart(roman).unwrap();
++        let star = Arc::make_mut(&mut doc.numbering).add_list(ListKind::BulletChar('★'));
++
++        let item = |text, num, level| {
++            let mut p = Paragraph::with_text(text, CharProps::default());
++            p.props.numbering = Some(NumRef { num, level });
++            para_block(p)
++        };
++        doc.body = vec![
++            item("one", roman, 0),
++            item("two", roman, 0),
++            item("three", roman, 0),
++            item("four", restarted, 0),
++            item("five", restarted, 0),
++            item("six", star, 0),
++        ];
++
++        assert_eq!(String::from_utf8(export(&doc)).unwrap(), "i.\tone\r\nii.\ttwo\r\niii.\tthree\r\ni.\tfour\r\nii.\tfive\r\n★\tsix");
++    }
++
++    #[test]
++    fn txt_export_keeps_nested_list_levels_and_continues_past_empty_paragraphs() {
++        use wordcraft_doc::ListKind;
++        use wordcraft_doc::props::NumRef;
++
++        let mut doc = Document::new();
++        let num = Arc::make_mut(&mut doc.numbering).add_list(ListKind::Numbered);
++
++        let item = |text, level| {
++            let mut p = Paragraph::with_text(text, CharProps::default());
++            p.props.numbering = Some(NumRef { num, level });
++            para_block(p)
++        };
++        doc.body = vec![item("first", 0), item("sub", 1), para_block(Paragraph::with_text("", CharProps::default())), item("second", 0)];
++
++        assert_eq!(String::from_utf8(export(&doc)).unwrap(), "1.\tfirst\r\n\ta.\tsub\r\n\r\n2.\tsecond");
++    }
++
++    #[test]
++    fn txt_export_maps_symbol_bullet_from_paragraph_mark_font() {
++        use wordcraft_doc::ListKind;
++        use wordcraft_doc::props::NumRef;
++
++        let mut doc = Document::new();
++        let num = Arc::make_mut(&mut doc.numbering).add_list(ListKind::BulletChar('\u{F0B7}'));
++        Arc::make_mut(&mut doc.numbering).abstracts[0].levels[0].chr.font = None;
++
++        let mut p = Paragraph::with_text("item", CharProps::default());
++        p.props.numbering = Some(NumRef { num, level: 0 });
++        p.mark.font = Some("Symbol".into());
++        doc.body = vec![para_block(p)];
++
++        assert_eq!(String::from_utf8(export(&doc)).unwrap(), "•\titem");
++    }
++
++    #[test]
++    fn txt_export_aligns_labels_after_table_row_with_leading_grid_padding() {
++        use wordcraft_doc::ListKind;
++        use wordcraft_doc::props::NumRef;
++
++        let mut doc = Document::new();
++        let num = Arc::make_mut(&mut doc.numbering).add_list(ListKind::Numbered);
++        let item = |text| {
++            let mut p = Paragraph::with_text(text, CharProps::default());
++            p.props.numbering = Some(NumRef { num, level: 0 });
++            para_block(p)
++        };
++
++        let mut nested = Table::new(1, 1, 80.0);
++        nested.rows[0].cells[0].blocks = vec![item("nested")];
++
++        let mut outer = Table::new(1, 1, 200.0);
++        outer.rows[0].props.grid_before = 1;
++        outer.rows[0].cells[0].blocks = vec![Arc::new(Block::Table(nested))];
++
++        doc.body = vec![Arc::new(Block::Table(outer)), item("after")];
++
++        assert_eq!(String::from_utf8(export(&doc)).unwrap(), "\t1. nested\r\n2.\tafter");
++    }
++
++    #[test]
++    fn txt_export_maps_symbol_bullet_from_paragraph_style_font() {
++        use wordcraft_doc::ListKind;
++        use wordcraft_doc::props::NumRef;
++
++        let mut doc = Document::new();
++        Arc::make_mut(&mut doc.styles).get_mut("Normal").unwrap().chr.font = Some("Symbol".into());
++        let num = Arc::make_mut(&mut doc.numbering).add_list(ListKind::BulletChar('\u{F0B7}'));
++        Arc::make_mut(&mut doc.numbering).abstracts[0].levels[0].chr.font = None;
++
++        let mut p = Paragraph::with_text("item", CharProps::default());
++        p.props.style = Some("Normal".into());
++        p.props.numbering = Some(NumRef { num, level: 0 });
++        doc.body = vec![para_block(p)];
++
++        assert_eq!(String::from_utf8(export(&doc)).unwrap(), "•\titem");
++    }
++
++    #[test]
++    fn txt_export_keeps_list_labels_inside_footnotes() {
++        use wordcraft_doc::para::NoteKind;
++        use wordcraft_doc::props::NumRef;
++        use wordcraft_doc::{InlineObject, ListKind, PartKind, Pos};
++
++        let mut doc = Document::from_text("Main.");
++        let num = Arc::make_mut(&mut doc.numbering).add_list(ListKind::LowerRoman);
++        let item = |text| {
++            let mut p = Paragraph::with_text(text, CharProps::default());
++            p.props.numbering = Some(NumRef { num, level: 0 });
++            para_block(p)
++        };
++        let id = doc.add_part(PartKind::Footnote, vec![item("first"), item("second")]);
++        doc.insert_object(&Pos::body(0, 5), InlineObject::NoteRef { kind: NoteKind::Footnote, id, custom: String::new() }, &Default::default())
++            .unwrap();
++
++        assert_eq!(String::from_utf8(export(&doc)).unwrap(), "Main.[1]\r\n\r\n[1] i. first ii. second");
++    }
++
++    #[test]
++    fn txt_export_aligns_labels_across_nine_nested_tables() {
++        use wordcraft_doc::ListKind;
++        use wordcraft_doc::props::NumRef;
++
++        let mut doc = Document::new();
++        let num = Arc::make_mut(&mut doc.numbering).add_list(ListKind::Numbered);
++        let item = |text| {
++            let mut p = Paragraph::with_text(text, CharProps::default());
++            p.props.numbering = Some(NumRef { num, level: 0 });
++            para_block(p)
++        };
++
++        let mut inner = item("deep");
++        for _ in 0..9 {
++            let mut t = Table::new(1, 1, 100.0);
++            t.rows[0].cells[0].blocks = vec![inner];
++            inner = Arc::new(Block::Table(t));
++        }
++
++        doc.body = vec![inner, item("after")];
++
++        assert_eq!(String::from_utf8(export(&doc)).unwrap(), "1. deep\r\n2.\tafter");
++    }
+ }
+diff --git a/crates/layout/src/table.rs b/crates/layout/src/table.rs
+index 985aea5195..7aecb08137 100644
+--- a/crates/layout/src/table.rs
++++ b/crates/layout/src/table.rs
+@@ -457,7 +457,8 @@ pub(crate) fn float_offset_shift(ctx: &Ctx, t: &Table) -> f32 {
+         return first_row_left_border(t, &borders, last) / 2.0 - start;
+     }
+     if ctx.doc.settings.effective_compat_mode() < 15 {
+-        first_cell_left_margin_in(t, default_margins(t, style.as_ref())) - t.props.indent.unwrap_or(0.0)
++        // The indent the table is placed by: its own, else its style's (`start_offset` in `table_frame`).
++        first_cell_left_margin_in(t, default_margins(t, style.as_ref())) - ctx.doc.styles.table_indent(&t.props)
+     } else {
+         -first_row_left_border(t, &table_borders(t, style.as_ref()), 0) / 2.0
+     }
+@@ -743,7 +744,7 @@ fn table_frame(ctx: &mut Ctx, t: &Table, avail: f32, depth: usize, in_cell: bool
+     // Word 2013 and later (compatibility mode 15) put the table's border at the margin (plus its
+     // indent); earlier modes line the first cell's text up with it instead, outside cells.
+     let margins_def = default_margins(t, style);
+-    let indent = t.props.indent.unwrap_or(0.0);
++    let indent = ctx.doc.styles.table_indent(&t.props);
+     let tborders = table_borders(t, style);
+     // A right-to-left table (`w:bidiVisual`) mirrors: its first column stands at the right, its
+     // start alignment and indent are measured from the right margin, and each cell's start
+diff --git a/crates/layout/src/tests.rs b/crates/layout/src/tests.rs
+index bd4c69570d..910c38bf88 100644
+--- a/crates/layout/src/tests.rs
++++ b/crates/layout/src/tests.rs
+@@ -9314,6 +9314,31 @@ fn paragraph_style_and_direct_formatting_beat_table_style() {
+     assert_eq!(cell_para(&lay(&d), 2, 0).rp.space_after, 10.0, "Normal");
+ }
+ 
++/// A table without its own indent takes its style's (`w:tblStyle/w:tblPr/w:tblInd`); its own wins.
++#[test]
++fn table_style_indent_applies_without_a_table_indent() {
++    use wordcraft_doc::styles::TableStyleParts;
++    let first_cell_x = |style_indent: Option<f32>, own: Option<f32>| {
++        let mut d = styled_table_doc(Some("Indented"), 2);
++        Arc::make_mut(&mut d.styles).upsert(wordcraft_doc::Style {
++            id: "Indented".into(),
++            name: "Indented".into(),
++            kind: wordcraft_doc::StyleKind::Table,
++            table: Some(TableStyleParts { indent: style_indent, ..Default::default() }),
++            ..Default::default()
++        });
++        if let Some(Block::Table(t)) = d.body.get_mut(1).map(Arc::make_mut) {
++            t.props.indent = own;
++        }
++        let l = lay(&d);
++        l.pages[0].items.iter().find_map(|i| if let Placed::Cell { rect, row: 0, cell: 0, .. } = i { Some(rect.x) } else { None }).unwrap()
++    };
++    let base = first_cell_x(None, None);
++    assert!((first_cell_x(Some(0.0), None) - base).abs() < 0.01);
++    assert!((first_cell_x(Some(36.0), None) - base - 36.0).abs() < 0.01);
++    assert!((first_cell_x(Some(36.0), Some(18.0)) - base - 18.0).abs() < 0.01, "the table's own indent wins");
++}
++
+ /// A table style based on another keeps the base style's borders and cell text formatting, and
+ /// adds its own run formatting and conditional formats.
+ #[test]
+diff --git a/crates/ui-egui/src/canvas/caret.rs b/crates/ui-egui/src/canvas/caret.rs
+index 5b79d9cf05..8df0dad245 100644
+--- a/crates/ui-egui/src/canvas/caret.rs
++++ b/crates/ui-egui/src/canvas/caret.rs
+@@ -150,7 +150,12 @@ pub(crate) fn paint_caret(app: &mut WordApp, ui: &mut Ui, pass: &ToolPass, body:
+     // active window: a window in the background asks for no frames to blink it (#7674).
+     let active = focused && ctx.input(|input| input.focused);
+     let doc = app.session.layout();
+-    let Some(pl) = place(app, &doc, body.pages) else { return };
++    let Some(pl) = place(app, &doc, body.pages) else {
++        // A window resized until no page fits places none. The page still owns the input method: a pass that reported
++        // nothing would turn it off, and the system would drop the composition while the page went on showing it (#4141).
++        crate::keys::report_editor(app, pass, &ctx, Rect::from_min_size(pass.rect.min, vec2(1.0, 1.0)));
++        return;
++    };
+ 
+     let zoom_key = body.view.zoom.to_bits();
+     // The glide runs in content space: where the document's origin lands on screen.
+diff --git a/crates/ui-egui/src/dialogs/forms.rs b/crates/ui-egui/src/dialogs/forms.rs
+index 1fff49729e..d1eb0cbe26 100644
+--- a/crates/ui-egui/src/dialogs/forms.rs
++++ b/crates/ui-egui/src/dialogs/forms.rs
+@@ -364,7 +364,7 @@ impl TableForm {
+                 _ => "left",
+             }
+             .into(),
+-            indent: fin(t.props.indent.unwrap_or(0.0)),
++            indent: fin(s.doc.styles.table_indent(&t.props)),
+             wrapping: if t.props.float.is_some() { "around" } else { "none" }.into(),
+             can_wrap: s.sel.focus.story == wordcraft_doc::StoryRef::Body && tp.0.len() == 1,
+             rtl: t.props.bidi_visual,
+diff --git a/crates/ui-egui/src/keys/tests.rs b/crates/ui-egui/src/keys/tests.rs
+index abb4d31a26..2afe16cfc2 100644
+--- a/crates/ui-egui/src/keys/tests.rs
++++ b/crates/ui-egui/src/keys/tests.rs
+@@ -1582,6 +1582,33 @@ fn observe_ime_drops_a_preedit_without_focus() {
+     assert_eq!(h.state().canvas.ime_preedit_range, None);
+ }
+ 
++/// A window resized until no page fits keeps the input method on, so the composition goes on and commits once the
++/// window is large again. The page used to report no editor there: the system dropped the composition, and the page
++/// kept showing marked text that no key could delete (#4141).
++#[test]
++fn a_composition_survives_a_window_too_small_for_a_page() {
++    let mut h = alt_frame_app();
++    run(&mut h, "document.setText", json!({"text": "ABCDE"}));
++    caret(&mut h, 2);
++    alt_frame(&mut h, vec![preedit("おはよう")]);
++
++    h.set_size(egui::vec2(300.0, 160.0));
++    for _ in 0..4 {
++        crate::test_harness::frame(&mut h);
++        assert!(h.output().platform_output.ime.is_some(), "the input method stays on");
++        assert!(!interrupted(&h), "and is not asked to start afresh");
++    }
++    assert!(h.state().canvas.laid_page_rects().is_empty(), "no page fits");
++
++    h.set_size(egui::vec2(1440.0, 900.0));
++    crate::test_harness::frames(&mut h, 4);
++    alt_frame(&mut h, vec![preedit("おは")]);
++    assert_eq!(h.state().canvas.ime_preedit, "おは", "the composition is still editable");
++    alt_frame(&mut h, vec![preedit(""), commit("おは")]);
++    assert_eq!(body(h.state()), "ABおはCDE");
++    assert!(h.state().canvas.ime_preedit.is_empty());
++}
++
+ #[test]
+ fn typing_with_smart_art_selected_types_into_an_item() {
+     let mut h = alt_frame_app();
+diff --git a/crates/ui-egui/src/tests/dialogs.rs b/crates/ui-egui/src/tests/dialogs.rs
+index b65529c3c6..02b2b32258 100644
+--- a/crates/ui-egui/src/tests/dialogs.rs
++++ b/crates/ui-egui/src/tests/dialogs.rs
+@@ -781,3 +781,55 @@ fn find_next_after_an_edit_keeps_the_nav_pane_highlights_and_results() {
+     assert_eq!(found_count(&mut h), 3, "the refreshed matches are still the pane's");
+     assert!(h.query_by_label("3 results").is_some(), "the Results tab lists them");
+ }
++
++/// Opens Table Properties on the caret's table, draws it a few frames, presses OK and lets the
++/// held OK finish; returns whether the document recorded an edit.
++fn table_properties_ok_unchanged(a: &mut WordApp) -> bool {
++    a.run("table.properties", json!({})).unwrap();
++    let ctx = crate::test_harness::context();
++    for _ in 0..4 {
++        pump(a, &ctx);
++    }
++    assert!(a.dialog_host.get::<FormHost<dialogs::TableProperties>>().is_some(), "no table dialog: {:?}", open_key(a));
++    let depth = a.session.undo_depth();
++    let id = a.dialog_host.open_dialogs().first().map(|d| d.id).expect("the dialog is open");
++    let _ = a.dialog_host.confirm_by_id(&ctx, id);
++    for _ in 0..3 {
++        pump(a, &ctx);
++    }
++    assert!(a.dialog_host.open_dialogs().is_empty(), "OK closes the dialog");
++    a.session.undo_depth() != depth
++}
++
++/// The caret's table, mutably, for setting up a test document.
++fn each_table(a: &mut WordApp, f: impl Fn(&mut wordcraft_doc::Table)) {
++    for b in &mut a.session.doc.body {
++        if let wordcraft_doc::Block::Table(t) = Arc::make_mut(b) {
++            f(t);
++        }
++    }
++}
++
++/// The dialog shows the indent the table is drawn at, its style's when it has none of its own,
++/// so OK with nothing changed leaves the table where it is.
++#[test]
++fn table_properties_show_a_style_indent() {
++    let mut a = app();
++    a.run("insert.table", json!({"rows": 2, "cols": 2})).unwrap();
++    Arc::make_mut(&mut a.session.doc.styles).upsert(wordcraft_doc::styles::Style {
++        id: "Indented".into(),
++        name: "Indented".into(),
++        kind: wordcraft_doc::styles::StyleKind::Table,
++        table: Some(wordcraft_doc::styles::TableStyleParts { indent: Some(36.0), ..Default::default() }),
++        ..Default::default()
++    });
++    each_table(&mut a, |t| {
++        t.props.style = Some("Indented".into());
++        t.props.indent = None;
++    });
++    let f = dialogs::TableForm::read(&a).unwrap();
++    assert!((f.indent - 36.0).abs() < 0.01, "{} pt", f.indent);
++    assert!(!table_properties_ok_unchanged(&mut a), "OK with nothing changed records no edit");
++    let indent = a.session.doc.body.iter().find_map(|b| if let wordcraft_doc::Block::Table(t) = &**b { Some(t.props.indent) } else { None });
++    assert_eq!(indent, Some(None), "the table keeps its style's indent");
++}

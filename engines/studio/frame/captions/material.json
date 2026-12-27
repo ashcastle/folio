@@ -1,0 +1,5 @@
+{
+  "property/parameter.rs": [
+    ["Text::new(format!(", "{}: {count} nodes", "{} · 노드 {count}개", 1]
+  ]
+}

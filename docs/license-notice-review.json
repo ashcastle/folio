@@ -1,0 +1,1133 @@
+{
+  "schemaVersion": 1,
+  "reviewDate": "2026-12-24",
+  "scope": "Current review of notice evidence for the locked dependencies. Source candidates exclude Apple SDK headers, native archives and installed binaries. Native releases require separate assessment.",
+  "basis": {
+    "inventory": "public/third-party/inventory.json",
+    "packageLockSha256": "9a51c7ac3e38660d3e67aacf9d925b7139f63de76eabfadcaf5e3a39b0fc52c0",
+    "pdfCliAddendum": {
+      "date": "2026-12-20",
+      "previousSha256": "75964aec8cf7c3c53ddd17e4e25bc7468e11ea2de6257d572168d5dcaa09b720",
+      "scope": "Added a root dependency on the existing @pdf-lib/upng 1.0.1 for local paper-background processing. Removing only the root declaration restores the previous lockfile hash. All resolved package records are identical.",
+      "cliNoticePaths": [
+        "public/pdfjs/licenses/@pdf-lib__upng--LICENSE",
+        "public/pdfjs/licenses/pako--LICENSE",
+        "public/pdfjs/licenses/pdf-lib--LICENSE.md",
+        "public/pdfjs/licenses/@pdf-lib__fontkit--README.md",
+        "public/third-party/embedded/npm___pdf-lib_fontkit-1.1.1/EMBEDDED-NOTICES.txt",
+        "public/pdfjs/licenses/@pdf-lib__standard-fonts--LICENSE.md",
+        "node_modules/@noble/hashes/LICENSE",
+        "node_modules/tslib/LICENSE.txt"
+      ],
+      "cliNoticeCommand": "officer --licenses"
+    },
+    "lockAddendum": {
+      "date": "2026-12-20",
+      "previousSha256": "6b86e8938396a131b1e308b5af2882679b8e30a3a0830571d5d6b67b60b9e564",
+      "scope": "The only lockfile change is an explicit root devDependency on the already locked saxes 6.0.0. Existing records, integrity values and versions are byte-identical. The standalone Mac CLI embeds saxes 6.0.0 (ISC) and xmlchars 2.2.0 (MIT) separately from these browser reports.",
+      "cliNoticePaths": [
+        "cli/saxes-LICENSE",
+        "node_modules/xmlchars/LICENSE"
+      ],
+      "cliNoticeCommand": "officer --licenses"
+    },
+    "cargoLockSha256": "7c892d78c8060d2f4d68ba5dcb1f7d3a407e1655478e9bb1b271572c3026ca63",
+    "runtimeReports": [
+      "public/compliance/runtime-app.json",
+      "public/compliance/runtime-hwp.json",
+      "public/compliance/runtime-spreadsheet.json"
+    ],
+    "nativeGraph": "docs/mpl-review.json",
+    "embeddedHelper": "scripts/embedded-license-notices.mjs",
+    "embeddedEvidence": "scripts/license-evidence/embedded-notices.json",
+    "exceljsBrowserBundleExclusion": {
+      "path": "node_modules/exceljs/dist/exceljs.min.js.map",
+      "sha256": "b65fb09908a8e2a3aaa6c751465c1662fc11fdfd59ae970b8b2d544fc18f6ac7",
+      "sourceCount": 534,
+      "finding": "Published browser sourcemap contains no path-component match for binary, buffers, chainsaw, brotli, dfa, fontkit, or resvg. This corroborates their absence from the selected ExcelJS browser bundle, not every possible future build."
+    },
+    "sourceReviewDate": "2026-12-23",
+    "betaUpdates": {
+      "date": "2026-12-23",
+      "change": "Updated the application sanitizer, ExcelJS unzipper dependency, platform canvas binaries and development dependencies. The new unzipper removes binary, buffers and chainsaw. Historical license dispositions for those three packages no longer apply. Updated native Rust dependencies and validated the recorded source archives again."
+    },
+    "nodeEngineDeclaration": {
+      "previousSha256": "d1569c852f6585dab62cbaaa6c837d86826021d3674cbce9bb516f857bd9d466",
+      "scope": "Declare the supported Node versions on the root project. All resolved package records and dependency declarations are unchanged."
+    },
+    "editorUpdates": {
+      "date": "2026-12-24",
+      "previousSha256": "3a1ea051b0f29d75ee2056fbf9fa6166271c0786dbf1f32eae878b6ce1690be1",
+      "change": "Updated @office-kit/pptx, pptx-editor and pptx-preview, fflate, marked and 30 @tiptap packages. No resolved package was added or removed. All 35 updated records retained their MIT declarations. For each, the shipped notice matched both the new and the previous package license files byte-for-byte. Rechecked the rendered preview module and exclusion of the Node entry."
+    },
+    "spreadsheetUpdate": {
+      "date": "2026-12-24",
+      "previousSha256": "f78f6fe1ba8412950adcc9b0bd3ac8ff8ecacf9911cde633889d6fca3a23f8bf",
+      "change": "Updated the Univer presets from 1.0.4 to 1.7.0. Of the 73 added or changed dependency records, 38 declare Apache-2.0 and 35 MIT. Added @univerjs/icons-svg and @radix-ui/utils. Eleven records dropped from the lock. Retained the upstream Apache-2.0 grant for @univerjs/protocol and @univerjs/design at the tagged commit, and the embedded MIT LICENSE.command-score. react-remove-scroll-bar 2.3.9 ships LICENSE."
+    },
+    "pdfRendererUpdate": {
+      "date": "2026-12-25",
+      "previousSha256": "e4381fb6c1dee3a0b7199c82e22a2d63a1bb010f3e37b1de9cbd4320bb2d6bb5",
+      "change": "Updated pdfjs-dist from 6.4.299 to 6.5.438. No other resolved package changed. All eleven previously inventoried upstream license files match the new package byte-for-byte. Identified core-js 3.51.0 in the legacy renderer and checked the bundled MIT notice in the prepared PDF assets."
+    }
+  },
+  "summary": {
+    "notice_obligations_addressed_embedded_identity_limit": 1,
+    "notice_obligations_addressed": 4,
+    "notice_text_addressed_rights_question_open": 12,
+    "not_in_selected_runtime_graph_notices_retained": 1,
+    "notice_text_addressed_mpl_sources_bundled": 1
+  },
+  "risks": {
+    "prebundled_component_versions": {
+      "blockingNoticeGap": false,
+      "detail": "The observed notices in @pdf-lib/fontkit 1.1.1 are preserved from its exact source bytes. Its prebundled dependency versions cannot be equated with standalone current lockfile versions; package devDependency ranges are not an embedded SBOM. No complete version-level provenance claim is made."
+    },
+    "objc2_notice_completeness": {
+      "blockingRightsQuestion": true,
+      "detail": "Upstream confirms declared licenses but explicitly does not confirm completeness of copyright notices for all contributors. The discovered Steven Sheldon historical notice and Mads Marquart current notice are now retained. This is a concrete improvement, not a representation that every possible upstream rights claim is resolved.",
+      "sources": [
+        "https://github.com/madsmtm/objc2/issues/826",
+        "https://github.com/madsmtm/objc2/issues/23"
+      ]
+    },
+    "apple_sdk_derivation": {
+      "blockingRightsQuestion": true,
+      "detail": "Upstream identifies SDK-derived bindings and uncertainty over derived-work redistribution. Apple SDK terms reserve SDK rights and restrict redistribution/derivation except authorized cases. This does not prove Folio infringes; applicability to the exact distributed binding code remains a legal interpretation question. Ordinary linking to system frameworks is not treated as redistribution of the SDK itself.",
+      "sources": [
+        "https://www.apple.com/legal/sla/docs/xcode.pdf",
+        "https://github.com/madsmtm/objc2/blob/d7d2fa23ceaa5e6096c923b081040e5d81b3b9df/LICENSE.md"
+      ]
+    },
+    "mpl_distribution_obligations": {
+      "blockingNoticeGap": false,
+      "detail": "Use the dedicated MPL source report. Bundled exact source must accompany or be made available with the corresponding release, and modified MPL files remain subject to MPL. This notice review does not replace that workflow.",
+      "source": "docs/mpl-review.json"
+    }
+  },
+  "legalSources": [
+    "https://opensource.org/license/mit",
+    "https://www.apache.org/licenses/LICENSE-2.0.html",
+    "https://www.apple.com/legal/sla/docs/xcode.pdf"
+  ],
+  "entries": [
+    {
+      "key": "npm/_pdf-lib_fontkit-1.1.1",
+      "name": "@pdf-lib/fontkit",
+      "version": "1.1.1",
+      "declaredLicense": "MIT",
+      "selectedLicense": "MIT",
+      "status": "notice_obligations_addressed_embedded_identity_limit",
+      "noticeEvidence": [
+        {
+          "path": "public/third-party/npm/_pdf-lib_fontkit-1.1.1/package.json",
+          "sha256": "42b7a756ea4c11abfa664ffe9f9b67c1e30e564b5e2fb6db5b1775dac3eabb35"
+        },
+        {
+          "path": "public/third-party/npm/_pdf-lib_fontkit-1.1.1/README.md",
+          "sha256": "7315fcc54511f5ffc906969c39333f93cd47f5217ab014fe45acff14bd5ec4c0"
+        },
+        {
+          "path": "public/third-party/upstream/npm___pdf-lib_fontkit-1.1.1--text__MIT.txt",
+          "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+        }
+      ],
+      "actionsCompleted": [
+        "Retained exact published license declarations and author metadata.",
+        "Retained complete standard terms without inventing copyright names or dates.",
+        "Added checksum- and offset-verified original Google Apache-2.0, Niklas von Hertzen MIT, and Joyent/Node MIT notices from the exact ES and UMD files.",
+        "Added full Apache-2.0 and MIT terms via scripts/embedded-license-notices.mjs."
+      ],
+      "remainingActions": [],
+      "remainingRiskRefs": [
+        "prebundled_component_versions"
+      ],
+      "distribution": {
+        "classification": "rendered-package-module",
+        "evidence": [
+          {
+            "surface": "app",
+            "report": "public/compliance/runtime-app.json",
+            "path": "node_modules/@pdf-lib/fontkit/dist/fontkit.es.js",
+            "sourceSha256": "62ad9c769e6a7a9028b0c711504908f0a231955b39619aaabd56dd4eabe800be"
+          }
+        ],
+        "limits": "Rendered module evidence does not identify hidden contents of prebundled packages."
+      },
+      "embeddedEvidence": "scripts/license-evidence/embedded-notices.json",
+      "embeddedDeclarations": {
+        "@pdf-lib/brotli": "^0.0.0",
+        "dfa": "^1.0.0",
+        "base64-arraybuffer": "^0.1.5",
+        "buffer": "^5.6.0",
+        "note": "Build-time ranges from the exact published package.json; not asserted to be resolved embedded versions."
+      }
+    },
+    {
+      "key": "npm/brotli-1.3.3",
+      "name": "brotli",
+      "version": "1.3.3",
+      "declaredLicense": "MIT",
+      "selectedLicense": "MIT",
+      "status": "notice_obligations_addressed",
+      "noticeEvidence": [
+        {
+          "path": "public/third-party/npm/brotli-1.3.3/package.json",
+          "sha256": "387b47d00ea96cab9b4c521629fbcdc7621053ac061812526f3c69700924cef5"
+        },
+        {
+          "path": "public/third-party/npm/brotli-1.3.3/readme.md",
+          "sha256": "8a8bac543fccf52a64708ff3315ca2be90e3e4c270634df1e4e4b51f0ee9c5d7"
+        },
+        {
+          "path": "public/third-party/upstream/npm__brotli-1.3.3--readme.md",
+          "sha256": "8a8bac543fccf52a64708ff3315ca2be90e3e4c270634df1e4e4b51f0ee9c5d7"
+        },
+        {
+          "path": "public/third-party/upstream/npm__brotli-1.3.3--text__MIT.txt",
+          "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+        }
+      ],
+      "actionsCompleted": [
+        "Retained exact published license declarations and author metadata.",
+        "Retained complete standard terms without inventing copyright names or dates.",
+        "Retained original Google 2013 Apache-2.0 decoder headers in addition to package-level MIT.",
+        "Added checksum-verified seven decoder-file headers and full Apache terms through the embedded notice helper."
+      ],
+      "remainingActions": [],
+      "remainingRiskRefs": [
+        "prebundled_component_versions"
+      ],
+      "distribution": {
+        "classification": "not-rendered-as-this-package-version",
+        "evidence": [
+          "public/compliance/runtime-app.json",
+          "public/compliance/runtime-hwp.json",
+          "public/compliance/runtime-spreadsheet.json"
+        ],
+        "limits": "Rendered module evidence does not identify hidden contents of prebundled packages.",
+        "additionalEvidence": {
+          "renderedPreview": "node_modules/@office-kit/pptx-preview/dist/src--OZwxBJD.js",
+          "nodeOnlyEntry": "node_modules/@office-kit/pptx-preview/dist/node.js",
+          "finding": "Node-only preview entry is not in rendered Rollup module evidence; embedded code inside the separately shipped @pdf-lib/fontkit remains separately reviewed."
+        }
+      }
+    },
+    {
+      "key": "npm/dfa-1.2.0",
+      "name": "dfa",
+      "version": "1.2.0",
+      "declaredLicense": "MIT",
+      "selectedLicense": "MIT",
+      "status": "notice_obligations_addressed",
+      "noticeEvidence": [
+        {
+          "path": "public/third-party/npm/dfa-1.2.0/package.json",
+          "sha256": "96c0ce3cc17b34aabd58fd442157766d9e244cba735e54ee4fe10d7841f0460c"
+        },
+        {
+          "path": "public/third-party/npm/dfa-1.2.0/README.md",
+          "sha256": "30bd445925aa53205ff7f9afa6a43e21358fab656e471df6e028431aefc426c7"
+        },
+        {
+          "path": "public/third-party/upstream/npm__dfa-1.2.0--README.md",
+          "sha256": "30bd445925aa53205ff7f9afa6a43e21358fab656e471df6e028431aefc426c7"
+        },
+        {
+          "path": "public/third-party/upstream/npm__dfa-1.2.0--text__MIT.txt",
+          "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+        }
+      ],
+      "actionsCompleted": [
+        "Retained exact published license declarations and author metadata.",
+        "Retained complete standard terms without inventing copyright names or dates."
+      ],
+      "remainingActions": [],
+      "remainingRiskRefs": [
+        "prebundled_component_versions"
+      ],
+      "distribution": {
+        "classification": "not-rendered-as-this-package-version",
+        "evidence": [
+          "public/compliance/runtime-app.json",
+          "public/compliance/runtime-hwp.json",
+          "public/compliance/runtime-spreadsheet.json"
+        ],
+        "limits": "Rendered module evidence does not identify hidden contents of prebundled packages.",
+        "additionalEvidence": {
+          "renderedPreview": "node_modules/@office-kit/pptx-preview/dist/src--OZwxBJD.js",
+          "nodeOnlyEntry": "node_modules/@office-kit/pptx-preview/dist/node.js",
+          "finding": "Node-only preview entry is not in rendered Rollup module evidence; embedded code inside the separately shipped @pdf-lib/fontkit remains separately reviewed."
+        }
+      }
+    },
+    {
+      "key": "npm/fontkit-2.0.4",
+      "name": "fontkit",
+      "version": "2.0.4",
+      "declaredLicense": "MIT",
+      "selectedLicense": "MIT",
+      "status": "notice_obligations_addressed",
+      "noticeEvidence": [
+        {
+          "path": "public/third-party/npm/fontkit-2.0.4/package.json",
+          "sha256": "49c60605b92316a5d5fe57b9a3bca8950ad9a8beab1cb633d6f29862d1bd163d"
+        },
+        {
+          "path": "public/third-party/npm/fontkit-2.0.4/README.md",
+          "sha256": "8a1cf12d8ae7277f047c3000af7677927f2da9243627223ba5715d40df4979d6"
+        },
+        {
+          "path": "public/third-party/upstream/npm__fontkit-2.0.4--README.md",
+          "sha256": "8a1cf12d8ae7277f047c3000af7677927f2da9243627223ba5715d40df4979d6"
+        },
+        {
+          "path": "public/third-party/upstream/npm__fontkit-2.0.4--text__MIT.txt",
+          "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+        }
+      ],
+      "actionsCompleted": [
+        "Retained exact published license declarations and author metadata.",
+        "Retained complete standard terms without inventing copyright names or dates."
+      ],
+      "remainingActions": [],
+      "remainingRiskRefs": [
+        "prebundled_component_versions"
+      ],
+      "distribution": {
+        "classification": "not-rendered-as-this-package-version",
+        "evidence": [
+          "public/compliance/runtime-app.json",
+          "public/compliance/runtime-hwp.json",
+          "public/compliance/runtime-spreadsheet.json"
+        ],
+        "limits": "Rendered module evidence does not identify hidden contents of prebundled packages.",
+        "additionalEvidence": {
+          "renderedPreview": "node_modules/@office-kit/pptx-preview/dist/src--OZwxBJD.js",
+          "nodeOnlyEntry": "node_modules/@office-kit/pptx-preview/dist/node.js",
+          "finding": "Node-only preview entry is not in rendered Rollup module evidence; embedded code inside the separately shipped @pdf-lib/fontkit remains separately reviewed."
+        }
+      }
+    },
+    {
+      "key": "npm/react-remove-scroll-bar-2.3.9",
+      "name": "react-remove-scroll-bar",
+      "version": "2.3.9",
+      "declaredLicense": "MIT",
+      "selectedLicense": "MIT",
+      "status": "notice_obligations_addressed",
+      "noticeEvidence": [
+        {
+          "path": "public/third-party/npm/react-remove-scroll-bar-2.3.9/LICENSE",
+          "sha256": "a79aae0c0f21990d9d963bb3c5a79cdcea9a46f8523ba55c58d7fe776b6ebc84"
+        }
+      ],
+      "actionsCompleted": [
+        "Kept the MIT license including the original copyright line from the 2.3.9 package.",
+        "Confirmed the version and source hashes of the three modules in the spreadsheet build."
+      ],
+      "remainingActions": [],
+      "remainingRiskRefs": [],
+      "distribution": {
+        "classification": "rendered-package-module",
+        "evidence": [
+          {
+            "surface": "spreadsheet",
+            "report": "public/compliance/runtime-spreadsheet.json",
+            "path": "node_modules/react-remove-scroll-bar/dist/es2015/constants.js",
+            "sourceSha256": "1c73582ef730bbca1d536a6995c7eea438dcd0632fee2856337627e44b5872e2"
+          },
+          {
+            "surface": "spreadsheet",
+            "report": "public/compliance/runtime-spreadsheet.json",
+            "path": "node_modules/react-remove-scroll-bar/dist/es2015/utils.js",
+            "sourceSha256": "2c4105ab772a5cbf4b3d1e54f49e94d03fde867d20767b46bb3e5c27f4d82f00"
+          },
+          {
+            "surface": "spreadsheet",
+            "report": "public/compliance/runtime-spreadsheet.json",
+            "path": "node_modules/react-remove-scroll-bar/dist/es2015/component.js",
+            "sourceSha256": "3baec61523006aedf14321423427b0c50aa17bfe48faf344bebff9d883149f29"
+          }
+        ],
+        "limits": "Rendered module evidence does not identify hidden contents of prebundled packages."
+      }
+    },
+    {
+      "key": "cargo/block2-0.6.2",
+      "name": "block2",
+      "version": "0.6.2",
+      "declaredLicense": "MIT",
+      "selectedLicense": "MIT",
+      "status": "notice_text_addressed_rights_question_open",
+      "noticeEvidence": [
+        {
+          "path": "public/third-party/cargo/block2-0.6.2/Cargo.toml",
+          "sha256": "e325c51f01145af3e11f2ee5ce7c47f10697d936c1d90b9ee81a0cf4f700f6d7"
+        },
+        {
+          "path": "public/third-party/cargo/block2-0.6.2/README.md",
+          "sha256": "99073a83cfe6ee090546e3063f41251f7309fe2a017c4add8494e4ad7990d058"
+        },
+        {
+          "path": "public/third-party/upstream/cargo__block2-0.6.2--LICENSE.md",
+          "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
+        },
+        {
+          "path": "public/third-party/upstream/cargo__block2-0.6.2--text__MIT.txt",
+          "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+        },
+        {
+          "path": "public/third-party/upstream/objc2-family-LICENSE-MIT-2026.txt",
+          "sha256": "f6a2e783669a0dd7a2c3b8a4f76db40ae49033e66e1bdc30f3aa25fe5577b070"
+        },
+        {
+          "path": "public/third-party/upstream/objc2-family-historical-LICENSE.txt",
+          "sha256": "e353f37b12aefbb9f9b29490e837cfee05d9bda70804b3562839a3285c1df1e5"
+        }
+      ],
+      "actionsCompleted": [
+        "Retained exact published license declarations and author metadata.",
+        "Retained complete standard terms without inventing copyright names or dates.",
+        "Recovered and retained authentic MIT copyright/permission notice for Steven Sheldon from historical root LICENSE.txt (commit 9961247c1a82027d6edbe6c516011b1363b9354c).",
+        "Retained upstream full MIT notice for Mads Marquart (commit ee9a7ada2131f5944b8750428e265c15632f2a19), exact release declaration, and Apple SDK caveat."
+      ],
+      "remainingActions": [
+        "For distributing affected native code, settle the documented upstream rights questions through a qualified review or applicable rights-holder clarification; retaining notices alone cannot establish those rights."
+      ],
+      "remainingRiskRefs": [
+        "objc2_notice_completeness",
+        "apple_sdk_derivation"
+      ],
+      "distribution": {
+        "classification": "native-dependency-graph",
+        "evidence": "docs/mpl-review.json",
+        "targets": {
+          "aarch64-apple-darwin": "runtime-dependency-candidate",
+          "aarch64-linux-android": "not-in-selected-target-graph"
+        },
+        "limits": "Dependency reachability is not a symbol-by-symbol assertion about older binaries."
+      }
+    },
+    {
+      "key": "cargo/dispatch2-0.3.1",
+      "name": "dispatch2",
+      "version": "0.3.1",
+      "declaredLicense": "Zlib OR Apache-2.0 OR MIT",
+      "selectedLicense": "MIT",
+      "status": "notice_text_addressed_rights_question_open",
+      "noticeEvidence": [
+        {
+          "path": "public/third-party/cargo/dispatch2-0.3.1/Cargo.toml",
+          "sha256": "f246cf8997c346fdcabb8925ad5be967f397fd8b92630ef7bcc9bdce5d33f775"
+        },
+        {
+          "path": "public/third-party/cargo/dispatch2-0.3.1/README.md",
+          "sha256": "eba8f5b9bc021bfaaf84478017baf838a92d56a47e691a8b8989aae1210c05d7"
+        },
+        {
+          "path": "public/third-party/upstream/cargo__dispatch2-0.3.1--LICENSE.md",
+          "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
+        },
+        {
+          "path": "public/third-party/upstream/cargo__dispatch2-0.3.1--text__MIT.txt",
+          "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+        },
+        {
+          "path": "public/third-party/upstream/objc2-family-LICENSE-MIT-2026.txt",
+          "sha256": "f6a2e783669a0dd7a2c3b8a4f76db40ae49033e66e1bdc30f3aa25fe5577b070"
+        },
+        {
+          "path": "public/third-party/upstream/objc2-family-historical-LICENSE.txt",
+          "sha256": "e353f37b12aefbb9f9b29490e837cfee05d9bda70804b3562839a3285c1df1e5"
+        }
+      ],
+      "actionsCompleted": [
+        "Retained exact published license declarations and author metadata.",
+        "Retained complete standard terms without inventing copyright names or dates.",
+        "Recovered and retained authentic MIT copyright/permission notice for Steven Sheldon from historical root LICENSE.txt (commit 9961247c1a82027d6edbe6c516011b1363b9354c).",
+        "Retained upstream full MIT notice for Mads Marquart (commit ee9a7ada2131f5944b8750428e265c15632f2a19), exact release declaration, and Apple SDK caveat."
+      ],
+      "remainingActions": [
+        "For distributing affected native code, settle the documented upstream rights questions through a qualified review or applicable rights-holder clarification; retaining notices alone cannot establish those rights."
+      ],
+      "remainingRiskRefs": [
+        "objc2_notice_completeness",
+        "apple_sdk_derivation"
+      ],
+      "distribution": {
+        "classification": "native-dependency-graph",
+        "evidence": "docs/mpl-review.json",
+        "targets": {
+          "aarch64-apple-darwin": "runtime-dependency-candidate",
+          "aarch64-linux-android": "not-in-selected-target-graph"
+        },
+        "limits": "Dependency reachability is not a symbol-by-symbol assertion about older binaries."
+      }
+    },
+    {
+      "key": "cargo/objc2-0.6.5",
+      "name": "objc2",
+      "version": "0.6.5",
+      "declaredLicense": "MIT",
+      "selectedLicense": "MIT",
+      "status": "notice_text_addressed_rights_question_open",
+      "noticeEvidence": [
+        {
+          "path": "public/third-party/cargo/objc2-0.6.5/Cargo.toml",
+          "sha256": "5556dba493fc18e98ebf82f587011f76df6c8c26532613e4c8f904ee586d7cf0"
+        },
+        {
+          "path": "public/third-party/cargo/objc2-0.6.5/README.md",
+          "sha256": "5da56f1508a87b982a23e6bad2ff09b329f7fcf9181ea15eac17788f8d1c6824"
+        },
+        {
+          "path": "public/third-party/upstream/cargo__objc2-0.6.5--LICENSE.md",
+          "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
+        },
+        {
+          "path": "public/third-party/upstream/cargo__objc2-0.6.5--text__MIT.txt",
+          "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+        },
+        {
+          "path": "public/third-party/upstream/objc2-family-LICENSE-MIT-2026.txt",
+          "sha256": "f6a2e783669a0dd7a2c3b8a4f76db40ae49033e66e1bdc30f3aa25fe5577b070"
+        },
+        {
+          "path": "public/third-party/upstream/objc2-family-historical-LICENSE.txt",
+          "sha256": "e353f37b12aefbb9f9b29490e837cfee05d9bda70804b3562839a3285c1df1e5"
+        }
+      ],
+      "actionsCompleted": [
+        "Retained exact published license declarations and author metadata.",
+        "Retained complete standard terms without inventing copyright names or dates.",
+        "Recovered and retained authentic MIT copyright/permission notice for Steven Sheldon from historical root LICENSE.txt (commit 9961247c1a82027d6edbe6c516011b1363b9354c).",
+        "Retained upstream full MIT notice for Mads Marquart (commit ee9a7ada2131f5944b8750428e265c15632f2a19), exact release declaration, and Apple SDK caveat."
+      ],
+      "remainingActions": [
+        "For distributing affected native code, settle the documented upstream rights questions through a qualified review or applicable rights-holder clarification; retaining notices alone cannot establish those rights."
+      ],
+      "remainingRiskRefs": [
+        "objc2_notice_completeness",
+        "apple_sdk_derivation"
+      ],
+      "distribution": {
+        "classification": "native-dependency-graph",
+        "evidence": "docs/mpl-review.json",
+        "targets": {
+          "aarch64-apple-darwin": "runtime-dependency-candidate",
+          "aarch64-linux-android": "host-build-or-procedural-macro"
+        },
+        "limits": "Dependency reachability is not a symbol-by-symbol assertion about older binaries."
+      }
+    },
+    {
+      "key": "cargo/objc2-app-kit-0.3.2",
+      "name": "objc2-app-kit",
+      "version": "0.3.2",
+      "declaredLicense": "Zlib OR Apache-2.0 OR MIT",
+      "selectedLicense": "MIT",
+      "status": "notice_text_addressed_rights_question_open",
+      "noticeEvidence": [
+        {
+          "path": "public/third-party/cargo/objc2-app-kit-0.3.2/Cargo.toml",
+          "sha256": "11a761a52774ed9738fb854ba3eecb48fa360b6ce43dddc00c338346853717b5"
+        },
+        {
+          "path": "public/third-party/cargo/objc2-app-kit-0.3.2/README.md",
+          "sha256": "da145d375986071fdf836604db8c6e99438bb484ad51b8775455635e36fc2ce3"
+        },
+        {
+          "path": "public/third-party/upstream/cargo__objc2-app-kit-0.3.2--LICENSE.md",
+          "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
+        },
+        {
+          "path": "public/third-party/upstream/cargo__objc2-app-kit-0.3.2--text__MIT.txt",
+          "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+        },
+        {
+          "path": "public/third-party/upstream/objc2-family-LICENSE-MIT-2026.txt",
+          "sha256": "f6a2e783669a0dd7a2c3b8a4f76db40ae49033e66e1bdc30f3aa25fe5577b070"
+        },
+        {
+          "path": "public/third-party/upstream/objc2-family-historical-LICENSE.txt",
+          "sha256": "e353f37b12aefbb9f9b29490e837cfee05d9bda70804b3562839a3285c1df1e5"
+        }
+      ],
+      "actionsCompleted": [
+        "Retained exact published license declarations and author metadata.",
+        "Retained complete standard terms without inventing copyright names or dates.",
+        "Recovered and retained authentic MIT copyright/permission notice for Steven Sheldon from historical root LICENSE.txt (commit 9961247c1a82027d6edbe6c516011b1363b9354c).",
+        "Retained upstream full MIT notice for Mads Marquart (commit ee9a7ada2131f5944b8750428e265c15632f2a19), exact release declaration, and Apple SDK caveat."
+      ],
+      "remainingActions": [
+        "For distributing affected native code, settle the documented upstream rights questions through a qualified review or applicable rights-holder clarification; retaining notices alone cannot establish those rights."
+      ],
+      "remainingRiskRefs": [
+        "objc2_notice_completeness",
+        "apple_sdk_derivation"
+      ],
+      "distribution": {
+        "classification": "native-dependency-graph",
+        "evidence": "docs/mpl-review.json",
+        "targets": {
+          "aarch64-apple-darwin": "runtime-dependency-candidate",
+          "aarch64-linux-android": "not-in-selected-target-graph"
+        },
+        "limits": "Dependency reachability is not a symbol-by-symbol assertion about older binaries."
+      }
+    },
+    {
+      "key": "cargo/objc2-core-foundation-0.3.2",
+      "name": "objc2-core-foundation",
+      "version": "0.3.2",
+      "declaredLicense": "Zlib OR Apache-2.0 OR MIT",
+      "selectedLicense": "MIT",
+      "status": "notice_text_addressed_rights_question_open",
+      "noticeEvidence": [
+        {
+          "path": "public/third-party/cargo/objc2-core-foundation-0.3.2/Cargo.toml",
+          "sha256": "c0f54260fa1396923f2db4edf1e2d54e8ab09dea214af4b8ce37aaefa7185e60"
+        },
+        {
+          "path": "public/third-party/cargo/objc2-core-foundation-0.3.2/README.md",
+          "sha256": "c02a9b113d8855df956d9d854321c5bfef3c2921131070dc0c64870053b42459"
+        },
+        {
+          "path": "public/third-party/upstream/cargo__objc2-core-foundation-0.3.2--LICENSE.md",
+          "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
+        },
+        {
+          "path": "public/third-party/upstream/cargo__objc2-core-foundation-0.3.2--text__MIT.txt",
+          "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+        },
+        {
+          "path": "public/third-party/upstream/objc2-family-LICENSE-MIT-2026.txt",
+          "sha256": "f6a2e783669a0dd7a2c3b8a4f76db40ae49033e66e1bdc30f3aa25fe5577b070"
+        },
+        {
+          "path": "public/third-party/upstream/objc2-family-historical-LICENSE.txt",
+          "sha256": "e353f37b12aefbb9f9b29490e837cfee05d9bda70804b3562839a3285c1df1e5"
+        }
+      ],
+      "actionsCompleted": [
+        "Retained exact published license declarations and author metadata.",
+        "Retained complete standard terms without inventing copyright names or dates.",
+        "Recovered and retained authentic MIT copyright/permission notice for Steven Sheldon from historical root LICENSE.txt (commit 9961247c1a82027d6edbe6c516011b1363b9354c).",
+        "Retained upstream full MIT notice for Mads Marquart (commit ee9a7ada2131f5944b8750428e265c15632f2a19), exact release declaration, and Apple SDK caveat."
+      ],
+      "remainingActions": [
+        "For distributing affected native code, settle the documented upstream rights questions through a qualified review or applicable rights-holder clarification; retaining notices alone cannot establish those rights."
+      ],
+      "remainingRiskRefs": [
+        "objc2_notice_completeness",
+        "apple_sdk_derivation"
+      ],
+      "distribution": {
+        "classification": "native-dependency-graph",
+        "evidence": "docs/mpl-review.json",
+        "targets": {
+          "aarch64-apple-darwin": "runtime-dependency-candidate",
+          "aarch64-linux-android": "not-in-selected-target-graph"
+        },
+        "limits": "Dependency reachability is not a symbol-by-symbol assertion about older binaries."
+      }
+    },
+    {
+      "key": "cargo/objc2-core-graphics-0.3.2",
+      "name": "objc2-core-graphics",
+      "version": "0.3.2",
+      "declaredLicense": "Zlib OR Apache-2.0 OR MIT",
+      "selectedLicense": "MIT",
+      "status": "notice_text_addressed_rights_question_open",
+      "noticeEvidence": [
+        {
+          "path": "public/third-party/cargo/objc2-core-graphics-0.3.2/Cargo.toml",
+          "sha256": "9756d343dc626faf07cdef1cdef29a2b3efed0f6a2fc44ae35fd828e2f482dc1"
+        },
+        {
+          "path": "public/third-party/cargo/objc2-core-graphics-0.3.2/README.md",
+          "sha256": "6361def881598a3b6d19e7e0d45d77aa5f8c87980db0c36d895cc33bb83f10bf"
+        },
+        {
+          "path": "public/third-party/upstream/cargo__objc2-core-graphics-0.3.2--LICENSE.md",
+          "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
+        },
+        {
+          "path": "public/third-party/upstream/cargo__objc2-core-graphics-0.3.2--text__MIT.txt",
+          "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+        },
+        {
+          "path": "public/third-party/upstream/objc2-family-LICENSE-MIT-2026.txt",
+          "sha256": "f6a2e783669a0dd7a2c3b8a4f76db40ae49033e66e1bdc30f3aa25fe5577b070"
+        },
+        {
+          "path": "public/third-party/upstream/objc2-family-historical-LICENSE.txt",
+          "sha256": "e353f37b12aefbb9f9b29490e837cfee05d9bda70804b3562839a3285c1df1e5"
+        }
+      ],
+      "actionsCompleted": [
+        "Retained exact published license declarations and author metadata.",
+        "Retained complete standard terms without inventing copyright names or dates.",
+        "Recovered and retained authentic MIT copyright/permission notice for Steven Sheldon from historical root LICENSE.txt (commit 9961247c1a82027d6edbe6c516011b1363b9354c).",
+        "Retained upstream full MIT notice for Mads Marquart (commit ee9a7ada2131f5944b8750428e265c15632f2a19), exact release declaration, and Apple SDK caveat."
+      ],
+      "remainingActions": [
+        "For distributing affected native code, settle the documented upstream rights questions through a qualified review or applicable rights-holder clarification; retaining notices alone cannot establish those rights."
+      ],
+      "remainingRiskRefs": [
+        "objc2_notice_completeness",
+        "apple_sdk_derivation"
+      ],
+      "distribution": {
+        "classification": "native-dependency-graph",
+        "evidence": "docs/mpl-review.json",
+        "targets": {
+          "aarch64-apple-darwin": "runtime-dependency-candidate",
+          "aarch64-linux-android": "not-in-selected-target-graph"
+        },
+        "limits": "Dependency reachability is not a symbol-by-symbol assertion about older binaries."
+      }
+    },
+    {
+      "key": "cargo/objc2-encode-4.1.0",
+      "name": "objc2-encode",
+      "version": "4.1.0",
+      "declaredLicense": "MIT",
+      "selectedLicense": "MIT",
+      "status": "notice_text_addressed_rights_question_open",
+      "noticeEvidence": [
+        {
+          "path": "public/third-party/cargo/objc2-encode-4.1.0/Cargo.toml",
+          "sha256": "cf9a8cc812710344d7fe618a5e615530baeeceae5c2826b9d5bb557dc419f159"
+        },
+        {
+          "path": "public/third-party/cargo/objc2-encode-4.1.0/README.md",
+          "sha256": "e980a74b88a62193f7908df3c27e7915f38559870f5e033ddb77fbed65e024a5"
+        },
+        {
+          "path": "public/third-party/upstream/cargo__objc2-encode-4.1.0--LICENSE.md",
+          "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
+        },
+        {
+          "path": "public/third-party/upstream/cargo__objc2-encode-4.1.0--text__MIT.txt",
+          "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+        },
+        {
+          "path": "public/third-party/upstream/objc2-family-LICENSE-MIT-2026.txt",
+          "sha256": "f6a2e783669a0dd7a2c3b8a4f76db40ae49033e66e1bdc30f3aa25fe5577b070"
+        },
+        {
+          "path": "public/third-party/upstream/objc2-family-historical-LICENSE.txt",
+          "sha256": "e353f37b12aefbb9f9b29490e837cfee05d9bda70804b3562839a3285c1df1e5"
+        }
+      ],
+      "actionsCompleted": [
+        "Retained exact published license declarations and author metadata.",
+        "Retained complete standard terms without inventing copyright names or dates.",
+        "Recovered and retained authentic MIT copyright/permission notice for Steven Sheldon from historical root LICENSE.txt (commit 9961247c1a82027d6edbe6c516011b1363b9354c).",
+        "Retained upstream full MIT notice for Mads Marquart (commit ee9a7ada2131f5944b8750428e265c15632f2a19), exact release declaration, and Apple SDK caveat."
+      ],
+      "remainingActions": [
+        "For distributing affected native code, settle the documented upstream rights questions through a qualified review or applicable rights-holder clarification; retaining notices alone cannot establish those rights."
+      ],
+      "remainingRiskRefs": [
+        "objc2_notice_completeness",
+        "apple_sdk_derivation"
+      ],
+      "distribution": {
+        "classification": "native-dependency-graph",
+        "evidence": "docs/mpl-review.json",
+        "targets": {
+          "aarch64-apple-darwin": "runtime-dependency-candidate",
+          "aarch64-linux-android": "host-build-or-procedural-macro"
+        },
+        "limits": "Dependency reachability is not a symbol-by-symbol assertion about older binaries."
+      }
+    },
+    {
+      "key": "cargo/objc2-exception-helper-0.1.1",
+      "name": "objc2-exception-helper",
+      "version": "0.1.1",
+      "declaredLicense": "Zlib OR Apache-2.0 OR MIT",
+      "selectedLicense": "MIT",
+      "status": "notice_text_addressed_rights_question_open",
+      "noticeEvidence": [
+        {
+          "path": "public/third-party/cargo/objc2-exception-helper-0.1.1/Cargo.toml",
+          "sha256": "11418770c4b19efe4ff9dcbc7a2aebfda1fb1f0eb4291e3225b20aed5c38a515"
+        },
+        {
+          "path": "public/third-party/cargo/objc2-exception-helper-0.1.1/README.md",
+          "sha256": "b0afbec3a223fc72d479bf60dd84311b622b4d9fb283a8dd60068d0e87d2b66a"
+        },
+        {
+          "path": "public/third-party/upstream/cargo__objc2-exception-helper-0.1.1--LICENSE.md",
+          "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
+        },
+        {
+          "path": "public/third-party/upstream/cargo__objc2-exception-helper-0.1.1--text__MIT.txt",
+          "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+        },
+        {
+          "path": "public/third-party/upstream/objc2-family-LICENSE-MIT-2026.txt",
+          "sha256": "f6a2e783669a0dd7a2c3b8a4f76db40ae49033e66e1bdc30f3aa25fe5577b070"
+        },
+        {
+          "path": "public/third-party/upstream/objc2-family-historical-LICENSE.txt",
+          "sha256": "e353f37b12aefbb9f9b29490e837cfee05d9bda70804b3562839a3285c1df1e5"
+        }
+      ],
+      "actionsCompleted": [
+        "Retained exact published license declarations and author metadata.",
+        "Retained complete standard terms without inventing copyright names or dates.",
+        "Recovered and retained authentic MIT copyright/permission notice for Steven Sheldon from historical root LICENSE.txt (commit 9961247c1a82027d6edbe6c516011b1363b9354c).",
+        "Retained upstream full MIT notice for Mads Marquart (commit ee9a7ada2131f5944b8750428e265c15632f2a19), exact release declaration, and Apple SDK caveat."
+      ],
+      "remainingActions": [
+        "For distributing affected native code, settle the documented upstream rights questions through a qualified review or applicable rights-holder clarification; retaining notices alone cannot establish those rights."
+      ],
+      "remainingRiskRefs": [
+        "objc2_notice_completeness",
+        "apple_sdk_derivation"
+      ],
+      "distribution": {
+        "classification": "native-dependency-graph",
+        "evidence": "docs/mpl-review.json",
+        "targets": {
+          "aarch64-apple-darwin": "runtime-dependency-candidate",
+          "aarch64-linux-android": "not-in-selected-target-graph"
+        },
+        "limits": "Dependency reachability is not a symbol-by-symbol assertion about older binaries."
+      }
+    },
+    {
+      "key": "cargo/objc2-io-surface-0.3.2",
+      "name": "objc2-io-surface",
+      "version": "0.3.2",
+      "declaredLicense": "Zlib OR Apache-2.0 OR MIT",
+      "selectedLicense": "MIT",
+      "status": "not_in_selected_runtime_graph_notices_retained",
+      "noticeEvidence": [
+        {
+          "path": "public/third-party/cargo/objc2-io-surface-0.3.2/Cargo.toml",
+          "sha256": "b42e1ba685611320fbd2f04586d2c1bda70807f93d127d241c0c5c716b76ec40"
+        },
+        {
+          "path": "public/third-party/cargo/objc2-io-surface-0.3.2/README.md",
+          "sha256": "19cf0408a59e7abe800fa42d326f92942323a867fcf6ecca1c8d026617a13f40"
+        },
+        {
+          "path": "public/third-party/upstream/cargo__objc2-io-surface-0.3.2--LICENSE.md",
+          "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
+        },
+        {
+          "path": "public/third-party/upstream/cargo__objc2-io-surface-0.3.2--text__MIT.txt",
+          "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+        },
+        {
+          "path": "public/third-party/upstream/objc2-family-LICENSE-MIT-2026.txt",
+          "sha256": "f6a2e783669a0dd7a2c3b8a4f76db40ae49033e66e1bdc30f3aa25fe5577b070"
+        },
+        {
+          "path": "public/third-party/upstream/objc2-family-historical-LICENSE.txt",
+          "sha256": "e353f37b12aefbb9f9b29490e837cfee05d9bda70804b3562839a3285c1df1e5"
+        }
+      ],
+      "actionsCompleted": [
+        "Retained exact published license declarations and author metadata.",
+        "Retained complete standard terms without inventing copyright names or dates.",
+        "Recovered and retained authentic MIT copyright/permission notice for Steven Sheldon from historical root LICENSE.txt (commit 9961247c1a82027d6edbe6c516011b1363b9354c).",
+        "Retained upstream full MIT notice for Mads Marquart (commit ee9a7ada2131f5944b8750428e265c15632f2a19), exact release declaration, and Apple SDK caveat."
+      ],
+      "remainingActions": [],
+      "remainingRiskRefs": [
+        "objc2_notice_completeness",
+        "apple_sdk_derivation"
+      ],
+      "distribution": {
+        "classification": "native-dependency-graph",
+        "evidence": "docs/mpl-review.json",
+        "targets": {
+          "aarch64-apple-darwin": "not-in-selected-target-graph",
+          "aarch64-linux-android": "not-in-selected-target-graph"
+        },
+        "limits": "Dependency reachability is not a symbol-by-symbol assertion about older binaries."
+      }
+    },
+    {
+      "key": "cargo/objc2-pdf-kit-0.3.2",
+      "name": "objc2-pdf-kit",
+      "version": "0.3.2",
+      "declaredLicense": "Zlib OR Apache-2.0 OR MIT",
+      "selectedLicense": "MIT",
+      "status": "notice_text_addressed_rights_question_open",
+      "noticeEvidence": [
+        {
+          "path": "public/third-party/cargo/objc2-pdf-kit-0.3.2/Cargo.toml",
+          "sha256": "b5dace2889bc5a9b01eec0c41aa01d84625cc7e25cd52f5063b8cf33194d6fdc"
+        },
+        {
+          "path": "public/third-party/cargo/objc2-pdf-kit-0.3.2/README.md",
+          "sha256": "c3693a3f6b45d02058ceafb69bfd897b48dc06249b5c441350f4255e68f055e5"
+        },
+        {
+          "path": "public/third-party/upstream/cargo__objc2-pdf-kit-0.3.2--LICENSE.md",
+          "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
+        },
+        {
+          "path": "public/third-party/upstream/cargo__objc2-pdf-kit-0.3.2--text__MIT.txt",
+          "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+        },
+        {
+          "path": "public/third-party/upstream/objc2-family-LICENSE-MIT-2026.txt",
+          "sha256": "f6a2e783669a0dd7a2c3b8a4f76db40ae49033e66e1bdc30f3aa25fe5577b070"
+        },
+        {
+          "path": "public/third-party/upstream/objc2-family-historical-LICENSE.txt",
+          "sha256": "e353f37b12aefbb9f9b29490e837cfee05d9bda70804b3562839a3285c1df1e5"
+        }
+      ],
+      "actionsCompleted": [
+        "Retained exact published license declarations and author metadata.",
+        "Retained complete standard terms without inventing copyright names or dates.",
+        "Recovered and retained authentic MIT copyright/permission notice for Steven Sheldon from historical root LICENSE.txt (commit 9961247c1a82027d6edbe6c516011b1363b9354c).",
+        "Retained upstream full MIT notice for Mads Marquart (commit ee9a7ada2131f5944b8750428e265c15632f2a19), exact release declaration, and Apple SDK caveat."
+      ],
+      "remainingActions": [
+        "For distributing affected native code, settle the documented upstream rights questions through a qualified review or applicable rights-holder clarification; retaining notices alone cannot establish those rights."
+      ],
+      "remainingRiskRefs": [
+        "objc2_notice_completeness",
+        "apple_sdk_derivation"
+      ],
+      "distribution": {
+        "classification": "native-dependency-graph",
+        "evidence": "docs/mpl-review.json",
+        "targets": {
+          "aarch64-apple-darwin": "runtime-dependency-candidate",
+          "aarch64-linux-android": "not-in-selected-target-graph"
+        },
+        "limits": "Dependency reachability is not a symbol-by-symbol assertion about older binaries."
+      }
+    },
+    {
+      "key": "cargo/objc2-quartz-core-0.3.2",
+      "name": "objc2-quartz-core",
+      "version": "0.3.2",
+      "declaredLicense": "Zlib OR Apache-2.0 OR MIT",
+      "selectedLicense": "MIT",
+      "status": "notice_text_addressed_rights_question_open",
+      "noticeEvidence": [
+        {
+          "path": "public/third-party/cargo/objc2-quartz-core-0.3.2/Cargo.toml",
+          "sha256": "7af27150fadd5ac0b3e86ec173b4e3e2b0dd42d614de963a0c9f0bf55cc7b4d9"
+        },
+        {
+          "path": "public/third-party/cargo/objc2-quartz-core-0.3.2/README.md",
+          "sha256": "655e91cca9d73db675f3ceb77d74c77a2261425c9b250a904f732704abcd4650"
+        },
+        {
+          "path": "public/third-party/upstream/cargo__objc2-quartz-core-0.3.2--LICENSE.md",
+          "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
+        },
+        {
+          "path": "public/third-party/upstream/cargo__objc2-quartz-core-0.3.2--text__MIT.txt",
+          "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+        },
+        {
+          "path": "public/third-party/upstream/objc2-family-LICENSE-MIT-2026.txt",
+          "sha256": "f6a2e783669a0dd7a2c3b8a4f76db40ae49033e66e1bdc30f3aa25fe5577b070"
+        },
+        {
+          "path": "public/third-party/upstream/objc2-family-historical-LICENSE.txt",
+          "sha256": "e353f37b12aefbb9f9b29490e837cfee05d9bda70804b3562839a3285c1df1e5"
+        }
+      ],
+      "actionsCompleted": [
+        "Retained exact published license declarations and author metadata.",
+        "Retained complete standard terms without inventing copyright names or dates.",
+        "Recovered and retained authentic MIT copyright/permission notice for Steven Sheldon from historical root LICENSE.txt (commit 9961247c1a82027d6edbe6c516011b1363b9354c).",
+        "Retained upstream full MIT notice for Mads Marquart (commit ee9a7ada2131f5944b8750428e265c15632f2a19), exact release declaration, and Apple SDK caveat."
+      ],
+      "remainingActions": [
+        "For distributing affected native code, settle the documented upstream rights questions through a qualified review or applicable rights-holder clarification; retaining notices alone cannot establish those rights."
+      ],
+      "remainingRiskRefs": [
+        "objc2_notice_completeness",
+        "apple_sdk_derivation"
+      ],
+      "distribution": {
+        "classification": "native-dependency-graph",
+        "evidence": "docs/mpl-review.json",
+        "targets": {
+          "aarch64-apple-darwin": "runtime-dependency-candidate",
+          "aarch64-linux-android": "not-in-selected-target-graph"
+        },
+        "limits": "Dependency reachability is not a symbol-by-symbol assertion about older binaries."
+      }
+    },
+    {
+      "key": "cargo/objc2-web-kit-0.3.2",
+      "name": "objc2-web-kit",
+      "version": "0.3.2",
+      "declaredLicense": "Zlib OR Apache-2.0 OR MIT",
+      "selectedLicense": "MIT",
+      "status": "notice_text_addressed_rights_question_open",
+      "noticeEvidence": [
+        {
+          "path": "public/third-party/cargo/objc2-web-kit-0.3.2/Cargo.toml",
+          "sha256": "ea592b63600b5ccb95b557ac0b648d922b6da8a5d00992baa1e9e0c634cb3ab3"
+        },
+        {
+          "path": "public/third-party/cargo/objc2-web-kit-0.3.2/README.md",
+          "sha256": "159bf89415ebe1bd3f47868c70b4615f2702d973d97844f92840b261da4e2ee8"
+        },
+        {
+          "path": "public/third-party/upstream/cargo__objc2-web-kit-0.3.2--LICENSE.md",
+          "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
+        },
+        {
+          "path": "public/third-party/upstream/cargo__objc2-web-kit-0.3.2--text__MIT.txt",
+          "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+        },
+        {
+          "path": "public/third-party/upstream/objc2-family-LICENSE-MIT-2026.txt",
+          "sha256": "f6a2e783669a0dd7a2c3b8a4f76db40ae49033e66e1bdc30f3aa25fe5577b070"
+        },
+        {
+          "path": "public/third-party/upstream/objc2-family-historical-LICENSE.txt",
+          "sha256": "e353f37b12aefbb9f9b29490e837cfee05d9bda70804b3562839a3285c1df1e5"
+        }
+      ],
+      "actionsCompleted": [
+        "Retained exact published license declarations and author metadata.",
+        "Retained complete standard terms without inventing copyright names or dates.",
+        "Recovered and retained authentic MIT copyright/permission notice for Steven Sheldon from historical root LICENSE.txt (commit 9961247c1a82027d6edbe6c516011b1363b9354c).",
+        "Retained upstream full MIT notice for Mads Marquart (commit ee9a7ada2131f5944b8750428e265c15632f2a19), exact release declaration, and Apple SDK caveat."
+      ],
+      "remainingActions": [
+        "For distributing affected native code, settle the documented upstream rights questions through a qualified review or applicable rights-holder clarification; retaining notices alone cannot establish those rights."
+      ],
+      "remainingRiskRefs": [
+        "objc2_notice_completeness",
+        "apple_sdk_derivation"
+      ],
+      "distribution": {
+        "classification": "native-dependency-graph",
+        "evidence": "docs/mpl-review.json",
+        "targets": {
+          "aarch64-apple-darwin": "runtime-dependency-candidate",
+          "aarch64-linux-android": "not-in-selected-target-graph"
+        },
+        "limits": "Dependency reachability is not a symbol-by-symbol assertion about older binaries."
+      }
+    },
+    {
+      "key": "cargo/selectors-0.38.0",
+      "name": "selectors",
+      "version": "0.38.0",
+      "declaredLicense": "MPL-2.0",
+      "selectedLicense": "MPL-2.0",
+      "status": "notice_text_addressed_mpl_sources_bundled",
+      "noticeEvidence": [
+        {
+          "path": "public/third-party/cargo/selectors-0.38.0/Cargo.toml",
+          "sha256": "83630f5e117638281303f757127dfffc3f621c8d2ff03f99ff7f7589748bacd8"
+        },
+        {
+          "path": "public/third-party/cargo/selectors-0.38.0/lib.rs",
+          "sha256": "d54c6e13e9e952dac17d209171df8657e3cae93beaddace4906150cdec8d02e9"
+        },
+        {
+          "path": "public/third-party/cargo/selectors-0.38.0/README.md",
+          "sha256": "c0a9128170286f7c593f0c316f00d4a9c8671140bbd9d59f7e6c001d696b2810"
+        },
+        {
+          "path": "public/third-party/upstream/cargo__selectors-0.38.0--text__MPL-2.0.txt",
+          "sha256": "66a3107d5ad6a058aab753eaac2047ccb2ed0e39465dd0fe5844da3e300d5172"
+        }
+      ],
+      "actionsCompleted": [
+        "Retained exact published license declarations and author metadata.",
+        "Retained complete standard terms without inventing copyright names or dates.",
+        "Preserved original MPL source-file headers and full MPL2 terms.",
+        "Exact source archive and Cargo checksum are included by the dedicated MPL source workflow."
+      ],
+      "remainingActions": [],
+      "remainingRiskRefs": [
+        "mpl_distribution_obligations"
+      ],
+      "distribution": {
+        "classification": "native-dependency-graph",
+        "evidence": "docs/mpl-review.json",
+        "targets": {
+          "aarch64-apple-darwin": "runtime-dependency-candidate",
+          "aarch64-linux-android": "runtime-dependency-candidate"
+        },
+        "limits": "Dependency reachability is not a symbol-by-symbol assertion about older binaries."
+      },
+      "sourceEvidence": [
+        "docs/mpl-review.json",
+        "vendor/compliance/mpl/manifest.json"
+      ]
+    },
+    {
+      "key": "cargo/objc2-foundation-0.3.2",
+      "name": "objc2-foundation",
+      "version": "0.3.2",
+      "declaredLicense": "MIT",
+      "selectedLicense": "MIT",
+      "status": "notice_text_addressed_rights_question_open",
+      "noticeEvidence": [
+        {
+          "path": "public/third-party/cargo/objc2-foundation-0.3.2/Cargo.toml",
+          "sha256": "eabbe24e325c7b474c6f5de2e955f4f942ecd385608e4b6609b89a1f68ef39cc"
+        },
+        {
+          "path": "public/third-party/cargo/objc2-foundation-0.3.2/README.md",
+          "sha256": "50be6f8e1214bd644cdc32c9610278c004205cdddbe2aaed7887d8bad48dd6c5"
+        },
+        {
+          "path": "public/third-party/upstream/cargo__objc2-app-kit-0.3.2--LICENSE.md",
+          "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
+        },
+        {
+          "path": "public/third-party/upstream/cargo__objc2-app-kit-0.3.2--text__MIT.txt",
+          "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+        },
+        {
+          "path": "public/third-party/upstream/objc2-family-LICENSE-MIT-2026.txt",
+          "sha256": "f6a2e783669a0dd7a2c3b8a4f76db40ae49033e66e1bdc30f3aa25fe5577b070"
+        },
+        {
+          "path": "public/third-party/upstream/objc2-family-historical-LICENSE.txt",
+          "sha256": "e353f37b12aefbb9f9b29490e837cfee05d9bda70804b3562839a3285c1df1e5"
+        }
+      ],
+      "actionsCompleted": [
+        "Retained exact published license declarations and author metadata.",
+        "Retained complete standard terms without inventing copyright names or dates.",
+        "Recovered and retained authentic MIT copyright/permission notice for Steven Sheldon from historical root LICENSE.txt (commit 9961247c1a82027d6edbe6c516011b1363b9354c).",
+        "Retained upstream full MIT notice for Mads Marquart (commit ee9a7ada2131f5944b8750428e265c15632f2a19), exact release declaration, and Apple SDK caveat.",
+        "2026-12-23: excluded Rust implementation files named copying.rs. The foundation and app-kit 0.3.2 crates carry the same .cargo_vcs_info.json revision. Retain the shared upstream license files and original package metadata."
+      ],
+      "remainingActions": [
+        "For distributing affected native code, settle the documented upstream rights questions through a qualified review or applicable rights-holder clarification; retaining notices alone cannot establish those rights."
+      ],
+      "remainingRiskRefs": [
+        "objc2_notice_completeness",
+        "apple_sdk_derivation"
+      ],
+      "distribution": {
+        "classification": "native-dependency-graph",
+        "evidence": "docs/mpl-review.json",
+        "targets": {
+          "aarch64-apple-darwin": "runtime-dependency-candidate",
+          "aarch64-linux-android": "build-or-proc-macro-only-on-macos-host"
+        },
+        "limits": "Dependency reachability is not a symbol-by-symbol assertion about older binaries."
+      }
+    }
+  ]
+}

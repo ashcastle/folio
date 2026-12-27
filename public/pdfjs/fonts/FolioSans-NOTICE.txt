@@ -1,0 +1,14 @@
+Folio Sans Regular
+
+Derived from Noto Sans KR and Noto Sans SC
+(c) 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
+
+Noto Sans Symbols 2
+Copyright 2022 The Noto Project Authors (https://github.com/notofonts/symbols)
+
+Noto Sans Georgian
+Copyright 2022 The Noto Project Authors (https://github.com/notofonts/georgian)
+
+Folio Sans is a modified font distributed under the SIL Open Font License,
+Version 1.1. The license text is in NotoSans-OFL.txt. Source versions and
+modifications are documented in conversion.json.

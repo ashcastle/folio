@@ -1,0 +1,1118 @@
+diff --git a/crates/annot/src/appearance.rs b/crates/annot/src/appearance.rs
+index 9b5c8ca..af7e01c 100644
+--- a/crates/annot/src/appearance.rs
++++ b/crates/annot/src/appearance.rs
+@@ -550,10 +550,12 @@ fn stamp_turn(d: &Dict) -> i64 {
+     d.get(b"PCStampRotate").and_then(Object::as_int).unwrap_or(0).rem_euclid(360) / 90 * 90
+ }
+ 
+-/// The page `/Rotate` a text box's or Fill & Sign text's lines are turned back by
+-/// (`/PCTextRotate`, written when it is added to a turned page).
+-pub(crate) fn text_turn(d: &Dict) -> i64 {
+-    d.get(b"PCTextRotate").and_then(Object::as_int).unwrap_or(0).rem_euclid(360) / 90 * 90
++/// How far a text box's or Fill & Sign text's lines are turned counterclockwise on its page:
++/// `/PCTextRotate`, the page `/Rotate` it was added on, else the `/Rotate` other apps and XFDF's
++/// `rotation` give it. 0, 90, 180 or 270; another angle is not drawn turned.
++pub fn text_turn(d: &Dict) -> i64 {
++    let turn = [&b"PCTextRotate"[..], b"Rotate"].iter().find_map(|k| d.get(k).and_then(Object::as_int)).unwrap_or(0).rem_euclid(360);
++    if turn % 90 == 0 { turn } else { 0 }
+ }
+ 
+ /// A FreeText's `/RD`: how far its text box lies inside `/Rect` from the left, bottom, right and
+diff --git a/crates/edit/src/tests.rs b/crates/edit/src/tests.rs
+index b884f42..203e2c0 100644
+--- a/crates/edit/src/tests.rs
++++ b/crates/edit/src/tests.rs
+@@ -8521,6 +8521,153 @@ fn a_centred_row_on_an_all_centred_page_keeps_its_centre_when_it_grows() {
+     }
+ }
+ 
++#[test]
++fn a_right_aligned_paragraph_keeps_its_right_edge_when_rewritten() {
++    // Two rows set flush right at x = 500, as in a title block, the first the shorter.
++    let width = |s: &str| {
++        let r = text::text_lines(&text_page(&format!("BT /F1 10 Tf 1 0 0 1 72 700 Tm ({s}) Tj ET")), 0).unwrap()[0].rect;
++        r[2] - r[0]
++    };
++    let (top, bottom) = ("Survey office", "Plans and sections of the site");
++    let src = format!("BT /F1 10 Tf 1 0 0 1 {} 700 Tm ({top}) Tj 1 0 0 1 {} 688 Tm ({bottom}) Tj ET", 500.0 - width(top), 500.0 - width(bottom));
++    // In the source's style (the styled rewrite) and in another face (the single-style rewrite).
++    let styles = [text::BlockStyle::default(), text::BlockStyle { family: Some((added::Family::Times, false, false)), ..Default::default() }];
++    for style in &styles {
++        let mut doc = text_page(&src);
++        let before = text::text_blocks(&doc, 0).unwrap()[0].clone();
++        assert_eq!(before.lines.len(), 2, "one paragraph of two rows: {:?}", before.text);
++        let right = before.rect[2];
++        text::rewrite_block(&mut doc, 0, 0, Some("Survey and design office\nPlans of the site"), style).unwrap();
++        // Each row's right end (a row may be drawn in several runs).
++        let mut rows: Vec<(f64, f64)> = Vec::new();
++        for l in text::text_lines(&reopen(&doc), 0).unwrap() {
++            match rows.iter_mut().find(|(y, _)| (*y - l.rect[1]).abs() < 2.0) {
++                Some(row) => row.1 = row.1.max(l.rect[2]),
++                None => rows.push((l.rect[1], l.rect[2])),
++            }
++        }
++        assert_eq!(rows.len(), 2, "{rows:?}");
++        for (y, end) in rows {
++            assert!((end - right).abs() < 1.0, "{:?}: the row at {y} ends at {end}, not {right}", style.family);
++        }
++    }
++}
++
++/// Each row's (left start, right end) after a rewrite (a row may be drawn in several runs).
++fn row_extents(doc: &Document) -> Vec<(f64, f64, f64)> {
++    let mut rows: Vec<(f64, f64, f64)> = Vec::new();
++    for l in text::text_lines(&reopen(doc), 0).unwrap() {
++        match rows.iter_mut().find(|(y, _, _)| (*y - l.rect[1]).abs() < 2.0) {
++            Some(row) => {
++                row.1 = row.1.min(l.rect[0]);
++                row.2 = row.2.max(l.rect[2]);
++            }
++            None => rows.push((l.rect[1], l.rect[0], l.rect[2])),
++        }
++    }
++    rows
++}
++
++#[test]
++fn a_right_aligned_paragraph_given_a_width_or_an_overlong_word_or_a_stretched_matrix() {
++    let width = |s: &str| {
++        let r = text::text_lines(&text_page(&format!("BT /F1 10 Tf 1 0 0 1 72 700 Tm ({s}) Tj ET")), 0).unwrap()[0].rect;
++        r[2] - r[0]
++    };
++    let (top, bottom) = ("Survey office", "Plans and sections of the site");
++    let src = format!("BT /F1 10 Tf 1 0 0 1 {} 700 Tm ({top}) Tj 1 0 0 1 {} 688 Tm ({bottom}) Tj ET", 500.0 - width(top), 500.0 - width(bottom));
++    let times = text::BlockStyle { family: Some((added::Family::Times, false, false)), ..Default::default() };
++
++    // A width alone (the resize handle) keeps the left-aligned layout, on the styled path as on
++    // the single-style one: the rows share one left edge instead of moving to the new box's right.
++    for family in [None, times.family] {
++        let mut doc = text_page(&src);
++        let style = text::BlockStyle { width: Some(300.0), family, ..Default::default() };
++        text::rewrite_block(&mut doc, 0, 0, Some("Survey and design office\nPlans of the site"), &style).unwrap();
++        let rows = row_extents(&doc);
++        for (y, start, _) in &rows {
++            assert!((start - rows[0].1).abs() < 1.0, "{family:?}: the row at {y} starts at {start}, the first at {}", rows[0].1);
++        }
++    }
++
++    // A word wider than the box keeps the right edge and runs out on the left.
++    let mut doc = text_page(&src);
++    let right = text::text_blocks(&doc, 0).unwrap()[0].rect[2];
++    text::rewrite_block(&mut doc, 0, 0, Some("Survey\nAbcdefghijklmnopqrstuvwxyzabcdefghijklmnop"), &times).unwrap();
++    for (y, _, end) in row_extents(&doc) {
++        assert!((end - right).abs() < 1.0, "the row at {y} ends at {end}, not {right}");
++    }
++
++    // A text matrix stretched horizontally (2 0 0 1) is not taken for right-aligned: the rows
++    // stay within the old box rather than ending past it.
++    let mut doc = text_page("BT /F2 10 Tf 2 0 0 1 380 700 Tm (aaaaaaaaaaaa) Tj 2 0 0 1 220 688 Tm (aaaaaaaaaaaaaaaaaaaaaaaaaaaa) Tj ET");
++    let before = text::text_blocks(&doc, 0).unwrap()[0].clone();
++    assert_eq!(before.lines.len(), 2, "one paragraph of two rows: {:?}", before.text);
++    text::rewrite_block(&mut doc, 0, 0, Some("aaaaaa\naaaaaaaaaaaa"), &times).unwrap();
++    for (y, _, end) in row_extents(&doc) {
++        assert!(end <= before.rect[2] + 1.0, "the row at {y} ends at {end}, past {}", before.rect[2]);
++    }
++}
++#[test]
++fn right_alignment_is_not_inferred_for_sheared_mirrored_or_mid_line_text() {
++    let times = text::BlockStyle { family: Some((added::Family::Times, false, false)), ..Default::default() };
++    let (a12, a28) = ("a".repeat(12), "a".repeat(28));
++    // Sheared rows, and rows drawn right to left by a negative horizontal scale, whose boxes end
++    // at one right edge: rewritten in the source style and in Times, no row ends past that edge.
++    for src in [
++        format!("BT /F2 10 Tf 1 0 0.6 0.8 440 700 Tm ({a12}) Tj 1 0 0.6 0.8 360 688 Tm ({a28}) Tj ET"),
++        format!("BT /F2 10 Tf -100 Tz 1 0 0 1 500 700 Tm ({a12}) Tj 1 0 0 1 500 688 Tm ({a28}) Tj ET"),
++        format!("BT /F2 10 Tf -8 Tc 1 0 0 1 500 700 Tm ({a12}) Tj 1 0 0 1 500 688 Tm ({a28}) Tj ET"),
++    ] {
++        for style in [text::BlockStyle::default(), times.clone()] {
++            let mut doc = text_page(&src);
++            let before = text::text_blocks(&doc, 0).unwrap()[0].clone();
++            assert_eq!(before.lines.len(), 2, "{src}: {:?}", before.text);
++            text::rewrite_block(&mut doc, 0, 0, Some("aaaaaa\naaaaaaaaaaaa"), &style).unwrap();
++            for (y, _, end) in row_extents(&doc) {
++                assert!(end <= before.rect[2] + 1.0, "{src} {:?}: the row at {y} ends at {end}, past {}", style.family, before.rect[2]);
++            }
++        }
++    }
++    // The end of a paragraph that starts mid-line, with its last row reaching the margin: after
++    // the sentence before it, or after a label whose box takes in the space and so ends a little
++    // past the paragraph's start (a bold label in pdf.js bug1997343.pdf; a larger size here keeps it a
++    // block of its own). It is not right-aligned, and its first row does not move onto the text before it.
++    let width = |s: &str| {
++        let r = text::text_lines(&text_page(&format!("BT /F1 10 Tf 1 0 0 1 72 700 Tm ({s}) Tj ET")), 0).unwrap()[0].rect;
++        r[2] - r[0]
++    };
++    let (start, next) = ("then the second sentence starts", "and runs on to the next row of the text, which reaches back to the left margin here");
++    let x = 500.0 - width(start);
++    for (before, size, end) in [("End of the first one.", 10.0, x - 20.0), ("Theorem 1. ", 12.0, x + 3.8)] {
++        let src = format!(
++            "BT /F1 {size} Tf 1 0 0 1 {} 700 Tm ({before}) Tj ET BT /F1 10 Tf 1 0 0 1 {x} 700 Tm ({start}) Tj 1 0 0 1 {} 688 Tm ({next}) Tj ET",
++            end - width(before) * size / 10.0,
++            500.0 - width(next)
++        );
++        let mut doc = text_page(&src);
++        let blocks = text::text_blocks(&doc, 0).unwrap();
++        let n = blocks.iter().position(|b| b.text.starts_with("then")).unwrap_or_else(|| panic!("{before}: {blocks:#?}"));
++        assert_eq!(blocks[n].rows.len(), 2, "{before}: {:?}", blocks[n].text);
++        let before_end = blocks.iter().filter(|b| b.text.starts_with(&before[..3])).map(|b| b.rect[2]).fold(f64::NEG_INFINITY, f64::max);
++        text::rewrite_block(
++            &mut doc,
++            0,
++            n,
++            Some(
++                "then the second, rather longer sentence starts and runs on to the next row of the text, which reaches back to the left margin here",
++            ),
++            &times,
++        )
++        .unwrap();
++        // The rewritten text on that line starts after the text before it, not over it.
++        for l in text::text_lines(&reopen(&doc), 0).unwrap() {
++            if (l.rect[1] - 697.5).abs() < 3.0 && !l.text.starts_with(&before[..3]) {
++                assert!(l.rect[0] >= before_end - 5.0, "{before}: {:?} starts at {}, the text before ends at {before_end}", l.text, l.rect[0]);
++            }
++        }
++    }
++}
+ #[test]
+ fn a_new_paragraph_colour_does_not_spill_into_the_text_after_it() {
+     let mut doc = text_page("BT /F1 10 Tf 72 700 Td (First paragraph) Tj 0 -40 Td (Second paragraph) Tj ET");
+@@ -9568,6 +9715,207 @@ fn hebrew_letters_the_page_font_lacks_use_the_hebrew_face() {
+     assert_eq!(text::text_blocks(&reopen(&doc), 0).unwrap()[0].text, "עברית מלאה");
+ }
+ 
++/// The Korean face, or `None` in a build without craft-fonts. A build with craft-fonts must have
++/// one: the pinned revision carries NanumGothic, so a missing face fails here instead of letting
++/// the Korean tests pass without drawing anything.
++fn korean_face_or_skip() -> Option<&'static pdfcraft_fonts::EmbeddedFace> {
++    if let Some(path) = std::env::var_os("FOLIO_TEST_FONT") {
++        static BYTES: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
++        pdfcraft_fonts::install_folio_korean_font(BYTES.get_or_init(|| std::fs::read(path).expect("bundled Noto Sans KR")));
++        assert_eq!(pdfcraft_fonts::document_korean_font().unwrap().family, "Noto Sans KR");
++    }
++    let face = pdfcraft_fonts::document_korean_font();
++    if face.is_none() {
++        assert!(pdfcraft_fonts::CRAFT_FONTS.is_empty(), "craft-fonts is built in but has no Korean face");
++        eprintln!("built without craft-fonts: the Korean Type 3 path is checked with CRAFT_FONTS_DIR");
++    }
++    face
++}
++
++/// The generated font `name` on page 1 of `doc`: its `/Name`, its glyph count, and how many of
++/// those glyphs have an outline (a path), as opposed to an empty box.
++fn type3_glyphs(doc: &Document, name: &str) -> (Vec<u8>, usize, usize) {
++    let p = pdfcraft_model::pages(doc).swap_remove(0);
++    let res = doc.resolve(p.dict.get(b"Resources").unwrap());
++    let fonts = doc.resolve(res.as_dict().unwrap().get(b"Font").unwrap());
++    let font = doc.resolve(fonts.as_dict().unwrap().get(name.as_bytes()).unwrap_or_else(|| panic!("no font {name}")));
++    let font = font.as_dict().unwrap();
++    let procs = doc.resolve(font.get(b"CharProcs").unwrap());
++    let procs = procs.as_dict().unwrap();
++    let mut outlined = 0;
++    for (_, glyph) in procs.iter() {
++        let pdfcraft_cos::Object::Stream(s) = &*doc.resolve(glyph) else { panic!("glyph stream") };
++        let path = String::from_utf8(s.decoded().unwrap()).unwrap();
++        assert!(path.starts_with(|c: char| c.is_ascii_digit()) && path.contains(" d1"), "{path}");
++        outlined += usize::from(path.contains(" m\n"));
++    }
++    (font.name(b"Name").unwrap_or_default().to_vec(), procs.iter().count(), outlined)
++}
++
++/// The distinct characters of `text`, and the distinct ones with ink (not whitespace).
++fn distinct_and_inked(text: &str) -> (usize, usize) {
++    let all = text.chars().collect::<std::collections::HashSet<_>>();
++    (all.len(), all.iter().filter(|c| !c.is_whitespace()).count())
++}
++
++/// Hangul is drawn with the Korean face from craft-fonts (NanumGothic), and so are the Latin
++/// letters and digits on its line; the Japanese faces have no Hangul, so it used to be refused.
++/// A build without the Korean face says so and changes nothing.
++#[test]
++fn korean_replacement_uses_the_korean_face() {
++    let mut doc = text_page("BT /F2 12 Tf 72 700 Td (ab) Tj ET");
++    let before = page_content_bytes(&doc, 0);
++    // Syllables, a compatibility jamo, Latin, digits and punctuation on one line.
++    let typed = "한글 편집 ㅋ 2026 (PDF), 가나다!";
++    let line = text::replace_line(&mut doc, 0, 0, typed);
++    let Some(korean) = korean_face_or_skip() else {
++        let Err(EditError::Invalid(msg)) = line else { panic!("expected a clear error, got {line:?}") };
++        assert!(msg.contains("Korean fallback font") && msg.contains("CRAFT_FONTS_DIR"), "{msg}");
++        assert_eq!(page_content_bytes(&doc, 0), before);
++        return;
++    };
++    assert_eq!(line.unwrap().substituted.as_deref(), Some(if korean.family == "Noto Sans KR" { "Noto Sans KR Type3" } else { "NanumGothic Type3" }));
++    let content = String::from_utf8_lossy(&page_content_bytes(&doc, 0)).into_owned();
++    assert!(content.contains("/PCKo") && !content.contains("/PCJp"), "{content}");
++    let reopened = reopen(&doc);
++    assert_eq!(text::text_lines(&reopened, 0).unwrap()[0].text, typed);
++    // One glyph per distinct character, every one with ink outlined, in a font recognized as ours.
++    let (name, glyphs, outlined) = type3_glyphs(&reopened, "PCKo");
++    assert_eq!(name, b"PCKorean");
++    assert_eq!((glyphs, outlined), distinct_and_inked(typed));
++
++    // A whole paragraph too, then an edit of the edited line.
++    let mut doc = text_page("BT /F2 12 Tf 72 700 Td (ab) Tj ET");
++    assert_eq!(text::replace_block(&mut doc, 0, 0, "문단 전체를 한글로").unwrap().substituted.as_deref(), Some(if korean.family == "Noto Sans KR" { "Noto Sans KR Type3" } else { "NanumGothic Type3" }));
++    assert_eq!(text::text_blocks(&reopen(&doc), 0).unwrap()[0].text, "문단 전체를 한글로");
++    text::replace_line(&mut doc, 0, 0, "다시 고침").unwrap();
++    assert_eq!(text::text_lines(&reopen(&doc), 0).unwrap()[0].text, "다시 고침");
++
++    // Hanja the Korean face lacks come from the Japanese faces, into the same Korean font. 働 is a
++    // Japanese-made character, outside the Korean character sets the Korean face covers; the
++    // Japanese faces come with the Korean one in craft-fonts.
++    assert!(pdfcraft_fonts::japanese_glyph_from(korean, '働').is_err(), "the Korean face has 働: pick another Japanese-only character");
++    if korean.family == "Noto Sans KR" && pdfcraft_fonts::document_japanese_font().is_none() {
++        // This smaller face covers every modern Hangul syllable but no Hanja.
++        // A replacement it cannot represent must leave the original intact.
++        let before = page_content_bytes(&doc, 0);
++        assert!(text::replace_line(&mut doc, 0, 0, "노동 勞動 働").is_err());
++        assert_eq!(page_content_bytes(&doc, 0), before);
++        return;
++    }
++    assert!(pdfcraft_fonts::document_japanese_font().is_some(), "craft-fonts has the Korean face but no Japanese one");
++    let hanja = "노동 勞動 働";
++    let mut doc = text_page("BT /F2 12 Tf 72 700 Td (ab) Tj ET");
++    text::replace_line(&mut doc, 0, 0, hanja).unwrap();
++    let content = String::from_utf8_lossy(&page_content_bytes(&doc, 0)).into_owned();
++    assert!(content.contains("/PCKo") && !content.contains("/PCJp"), "{content}");
++    let reopened = reopen(&doc);
++    assert_eq!(text::text_lines(&reopened, 0).unwrap()[0].text, hanja);
++    let (_, glyphs, outlined) = type3_glyphs(&reopened, "PCKo");
++    assert_eq!((glyphs, outlined), distinct_and_inked(hanja));
++}
++
++/// A Korean replacement with more distinct characters than one generated font holds is split
++/// across `PCKo`, `PCKo1`, ..., which read back as one line.
++#[test]
++fn long_korean_replacement_is_split_across_korean_fonts() {
++    if korean_face_or_skip().is_none() {
++        return;
++    }
++    let typed = "가나다라 마바사";
++    let mut doc = text_page("BT /F2 12 Tf 72 700 Td (ab) Tj ET");
++    text::replace_line_with_limit(&mut doc, 0, 0, typed, 4).unwrap();
++    let reopened = reopen(&doc);
++    assert_eq!(text::text_lines(&reopened, 0).unwrap()[0].text, typed);
++    let (first, first_glyphs, first_outlined) = type3_glyphs(&reopened, "PCKo");
++    let (second, second_glyphs, second_outlined) = type3_glyphs(&reopened, "PCKo1");
++    assert_eq!((first.as_slice(), second.as_slice()), (&b"PCKorean"[..], &b"PCKorean"[..]));
++    assert_eq!((first_glyphs + second_glyphs, first_outlined + second_outlined), distinct_and_inked(typed));
++    assert!(first_glyphs <= 4 && second_glyphs <= 4);
++}
++
++/// Hebrew and Hangul on one line: the Hebrew face draws the line, and the Hangul it lacks comes
++/// from the Korean face, into the same Hebrew font.
++#[test]
++fn hebrew_and_korean_on_one_line() {
++    if korean_face_or_skip().is_none() || pdfcraft_fonts::document_hebrew_font(false).is_none() {
++        return;
++    }
++    let typed = "שלום 한글";
++    let mut doc = text_page("BT /F2 12 Tf 72 700 Td (ab) Tj ET");
++    text::replace_line(&mut doc, 0, 0, typed).unwrap();
++    let content = String::from_utf8_lossy(&page_content_bytes(&doc, 0)).into_owned();
++    assert!(content.contains("/PCHe") && !content.contains("/PCKo") && !content.contains("/PCJp"), "{content}");
++    let reopened = reopen(&doc);
++    let read = text::text_lines(&reopened, 0).unwrap()[0].text.clone();
++    let sorted = |s: &str| {
++        let mut c: Vec<char> = s.chars().filter(|c| !c.is_whitespace()).collect();
++        c.sort_unstable();
++        c
++    };
++    // Every character comes back; the order of a mixed-direction line is the reader's to choose.
++    assert_eq!(sorted(&read), sorted(typed), "{read:?}");
++    let (name, glyphs, outlined) = type3_glyphs(&reopened, "PCHe");
++    assert_eq!(name, b"PCHebrew");
++    assert_eq!((glyphs, outlined), distinct_and_inked(typed));
++}
++
++/// Hangul pasted as conjoining jamo (NFD, as macOS file names have it) is composed into
++/// syllables before it is drawn, one glyph per syllable, and style ranges given in the typed text
++/// still land on the characters they were given for.
++#[test]
++fn decomposed_korean_is_written_as_syllables() {
++    if korean_face_or_skip().is_none() {
++        return;
++    }
++    let nfd = "\u{1112}\u{1161}\u{11AB}\u{1100}\u{1173}\u{11AF} 2026";
++    let mut doc = text_page("BT /F2 12 Tf 72 700 Td (ab) Tj ET");
++    text::replace_line(&mut doc, 0, 0, nfd).unwrap();
++    let reopened = reopen(&doc);
++    assert_eq!(text::text_lines(&reopened, 0).unwrap()[0].text, "한글 2026");
++    // 한, 글, space, 2, 0, 6: no glyph for a lone jamo.
++    let (_, glyphs, outlined) = type3_glyphs(&reopened, "PCKo");
++    assert_eq!((glyphs, outlined), (6, 5));
++
++    // Styled paragraphs: ranges are given in the decomposed text.
++    let typed = "AB \u{1112}\u{1161}\u{11AB} CD";
++    let han = typed.find('\u{1112}').unwrap();
++    let han_end = han + "\u{1112}\u{1161}\u{11AB}".len();
++    let cd = typed.find("CD").unwrap();
++    let styled = |range: std::ops::Range<usize>| {
++        let style = BlockStyle {
++            ranges: vec![RangeStyle {
++                range,
++                family: None,
++                resource: None,
++                size: Some(18.0),
++                color: None,
++                underline: None,
++                char_spacing: None,
++                rise: None,
++                scale: None,
++            }],
++            ..Default::default()
++        };
++        let mut doc = text_page("BT /F2 12 Tf 72 700 Td (ab) Tj ET");
++        text::rewrite_block(&mut doc, 0, 0, Some(typed), &style).unwrap();
++        let content = String::from_utf8_lossy(&page_content_bytes(&doc, 0)).into_owned();
++        assert!(content.contains("/PCKo"), "{content}");
++        let lines = text::text_lines(&reopen(&doc), 0).unwrap();
++        assert_eq!(lines.iter().map(|l| l.text.as_str()).collect::<String>().replace(' ', ""), "AB한CD", "{lines:?}");
++        // The text drawn at 18 pt, without spaces.
++        lines.iter().filter(|l| l.size == 18.0).map(|l| l.text.replace(' ', "")).collect::<String>()
++    };
++    // After the syllable, over its whole jamo sequence, and from its first jamo into "CD".
++    assert_eq!(styled(cd..cd + 2), "CD");
++    assert_eq!(styled(han..han_end), "한");
++    assert_eq!(styled(han..cd + 1), "한C");
++    // A range ending inside the sequence takes the whole syllable (a folded jamo ends with it);
++    // one starting inside it starts after the syllable, so the syllable isn't split.
++    assert_eq!(styled(han..han + 3), "한");
++    assert_eq!(styled(han + 3..cd + 2), "CD");
++}
++
+ /// #2013: the dialog asks `first_undrawable` before offering OK, so it must refuse exactly what
+ /// applying refuses: a Cyrillic footer was previewed (in the interface font) and then failed.
+ #[test]
+@@ -19389,3 +19737,23 @@ fn census_retains_images_drawn_by_tiling_patterns_with_indirect_types() {
+     set_image_content(&mut doc, 0, &[b"q 200 0 0 100 100 100 cm /Im0 Do Q /Pattern cs /P scn 0 0 10 10 re f"]);
+     assert!(payload_after_delete(&mut doc, PRIVATE), "an indirect pattern type still draws its image");
+ }
++
++// Regression for editing Latin text in a Korean document with the face sent
++// to the embedded UI by the host. Exercise save, reopen and a second edit.
++#[test]
++fn folio_korean_edits_survive_save_and_reopen() {
++    if std::env::var_os("FOLIO_TEST_FONT").is_none() { return; }
++    korean_face_or_skip().expect("Folio requires its Korean face");
++    let mut doc = text_page("BT /F1 12 Tf 72 700 Td (First) Tj 0 -20 Td (Second) Tj ET");
++    let nfd = "\u{1112}\u{1161}\u{11AB}\u{1100}\u{1173}\u{11AF} 2026 (PDF) ㅋ";
++    text::replace_line(&mut doc, 0, 0, nfd).expect("Korean replacement");
++    let mut saved = reopen(&doc);
++    let lines = text::text_lines(&saved, 0).unwrap();
++    assert_eq!(lines[0].text, "한글 2026 (PDF) ㅋ");
++    assert_eq!(lines[1].text, "Second");
++    text::replace_line(&mut saved, 0, 0, "닭값 꽃잎 읽기 · 33").unwrap();
++    let back = reopen(&saved);
++    let lines = text::text_lines(&back, 0).unwrap();
++    assert_eq!(lines[0].text, "닭값 꽃잎 읽기 · 33");
++    assert_eq!(lines[1].text, "Second");
++}
+diff --git a/crates/edit/src/text.rs b/crates/edit/src/text.rs
+index 4cbb016..2a11026 100644
+--- a/crates/edit/src/text.rs
++++ b/crates/edit/src/text.rs
+@@ -26,7 +26,10 @@ mod regions;
+ #[path = "text_session.rs"]
+ mod session;
+ pub use fallback::strip_subset_tag;
+-use regions::{alignment_frame, existing_gap, group_blocks, is_centred, rewrite_changed_words, rewrite_styled_block, row_sources, source_row_step};
++use regions::{
++    alignment_frame, existing_gap, group_blocks, is_centred, is_right_aligned, rewrite_changed_words, rewrite_styled_block, row_sources,
++    source_row_step,
++};
+ pub use session::TextSession;
+ 
+ #[path = "text_containers.rs"]
+@@ -377,6 +380,34 @@ mod tests {
+         assert_eq!(rows.iter().map(|(_, soft, gap)| (*soft, *gap)).collect::<Vec<_>>(), [(false, 0), (true, 0), (true, 0)]);
+     }
+ 
++    #[test]
++    fn decomposed_hangul_is_composed_into_syllables() {
++        use fallback::{compose_hangul, composed_offset};
++        // 한글 as conjoining jamo (L V T, L V T), with Latin around it.
++        let nfd = "A \u{1112}\u{1161}\u{11AB}\u{1100}\u{1173}\u{11AF} B";
++        let (nfc, map) = compose_hangul(nfd).unwrap();
++        assert_eq!(nfc, "A 한글 B");
++        // Boundaries outside the jamo keep their place; a folded jamo maps to its syllable's end.
++        assert_eq!(composed_offset(&map, 0), 0);
++        assert_eq!(composed_offset(&map, 2), 2);
++        assert_eq!(composed_offset(&map, 5), 5);
++        assert_eq!(composed_offset(&map, 11), 5);
++        assert_eq!(composed_offset(&map, nfd.len()), nfc.len());
++        // Not a char boundary: the boundary before it.
++        assert_eq!(composed_offset(&map, 3), 2);
++        // L V without a trailing consonant, and an LV syllable taking a T.
++        assert_eq!(compose_hangul("\u{1100}\u{1161}").map(|(s, _)| s).as_deref(), Some("가"));
++        assert_eq!(compose_hangul("가\u{11A8}").map(|(s, _)| s).as_deref(), Some("각"));
++        // Nothing to compose: precomposed text, lone jamo, a T after an LVT syllable, compatibility jamo.
++        for text in ["한글 PDF", "\u{1100}", "\u{1161}\u{11A8}", "각\u{11A8}", "ㄱㅏ", ""] {
++            assert!(compose_hangul(text).is_none(), "{text:?}");
++        }
++        // The edges of the jamo ranges: the last L, V and T compose; one past them does not.
++        assert_eq!(compose_hangul("\u{1112}\u{1175}\u{11C2}").map(|(s, _)| s).as_deref(), Some("\u{D7A3}"));
++        assert!(compose_hangul("\u{1113}\u{1161}").is_none());
++        assert!(compose_hangul("\u{1112}\u{1176}").is_none());
++    }
++
+     #[test]
+     fn fallback_face_moves_on_when_the_best_face_lacks_a_character() {
+         static JPAN: &[&str] = &["Jpan"];
+@@ -394,7 +425,7 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn hebrew_and_japanese_fallback_shards_are_recognized_as_ours() {
++    fn hebrew_japanese_and_korean_fallback_shards_are_recognized_as_ours() {
+         static HEBR: &[&str] = &["Hebr"];
+         let face = EmbeddedFace { family: "FakeHebrew", style: "Regular", scripts: HEBR, index: 0, bytes: b"", role: None };
+         let glyph = |code, ch| Type3Glyph { code, ch, path: b"0 0 0 0 0 0 d1\nf\n".to_vec(), width: 0.5 };
+@@ -405,7 +436,12 @@ mod tests {
+         let he1 = add_type3_font(&mut doc, &mut fonts, &face, true, vec![glyph(1, 'ב')]);
+         let jp = add_type3_font(&mut doc, &mut fonts, &face, false, vec![glyph(1, 'あ')]);
+         assert_eq!([he.as_str(), he1.as_str(), jp.as_str()], ["PCHe", "PCHe1", "PCJp"]);
+-        for name in [&he, &he1, &jp] {
++        // The Korean font is told by its face, whatever the caller passes.
++        static HANG_KORE: &[&str] = &["Hang", "Kore"];
++        let korean = EmbeddedFace { family: "FakeKorean", style: "Regular", scripts: HANG_KORE, index: 0, bytes: b"", role: None };
++        let ko = add_type3_font(&mut doc, &mut fonts, &korean, false, vec![glyph(1, '한')]);
++        assert_eq!(ko, "PCKo");
++        for name in [&he, &he1, &jp, &ko] {
+             let font = fonts.get(name.as_bytes()).and_then(|f| doc.dict(f)).unwrap_or_default();
+             assert!(is_type3_fallback(&font), "{name} isn't recognized as a generated fallback font");
+         }
+diff --git a/crates/edit/src/text/fallback.rs b/crates/edit/src/text/fallback.rs
+index 0b002cb..31a16a0 100644
+--- a/crates/edit/src/text/fallback.rs
++++ b/crates/edit/src/text/fallback.rs
+@@ -42,23 +42,107 @@ const JAPANESE_FONT_NAME: &str = "PCJapanese";
+ /// The `/Name` of the Type 3 fonts generated for Hebrew text.
+ const HEBREW_FONT_NAME: &str = "PCHebrew";
+ 
++/// The `/Name` of the Type 3 fonts generated for Korean text.
++const KOREAN_FONT_NAME: &str = "PCKorean";
++
+ /// The `/Name` of the Type 3 fonts generated from the bundled Latin (Inter) face.
+ const LATIN_FONT_NAME: &str = "PCLatin";
+ 
+-/// Whether `font` is one of those generated fonts (Latin, Japanese, Hebrew or Thai): a replacement longer
+-/// than one of them is split across several, which read back as one line (see [`same_font`]).
++/// Whether `font` is one of those generated fonts (Latin, Japanese, Hebrew, Korean or Thai): a
++/// replacement longer than one of them is split across several, which read back as one line (see
++/// [`same_font`]).
+ pub(super) fn is_type3_fallback(font: &Dict) -> bool {
+     font.name(b"Subtype") == Some(b"Type3")
+         && font.name(b"Name").is_some_and(|n| {
+-            n == JAPANESE_FONT_NAME.as_bytes() || n == HEBREW_FONT_NAME.as_bytes() || n == LATIN_FONT_NAME.as_bytes() || n == b"PCThai"
++            [JAPANESE_FONT_NAME, HEBREW_FONT_NAME, KOREAN_FONT_NAME, LATIN_FONT_NAME, "PCThai"].iter().any(|name| n == name.as_bytes())
+         })
+ }
+ 
+-/// The generated font's `/Name` and its resource prefix: the bundled Latin face, Hebrew, or the
+-/// Japanese ones.
++/// Whether `face` is a Korean craft-fonts face (see `pdfcraft_fonts::document_korean_font`).
++fn is_korean_face(face: &EmbeddedFace) -> bool {
++    face.has_script("Kore") || face.has_script("Hang")
++}
++
++/// Hangul: syllables, conjoining and compatibility jamo, and the half-width forms. The Japanese
++/// faces have none of it, so text with any takes the Korean face.
++fn is_hangul(c: char) -> bool {
++    matches!(
++        u32::from(c),
++        0x1100..=0x11FF | 0x3130..=0x318F | 0xA960..=0xA97F | 0xAC00..=0xD7A3 | 0xD7B0..=0xD7FF | 0xFFA0..=0xFFDC
++    )
++}
++
++/// Unicode §3.12 Hangul syllable composition constants.
++const HANGUL_S_BASE: u32 = 0xAC00;
++const HANGUL_L_BASE: u32 = 0x1100;
++const HANGUL_V_BASE: u32 = 0x1161;
++const HANGUL_T_BASE: u32 = 0x11A7;
++const HANGUL_L_COUNT: u32 = 19;
++const HANGUL_V_COUNT: u32 = 21;
++const HANGUL_T_COUNT: u32 = 28;
++const HANGUL_S_COUNT: u32 = HANGUL_L_COUNT * HANGUL_V_COUNT * HANGUL_T_COUNT;
++
++/// Hangul typed as conjoining jamo (NFD, as text pasted from macOS file names often is) composed
++/// into the precomposed syllables, by the arithmetic of Unicode §3.12 (what NFC does for Hangul;
++/// nothing else is normalized). One Type 3 glyph is drawn per character, so uncomposed jamo would
++/// be drawn side by side instead of as one syllable. `None` when there is nothing to compose.
++///
++/// The second value maps every char boundary of `text`, and its end, in order, to the matching
++/// offset in the result; a jamo folded into the syllable before it maps to that syllable's end.
++pub(crate) fn compose_hangul(text: &str) -> Option<(String, Vec<(usize, usize)>)> {
++    let mut out = String::with_capacity(text.len());
++    let mut map = Vec::with_capacity(text.len().saturating_add(1));
++    // The last character written and where it starts in `out`.
++    let mut last: Option<(u32, usize)> = None;
++    let mut changed = false;
++    for (at, c) in text.char_indices() {
++        let cp = u32::from(c);
++        let composed = last.and_then(|(prev, start)| {
++            let l = prev.checked_sub(HANGUL_L_BASE).filter(|l| *l < HANGUL_L_COUNT);
++            let v = cp.checked_sub(HANGUL_V_BASE).filter(|v| *v < HANGUL_V_COUNT);
++            let lv = prev.checked_sub(HANGUL_S_BASE).filter(|s| *s < HANGUL_S_COUNT && s % HANGUL_T_COUNT == 0);
++            let t = cp.checked_sub(HANGUL_T_BASE).filter(|t| (1..HANGUL_T_COUNT).contains(t));
++            let syllable = match (l, v, lv, t) {
++                (Some(l), Some(v), _, _) => HANGUL_S_BASE + (l * HANGUL_V_COUNT + v) * HANGUL_T_COUNT,
++                (_, _, Some(_), Some(t)) => prev + t,
++                _ => return None,
++            };
++            char::from_u32(syllable).map(|s| (s, start))
++        });
++        if let Some((syllable, start)) = composed {
++            // `start` is where the previous character begins, a char boundary of `out`.
++            out.truncate(start);
++            out.push(syllable);
++            last = Some((u32::from(syllable), start));
++            changed = true;
++            map.push((at, out.len()));
++            continue;
++        }
++        map.push((at, out.len()));
++        last = Some((cp, out.len()));
++        out.push(c);
++    }
++    map.push((text.len(), out.len()));
++    changed.then_some((out, map))
++}
++
++/// `offset` in the text [`compose_hangul`] read, as an offset in its result. An offset that isn't
++/// a char boundary takes the boundary before it.
++pub(crate) fn composed_offset(map: &[(usize, usize)], offset: usize) -> usize {
++    match map.binary_search_by_key(&offset, |(from, _)| *from) {
++        Ok(i) => map.get(i).map_or(0, |(_, to)| *to),
++        Err(i) => i.checked_sub(1).and_then(|i| map.get(i)).map_or(0, |(_, to)| *to),
++    }
++}
++
++/// The generated font's `/Name` and its resource prefix: the bundled Latin face, Hebrew, Korean, or
++/// the Japanese ones. The Korean font is told by its face, so the styled-paragraph writer, which
++/// groups glyphs by face, names it right too.
+ fn fallback_names(face: &EmbeddedFace, hebrew: bool) -> (&'static str, &'static str) {
+     if hebrew {
+         (HEBREW_FONT_NAME, "PCHe")
++    } else if is_korean_face(face) {
++        (KOREAN_FONT_NAME, "PCKo")
+     } else if face.family == "Inter" {
+         (LATIN_FONT_NAME, "PCLat")
+     } else {
+@@ -376,24 +460,44 @@ fn no_hebrew_font() -> EditError {
+     )
+ }
+ 
+-/// The faces a Type 3 replacement may draw `text` with, best first. Text with Hebrew takes the
+-/// Hebrew face first (its Latin and digits too, so a line keeps one look), then the Japanese faces
+-/// and the bundled Latin one for anything it lacks; other text takes the Japanese faces, and the
+-/// bundled Latin face behind them, which covers the Latin, Greek and Cyrillic letters they lack
+-/// (#2593: the Japanese faces have no қ, ғ, ҳ, ә, ө, ү, ұ or һ).
++/// This build has no Korean face to draw replacement text with.
++fn no_korean_font() -> EditError {
++    EditError::Invalid(
++        "this text needs PdfCraft's Korean fallback font (NanumGothic), which this build doesn't include \
++         (to build it in, set CRAFT_FONTS_DIR to a craft-fonts checkout that has it)"
++            .into(),
++    )
++}
++
++/// The faces a Type 3 replacement may draw `text` with, best first, and whether the first is a
++/// script face that draws the whole line. Text with Hebrew or Hangul takes that script's face first
++/// (its Latin and digits too, so a line keeps one look; Hebrew first if it has both), then the
++/// Japanese faces and the bundled Latin one for anything it lacks, such as Hanja. Other text takes
++/// the Japanese faces, and the bundled Latin face behind them, which covers the Latin, Greek and
++/// Cyrillic letters they lack (#2593: the Japanese faces have no қ, ғ, ҳ, ә, ө, ү, ұ or һ).
+ pub(crate) fn type3_faces(text: &str, family: crate::added::Family, bold: bool) -> Result<(Vec<&'static EmbeddedFace>, bool), EditError> {
+     let japanese = pdfcraft_fonts::document_japanese_fonts_for_style(family == crate::added::Family::Times, bold);
+     let latin = pdfcraft_fonts::document_latin_fonts(bold);
+-    if !text.chars().any(crate::bidi::is_hebrew) {
++    let hebrew = text.chars().any(crate::bidi::is_hebrew);
++    let korean = text.chars().any(is_hangul);
++    if !hebrew && !korean {
+         return Ok((japanese.into_iter().chain(latin).collect(), false));
+     }
+     // Points are drawn on their letter with the font's positioning, which a one-glyph-per-
+     // character Type 3 font can't do; refuse rather than print them beside the letter.
+-    if text.chars().any(crate::bidi::is_hebrew_mark) {
++    if hebrew && text.chars().any(crate::bidi::is_hebrew_mark) {
+         return Err(EditError::Invalid("Hebrew points (niqqud) can't be written into a PDF yet; type the text without them".into()));
+     }
+-    let hebrew = pdfcraft_fonts::document_hebrew_font(bold).ok_or_else(no_hebrew_font)?;
+-    Ok((std::iter::once(hebrew).chain(japanese).chain(latin).collect(), true))
++    let mut faces = Vec::new();
++    if hebrew {
++        faces.push(pdfcraft_fonts::document_hebrew_font(bold).ok_or_else(no_hebrew_font)?);
++    }
++    if korean {
++        faces.push(pdfcraft_fonts::document_korean_font().ok_or_else(no_korean_font)?);
++    }
++    faces.extend(japanese);
++    faces.extend(latin);
++    Ok((faces, true))
+ }
+ 
+ pub(super) fn type3_font(
+@@ -404,7 +508,7 @@ pub(super) fn type3_font(
+     bold: bool,
+     max_glyphs: usize,
+ ) -> Result<Type3Fallback, EditError> {
+-    let (faces, hebrew) = type3_faces(text, family, bold)?;
++    let (faces, script_first) = type3_faces(text, family, bold)?;
+     // Each unique character once, in order of first appearance.
+     let mut chars = Vec::new();
+     let mut seen = std::collections::HashSet::new();
+@@ -418,16 +522,16 @@ pub(super) fn type3_font(
+     }
+     // The faces differ in coverage (e.g. of Cyrillic), so use the best face that has every
+     // character. When none has them all, the best face reports the character it lacks. Hebrew
+-    // text keeps the Hebrew face and takes each character it lacks from the next face that has it.
+-    // A variation selector has no outline anywhere: it takes a glyph slot of its own below, so the
+-    // face is chosen by the characters that have outlines.
++    // text keeps the Hebrew face, and Korean text the Korean face, and takes each character it lacks
++    // from the next face that has it. A variation selector has no outline anywhere: it takes a glyph
++    // slot of its own below, so the face is chosen by the characters that have outlines.
+     let named: Vec<char> = chars.iter().copied().filter(|ch| !is_variation_selector(*ch)).collect();
+     if named.is_empty() {
+         return Err(EditError::Invalid("replacement text is empty".into()));
+     }
+-    let face = if hebrew { faces.first().copied() } else { fallback_face(&faces, &named, |face, ch| japanese_glyph_from(face, ch).is_ok()) }
++    let face = if script_first { faces.first().copied() } else { fallback_face(&faces, &named, |face, ch| japanese_glyph_from(face, ch).is_ok()) }
+         .ok_or_else(|| no_fallback_font(text))?;
+-    let others: &[&EmbeddedFace] = if hebrew { faces.get(1..).unwrap_or_default() } else { &[] };
++    let others: &[&EmbeddedFace] = if script_first { faces.get(1..).unwrap_or_default() } else { &[] };
+     // Every outline is read before the document is touched, so a character that fails leaves it
+     // as it was. Each font takes the next `per_font` characters; codes restart at 1 in each.
+     let per_font = max_glyphs.clamp(1, MAX_TYPE3_GLYPHS);
+@@ -436,8 +540,8 @@ pub(super) fn type3_font(
+         let drawn = if is_variation_selector(ch) {
+             Some((SELECTOR_GLYPH_PROC.to_vec(), 0.0))
+         } else {
+-            // The chosen face first, then the faces after it (Hebrew text takes a character the
+-            // Hebrew face lacks from the next face that has it); a character no face draws is
++            // The chosen face first, then the faces after it (Hebrew and Korean text take a character
++            // their face lacks from the next face that has it); a character no face draws is
+             // reported once.
+             let mut drawn = type3_glyph(face, ch)?;
+             for f in others.iter().copied() {
+@@ -453,6 +557,7 @@ pub(super) fn type3_font(
+             .map_err(|_| EditError::Invalid("replacement text has too many unique characters".into()))?;
+         glyphs.push(Type3Glyph { code, ch, path, width });
+     }
++    let hebrew = script_first && face.has_script("Hebr");
+     Ok(write_type3_glyphs(doc, fonts_res, face, hebrew, glyphs, per_font))
+ }
+ 
+@@ -485,8 +590,8 @@ pub(crate) fn write_type3_glyphs(
+ }
+ 
+ /// Adds one generated font whose codes 1 to `glyphs.len()` show `glyphs`, and returns its resource
+-/// name (`PCLat`, `PCJp`, then `PCJp1`, ...; `PCHe`, ... for Hebrew text). Nothing here can fail: the
+-/// outlines were read already.
++/// name (`PCLat`, `PCJp`, then `PCJp1`, ...; `PCHe`, ... for Hebrew text; `PCKo`, ... from the
++/// Korean face). Nothing here can fail: the outlines were read already.
+ pub(super) fn add_type3_font(doc: &mut Document, fonts_res: &mut Dict, face: &EmbeddedFace, hebrew: bool, glyphs: Vec<Type3Glyph>) -> String {
+     let last_char = glyphs.len();
+     let mut charprocs = Dict::new();
+@@ -834,4 +939,46 @@ mod tests {
+         let runs = type3_encode(&fallback, "\u{FE0F}").expect("a lone selector keeps its empty glyph rather than failing");
+         assert_eq!(runs, vec![Type3Run { name: "PCLat".into(), bytes: vec![2], spacing: Some(0.0) }]);
+     }
++
++    #[test]
++    fn hangul_is_every_korean_block_and_nothing_else() {
++        // The first and last code point of each block: conjoining jamo, compatibility jamo,
++        // extended jamo A, syllables, extended jamo B and the half-width forms.
++        for c in
++            ['\u{1100}', '\u{11FF}', '\u{3131}', '\u{318F}', '\u{A960}', '\u{A97F}', '가', '\u{D7A3}', '\u{D7B0}', '\u{D7FF}', '\u{FFA0}', '\u{FFDC}']
++        {
++            assert!(is_hangul(c), "{c:?}");
++        }
++        // One past each block, Hanja, kana, Latin and Cyrillic are not Hangul.
++        for c in ['\u{10FF}', '\u{1200}', '\u{3190}', '\u{A980}', '\u{D7A4}', '\u{FFDD}', '勞', '働', 'あ', 'A', 'Ж'] {
++            assert!(!is_hangul(c), "{c:?}");
++        }
++    }
++
++    /// Text with Hangul takes the Korean face first in every family and weight (it is the only
++    /// Korean face), behind the Hebrew face when the text has Hebrew too. Hanja alone is not
++    /// Korean text and keeps the Japanese faces.
++    #[test]
++    fn hangul_takes_the_korean_face_first_in_every_style() {
++        use crate::added::Family;
++        let Some(korean) = pdfcraft_fonts::document_korean_font() else {
++            assert!(pdfcraft_fonts::CRAFT_FONTS.is_empty(), "craft-fonts is built in but has no Korean face");
++            eprintln!("built without craft-fonts: the Korean face is checked with CRAFT_FONTS_DIR");
++            return;
++        };
++        for family in [Family::Helvetica, Family::Times, Family::Courier] {
++            for bold in [false, true] {
++                let (faces, script_first) = type3_faces("한글 A1", family, bold).unwrap();
++                assert!(script_first, "{family:?} bold={bold}");
++                assert!(faces.first().is_some_and(|f| std::ptr::eq(*f, korean)), "{family:?} bold={bold}");
++            }
++        }
++        let (faces, script_first) = type3_faces("勞動", Family::Helvetica, false).unwrap();
++        assert!(!script_first && !faces.iter().any(|f| std::ptr::eq(*f, korean)));
++        if pdfcraft_fonts::document_hebrew_font(false).is_some() {
++            let (faces, script_first) = type3_faces("שלום 한글", Family::Helvetica, false).unwrap();
++            assert!(script_first && faces.first().is_some_and(|f| f.has_script("Hebr")));
++            assert!(faces.get(1).is_some_and(|f| std::ptr::eq(*f, korean)));
++        }
++    }
+ }
+diff --git a/crates/edit/src/text/rewrite.rs b/crates/edit/src/text/rewrite.rs
+index 6c3e0b5..eb05100 100644
+--- a/crates/edit/src/text/rewrite.rs
++++ b/crates/edit/src/text/rewrite.rs
+@@ -1,8 +1,8 @@
+-use super::blocks::{BlockStyle, TextBlock, paragraph_separator, row_break, wrap};
++use super::blocks::{BlockStyle, RangeStyle, TextBlock, paragraph_separator, row_break, wrap};
+ use super::fallback::{
+-    Encoder, MAX_TYPE3_GLYPHS, Type3Fallback, Type3Run, drop_unused_fallback_fonts, is_variation_selector, needs_type3, no_japanese_font,
+-    source_character_advance, source_encodes, source_fallback_runs, source_family, source_program_completes, source_runs, source_show, source_space,
+-    source_width, type3_encode, type3_font,
++    Encoder, MAX_TYPE3_GLYPHS, Type3Fallback, Type3Run, compose_hangul, composed_offset, drop_unused_fallback_fonts, is_variation_selector,
++    needs_type3, no_japanese_font, source_character_advance, source_encodes, source_fallback_runs, source_family, source_program_completes,
++    source_runs, source_show, source_space, source_width, type3_encode, type3_font,
+ };
+ use super::interp::{Carry, Origin, TextState, interpret};
+ use super::lines::{
+@@ -11,7 +11,7 @@ use super::lines::{
+ };
+ use super::{
+     Dict, Document, EditError, HashMap, HashSet, Matrix, Metrics, Object, Op, PdfString, TextLine, TextSession, alignment_frame, existing_gap,
+-    group_blocks, is_centred, parse, rewrite_changed_words, rewrite_styled_block, row_sources, source_row_step,
++    group_blocks, is_centred, is_right_aligned, parse, rewrite_changed_words, rewrite_styled_block, row_sources, source_row_step,
+ };
+ 
+ /// What replacing a line did.
+@@ -47,6 +47,8 @@ fn refuse_clipping_text(lines: &[TextLine], dropped: &std::collections::HashSet<
+ /// [`replace_line`] with the most unique characters one generated font may hold (tests lower it).
+ pub(crate) fn replace_line_with_limit(doc: &mut Document, page: usize, line: usize, text: &str, max_glyphs: usize) -> Result<LineEdit, EditError> {
+     let text = text.replace(row_break, " ");
++    // One glyph is drawn per character, so decomposed Hangul is composed into syllables first.
++    let text = compose_hangul(&text).map_or(text, |(composed, _)| composed);
+     let lines = text_lines(doc, page)?;
+     let target = lines.get(line).cloned().ok_or_else(|| EditError::Invalid(format!("page {} has no line {}", page + 1, line + 1)))?;
+     target.ensure_editable()?;
+@@ -765,6 +767,9 @@ struct Alignment {
+     anchored_right: bool,
+     right_edge: f64,
+     rtl: bool,
++    /// How far the first line, where every offset is measured from, starts right of the
++    /// paragraph's left edge (text space): the shorter first row of right-aligned text.
++    set_in: f64,
+ }
+ 
+ impl Alignment {
+@@ -776,7 +781,8 @@ impl Alignment {
+             Some(crate::added::Align::Center) => free / 2.0,
+             // A right-to-left line anchored at its right edge may start left of the old box.
+             Some(crate::added::Align::Right) if self.anchored_right => (self.right_edge - visible) / self.k,
+-            Some(crate::added::Align::Right) => free,
++            // A row wider than the box keeps the right edge and runs out on the left.
++            Some(crate::added::Align::Right) => (self.width - visible) / self.k - self.set_in,
+             // A justified right-to-left paragraph ends its last line at the right edge.
+             Some(crate::added::Align::Justify) if self.rtl => free,
+             _ => 0.0,
+@@ -1114,6 +1120,23 @@ pub(crate) fn rewrite_block_from(
+     style: &BlockStyle,
+     max_glyphs: usize,
+ ) -> Result<LineEdit, EditError> {
++    // Decomposed Hangul is drawn as syllables; the styled ranges follow the text they style.
++    let composed = text.and_then(compose_hangul);
++    let restyled;
++    let (text, style) = match &composed {
++        Some((composed, map)) => {
++            restyled = BlockStyle {
++                ranges: style
++                    .ranges
++                    .iter()
++                    .map(|r| RangeStyle { range: composed_offset(map, r.range.start)..composed_offset(map, r.range.end), ..r.clone() })
++                    .collect(),
++                ..style.clone()
++            };
++            (Some(composed.as_str()), &restyled)
++        }
++        None => (text, style),
++    };
+     let blocks = group_blocks(&lines);
+     let b = blocks.get(block).cloned().ok_or_else(|| EditError::Invalid(format!("page {} has no paragraph {}", page + 1, block + 1)))?;
+     // Existing PDF paragraphs do not yet persist selected-row alignment intent. Refuse
+@@ -1226,8 +1249,15 @@ pub(crate) fn rewrite_block_from(
+         && members.len() == 1;
+     let geometry = ParaGeometry { rect: b.rect, frame, crop, upright, k, size, dx, single_line: members.len() == 1, anchored_right, centred };
+     let width = geometry.width(style.width)?;
+-    let align =
+-        if centred { Some(crate::added::Align::Center) } else { style.align.or((rtl || anchored_right).then_some(crate::added::Align::Right)) };
++    // Rows set flush right keep their right edge in the same way.
++    let right_aligned = upright && !rtl && !centred && style.width.is_none() && style.align.is_none() && is_right_aligned(&b, &lines, first.size);
++    let align = if centred {
++        Some(crate::added::Align::Center)
++    } else if right_aligned {
++        Some(crate::added::Align::Right)
++    } else {
++        style.align.or((rtl || anchored_right).then_some(crate::added::Align::Right))
++    };
+     // Where a right-aligned line ends, from the paragraph's left edge (user space).
+     let right_edge = if anchored_right { (b.rect[2] - b.rect[0]).max(0.0) } else { width };
+     let movement = drawn_movement(emit.ctm, dx, dy)?;
+@@ -1287,11 +1317,13 @@ pub(crate) fn rewrite_block_from(
+         Some(m) => m.encode(" ").is_some_and(|b| m.codes(&b).iter().all(|(c, len)| m.is_space(*c, *len))),
+         None => type3.is_none(),
+     };
++    // The lines are placed from the first one's start, which right-aligned rows may set in.
++    let set_in = if upright { (first.rect[0] - b.rect[0]).max(0.0) / k } else { 0.0 };
+     let writer = LineWriter {
+         source_name: &font_name,
+         partial_chars: partial_reuse.then_some(&source_chars),
+         advance: &advance,
+-        alignment: Alignment { width, k, anchored_right, right_edge, rtl },
++        alignment: Alignment { width, k, anchored_right, right_edge, rtl, set_in },
+         encode: &font.encode,
+         source: source.metrics.as_ref().filter(|_| reuse || partial_reuse),
+         align,
+diff --git a/crates/edit/src/text_regions.rs b/crates/edit/src/text_regions.rs
+index 3db3feb..c2efc27 100644
+--- a/crates/edit/src/text_regions.rs
++++ b/crates/edit/src/text_regions.rs
+@@ -15,6 +15,6 @@ mod ocr_words;
+ #[path = "text_regions/styled.rs"]
+ mod styled;
+ 
+-pub(super) use grouping::{alignment_frame, group_blocks, group_reading_blocks, is_centred};
++pub(super) use grouping::{alignment_frame, group_blocks, group_reading_blocks, is_centred, is_right_aligned};
+ pub(super) use ocr_words::rewrite_changed_words;
+ pub(super) use styled::{existing_gap, rewrite_styled_block, row_sources, source_row_step};
+diff --git a/crates/edit/src/text_regions/grouping.rs b/crates/edit/src/text_regions/grouping.rs
+index 6976833..31a55a7 100644
+--- a/crates/edit/src/text_regions/grouping.rs
++++ b/crates/edit/src/text_regions/grouping.rs
+@@ -145,6 +145,52 @@ pub(crate) fn is_centred(block: &TextBlock, lines: &[TextLine], page_centre: f64
+     })
+ }
+ 
++/// Whether a block reads as right-aligned (an address or a title block set flush right), and so
++/// must keep its right edge when it is rewritten. Several rows whose left edges disagree while
++/// their right edges agree are right-aligned; a one row block cannot say so.
++pub(crate) fn is_right_aligned(block: &TextBlock, lines: &[TextLine], size: f64) -> bool {
++    let rows: Vec<[f64; 4]> = block.rows.iter().filter_map(|r| row_rect(r, lines)).collect();
++    let span =
++        |edge: usize| rows.iter().map(|r| r[edge]).fold(f64::NEG_INFINITY, f64::max) - rows.iter().map(|r| r[edge]).fold(f64::INFINITY, f64::min);
++    rows.len() > 1
++        && rows.len() == block.rows.len()
++        && span(0) > size * 0.5
++        && span(2) < size * 0.25
++        && block.lines.iter().all(|i| lines.get(*i).is_some_and(evenly_set))
++        && !starts_mid_line(block, lines, size)
++}
++
++/// Whether `line` is set on an upright text space scaled alike in x and y, without shear, with a
++/// positive horizontal scale (`Tz`) and advancing forward from its origin (a negative `Tc` can draw it
++/// backward): only there do a row's advance and its box agree, which placing rewritten rows against a
++/// right edge relies on.
++fn evenly_set(line: &TextLine) -> bool {
++    let m = pdfcraft_content::Matrix(line.origin.tm).then(&pdfcraft_content::Matrix(line.origin.ctm)).0;
++    let (x, y) = (m[0].hypot(m[1]), m[2].hypot(m[3]));
++    let shear = (m[0] * m[2] + m[1] * m[3]).abs();
++    y > 0.0
++        && (x - y).abs() <= y * 1e-3
++        && shear <= x * y * 1e-3
++        && m[0] * m[3] - m[1] * m[2] > 0.0
++        && line.origin.state.scale > 0.0
++        && m[4] <= line.rect[0] + line.size * y * 0.5
++}
++
++/// Whether other text starts left of the block's first row, on the same line, and ends just before
++/// its start or at most half the size past it (both boxes can take in the space between them): the
++/// block then starts mid-line, as the end of a paragraph does after the sentence before it or a
++/// statement after its label, and its ragged left edge says nothing about alignment.
++fn starts_mid_line(block: &TextBlock, lines: &[TextLine], size: f64) -> bool {
++    let Some(first) = block.rows.first().and_then(|r| row_rect(r, lines)) else { return false };
++    lines.iter().enumerate().any(|(i, l)| {
++        !block.lines.contains(&i)
++            && l.rect[0] < first[0]
++            && l.rect[2] <= first[0] + size * 0.5
++            && l.rect[2] >= first[0] - size * 3.0
++            && l.rect[1].max(first[1]) < l.rect[3].min(first[3])
++    })
++}
++
+ pub(crate) fn group_blocks(lines: &[TextLine]) -> Vec<TextBlock> {
+     group_layout(lines, true)
+ }
+diff --git a/crates/edit/src/text_regions/styled.rs b/crates/edit/src/text_regions/styled.rs
+index 4814740..7408692 100644
+--- a/crates/edit/src/text_regions/styled.rs
++++ b/crates/edit/src/text_regions/styled.rs
+@@ -1,5 +1,5 @@
+ use super::super::interp::TextState;
+-use super::grouping::{across, is_centred, row_rect};
++use super::grouping::{across, is_centred, is_right_aligned, row_rect};
+ use super::{
+     BlockStyle, Dict, Document, EditError, EmbeddedFace, HashMap, LineEdit, MAX_TYPE3_GLYPHS, Matrix, Metrics, Object, Op, PdfString, Pieces,
+     RangeStyle, TextBlock, TextLine, Type3Glyph, builtin_thai_choice, coincident_ops, content_streams, fallback_face, japanese_glyph_from,
+@@ -2166,6 +2166,8 @@ pub(crate) fn rewrite_styled_block(
+     let marked = kept.iter().all(|row| !*row);
+     push_whole_paragraph_marker(&mut block_ops, marked, "BMC");
+     let centered = is_centred(block, lines, (crop[0] + crop[2]) / 2.0, first.size);
++    // Rows set flush right keep their right edge, as centred ones keep their centre.
++    let right_aligned = !centered && style.width.is_none() && is_right_aligned(block, lines, first.size);
+     let source_leading = block
+         .rows
+         .windows(2)
+@@ -2211,7 +2213,13 @@ pub(crate) fn rewrite_styled_block(
+         let w = measured.get(row_index).copied().unwrap_or(0.0);
+         // The row's own alignment, or the paragraph's.
+         let asked = row_lines.get(row_index).and_then(|l| style.aligns.get(*l)).copied().flatten().or(style.align);
+-        let align = asked.unwrap_or(if centered { crate::added::Align::Center } else { crate::added::Align::Left });
++        let align = asked.unwrap_or(if centered {
++            crate::added::Align::Center
++        } else if right_aligned {
++            crate::added::Align::Right
++        } else {
++            crate::added::Align::Left
++        });
+         let original_rect = block.rows.get(row_index).and_then(|row| row_rect(row, lines)).unwrap_or(block.rect);
+         let left = if style.width.is_none() && asked.is_none() { original_rect[0] } else { block.rect[0] };
+         let available = if style.width.is_none() && asked.is_none() { original_rect[2] - original_rect[0] } else { width };
+diff --git a/crates/fonts/src/craft.rs b/crates/fonts/src/craft.rs
+index 2b4acfe..eba4fd1 100644
+--- a/crates/fonts/src/craft.rs
++++ b/crates/fonts/src/craft.rs
+@@ -85,6 +85,31 @@ pub fn document_hebrew_font(bold: bool) -> Option<&'static EmbeddedFace> {
+     hebrew_face(CRAFT_FONTS, bold)
+ }
+ 
++/// The face for Korean text written into PDFs: the first Regular `Kore` or `Hang` face, else the
++/// first of any style (craft-fonts has NanumGothic Regular). Preferring Regular keeps plain text
++/// plain once craft-fonts carries more Korean weights. The embedded web editor shares
++/// its host's Korean UI face with the writer. Bold sources are drawn in it too.
++pub fn document_korean_font() -> Option<&'static EmbeddedFace> {
++    FOLIO_KOREAN.get().or_else(|| korean_face(CRAFT_FONTS))
++}
++
++static FOLIO_KOREAN: std::sync::OnceLock<EmbeddedFace> = std::sync::OnceLock::new();
++
++/// Use the bundled Noto Sans KR face already held by the web editor. This keeps
++/// one font buffer for the life of the editor, independent of the open PDF.
++pub fn install_folio_korean_font(bytes: &'static [u8]) {
++    if !bytes.is_empty() {
++        FOLIO_KOREAN.get_or_init(|| EmbeddedFace {
++            family: "Noto Sans KR", style: "Regular", scripts: &["Kore", "Hang"], index: 0, bytes, role: None,
++        });
++    }
++}
++
++fn korean_face(faces: &[EmbeddedFace]) -> Option<&EmbeddedFace> {
++    let korean = || faces.iter().filter(|f| f.has_script("Kore") || f.has_script("Hang"));
++    korean().find(|f| f.style == "Regular").or_else(|| korean().next())
++}
++
+ fn hebrew_face(faces: &[EmbeddedFace], bold: bool) -> Option<&EmbeddedFace> {
+     let hebr = || faces.iter().filter(|f| f.has_script("Hebr"));
+     let style = if bold { "Bold" } else { "Regular" };
+@@ -309,6 +334,27 @@ mod tests {
+         assert_eq!(document_hebrew_font(false).is_some(), CRAFT_FONTS.iter().any(|f| f.has_script("Hebr")));
+     }
+ 
++    #[test]
++    fn korean_document_face_is_the_first_kore_or_hang_face() {
++        let faces = [
++            EmbeddedFace { family: "BIZ UDPGothic", style: "Regular", scripts: &["Jpan"], index: 0, bytes: b"japanese", role: None },
++            EmbeddedFace { family: "FakeHangul", style: "Regular", scripts: &["Hang"], index: 0, bytes: b"hang", role: None },
++            EmbeddedFace { family: "FakeKorean", style: "Regular", scripts: &["Hang", "Kore"], index: 0, bytes: b"kore", role: None },
++        ];
++        assert_eq!(korean_face(&faces).map(|f| f.bytes), Some(&b"hang"[..]));
++        assert_eq!(korean_face(&faces[2..]).map(|f| f.bytes), Some(&b"kore"[..]));
++        // Regular wins over a heavier face listed first; without one, any Korean face.
++        let weights = [
++            EmbeddedFace { family: "FakeKorean", style: "Bold", scripts: &["Hang", "Kore"], index: 0, bytes: b"bold", role: None },
++            EmbeddedFace { family: "FakeKorean", style: "Regular", scripts: &["Hang", "Kore"], index: 0, bytes: b"regular", role: None },
++        ];
++        assert_eq!(korean_face(&weights).map(|f| f.bytes), Some(&b"regular"[..]));
++        assert_eq!(korean_face(&weights[..1]).map(|f| f.bytes), Some(&b"bold"[..]));
++        // Never a face of another script, even a CJK one.
++        assert!(korean_face(&faces[..1]).is_none());
++        assert_eq!(document_korean_font().is_some(), CRAFT_FONTS.iter().any(|f| f.has_script("Kore") || f.has_script("Hang")));
++    }
++
+     /// `build.rs` embeds the Japanese CJK faces whole and any other CJK face only up to
+     /// `MAX_OTHER_CJK_BYTES` (the explicitly pinned native-only LXGW UI fallback has a separate
+     /// 16 MiB cap), so a checkout with a large Chinese or Korean face (craft-fonts has the
+diff --git a/crates/fonts/src/lib.rs b/crates/fonts/src/lib.rs
+index cde0e06..7406580 100644
+--- a/crates/fonts/src/lib.rs
++++ b/crates/fonts/src/lib.rs
+@@ -20,8 +20,8 @@ mod shaping;
+ pub mod source_shaping;
+ pub use craft::{
+     CRAFT_FONTS, EmbeddedFace, SHIPPORI_MINCHO, document_arabic_font, document_devanagari_font, document_hebrew_font, document_japanese_font,
+-    document_japanese_font_for_style, document_japanese_fonts_for_style, document_latin_fonts, document_thai_font, ui_arabic_fonts, ui_chinese_fonts,
+-    ui_cjk_fonts, ui_devanagari_fonts, ui_hebrew_fonts, ui_japanese_fonts, ui_telugu_fonts, ui_thai_fonts,
++    document_japanese_font_for_style, document_japanese_fonts_for_style, document_korean_font, install_folio_korean_font, document_latin_fonts, document_thai_font,
++    ui_arabic_fonts, ui_chinese_fonts, ui_cjk_fonts, ui_devanagari_fonts, ui_hebrew_fonts, ui_japanese_fonts, ui_telugu_fonts, ui_thai_fonts,
+ };
+ pub use craft_pdf::fonts::{
+     Std14, Std14Match, UnicodeCMap, encodings, first_non_win_ansi, fits_win_ansi, win_ansi, win_ansi_byte, win_ansi_char, win_ansi_encodable,
+diff --git a/crates/xfdf/src/tests_format.rs b/crates/xfdf/src/tests_format.rs
+index 5e98ea6..20f3e9c 100644
+--- a/crates/xfdf/src/tests_format.rs
++++ b/crates/xfdf/src/tests_format.rs
+@@ -165,6 +165,37 @@ fn free_text_formatting_comes_back_from_xfdf() {
+     assert_eq!(bs.get(b"W").and_then(Object::as_f64), Some(2.0));
+ }
+ 
++/// A text box added to a page shown turned reads upright on it, and still does after its comments
++/// went through a file: XFDF's `rotation` carries the turn.
++#[test]
++fn a_text_box_on_a_turned_page_comes_back_upright() {
++    use pdfcraft_annot::{Meta, NewAnnotation, Shape, Style, add_annotation};
++    // The drawn text and the matrix that turns it.
++    let look = |doc: &Document| {
++        let page = pdfcraft_model::pages(doc)[0].dict.get(b"Annots").map(|a| doc.resolve(a)).unwrap();
++        let d = doc.resolve(&page.as_array().unwrap()[0]).as_dict().unwrap().clone();
++        let n = doc.resolve(sub_dict(doc, &d, b"AP").get(b"N").unwrap());
++        let Object::Stream(form) = &*n else { panic!("no appearance") };
++        (String::from_utf8_lossy(&form.decoded().unwrap()).into_owned(), f64s(doc, form.dict.get(b"Matrix")))
++    };
++    for turn in [0, 90, 180, 270] {
++        let turned = || {
++            let mut doc = pages(1);
++            let page = page_ref(&doc, 0);
++            doc.update_dict(page, |d| d.set(b"Rotate".to_vec(), Object::Int(turn))).unwrap();
++            doc
++        };
++        let mut src = turned();
++        let rect = if turn % 180 == 0 { [100.0, 100.0, 230.0, 130.0] } else { [100.0, 100.0, 130.0, 230.0] };
++        let shape = Shape::TextBox { rect, font_size: 12.0 };
++        let new = NewAnnotation { page: 0, style: Style::default_for(&shape), shape, contents: "A turned text box".into(), author: String::new() };
++        add_annotation(&mut src, &new, &Meta::default()).unwrap();
++        let mut dst = turned();
++        import(&mut dst, export_xfdf(&src, true, false, "src.pdf").as_bytes()).unwrap();
++        assert_eq!(look(&dst), look(&src), "/Rotate {turn}");
++    }
++}
++
+ #[test]
+ fn line_leaders_and_caption_round_trip() {
+     let mut src = pages(1);
+diff --git a/crates/xfdf/src/xfdf.rs b/crates/xfdf/src/xfdf.rs
+index 3f483a4..7ec8de9 100644
+--- a/crates/xfdf/src/xfdf.rs
++++ b/crates/xfdf/src/xfdf.rs
+@@ -151,7 +151,11 @@ fn format_attrs(doc: &Document, d: &Dict, sub: &[u8], attrs: &mut String) {
+         },
+         dashes: (!dashes.is_empty()).then_some(dashes),
+         cloudy_intensity: cloudy.map(|be| be.get(b"I").and_then(|i| doc.resolve(i).as_f64()).filter(|i| i.is_finite())),
+-        rotation: d.get(b"Rotate").and_then(|o| doc.resolve(o).as_int()),
++        // A text box PdfCraft turned with its page says so in a key of its own.
++        rotation: d
++            .get(b"Rotate")
++            .and_then(|o| doc.resolve(o).as_int())
++            .or_else(|| (sub == b"FreeText").then(|| pdfcraft_annot::appearance::text_turn(d)).filter(|turn| *turn != 0)),
+         justification: d.get(b"Q").and_then(|o| doc.resolve(o).as_int()),
+         fringe: nums_of(doc, d.get(b"RD")).try_into().ok(),
+         leader_length: num(b"LL"),

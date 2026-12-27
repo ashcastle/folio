@@ -1,0 +1,13 @@
+{
+  "identifier": "mobile",
+  "description": "Android editor; native document commands validate all selected files.",
+  "platforms": [
+    "android"
+  ],
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default"
+  ]
+}

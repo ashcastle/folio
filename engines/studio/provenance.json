@@ -1,0 +1,947 @@
+{
+  "schema": 1,
+  "inputs": {
+    "ani": {
+      "repo": "storytold/anicraft",
+      "revision": "b7c4984d8405c4acc3a69d625372a918288a9334",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "ea5fc67de58735ac50755c9b27920e06c631f49d37da8c71f86d87ce780a0dd1",
+        "noticeSha256": "2c890480c8d826cd655eb50c2ad9fceddae6dd458ab5c84c0e63194f5b554311",
+        "noticeBytes": 1099,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      },
+      "cargoSha256": "4806c9b052ffad37f7f71f406d8ffd6ac3a0dac97fb34f984b4105c1d44ce1b1",
+      "lockSha256": "d45f5486957d6e8eac05418a31dcce19c39aea8c336a942f012236f12dc3e339",
+      "git": [
+        "229c560b19c161fbb3799fe77c727a6c658b94e2",
+        "a75dc0d8110096ce65e925647a25bf90e7943047",
+        "ab3f6a7693b1012044e97451f6c4ac07919c92d5",
+        "c81dc5608eb54a4c3ab3894ac1bc4401a1c1befe",
+        "d94a3593adcff504eaaad9e5aee4c84fd2f07a72"
+      ]
+    },
+    "cad": {
+      "repo": "storytold/cadcraft",
+      "revision": "6b727a48f340aa5d1885e1b54084150acc72f87b",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "54b0fc87ed7b61b59c20340070dd2b8c7f9d0b53795347819c3bd7c67ea2508a",
+        "noticeSha256": "cf2c2106ceff0b67af60e06210c6a6d688aa5240b5abc3e54d73749bdcae4a93",
+        "noticeBytes": 1099,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      },
+      "cargoSha256": "d3f3056c37c64bf5077f2da6abadfeaac1e447b1d431e0cea697e2878733786b",
+      "lockSha256": "c589938853c6b0c846adcbd9ce77b86510d618328c765f20faaa83d4d621a012",
+      "git": [
+        "468b9d8e317755209020d5d3f2f1c8a76210c47f",
+        "64e7afd4d1483512385012c340ecaaaf0f3beb7f",
+        "85856141f16244b6487273426b6b72973bc1225c",
+        "c81dc5608eb54a4c3ab3894ac1bc4401a1c1befe",
+        "d94a3593adcff504eaaad9e5aee4c84fd2f07a72",
+        "e5ef8d206d4534296b198ea1299011910e785874",
+        "ec99944368d268c88e65fa9372312e7d89b3db2a"
+      ]
+    },
+    "deck": {
+      "repo": "storytold/deckcraft",
+      "revision": "d188f9f875820488b7f6bf67b1f32e23b11fd184",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "90e96fef569474cd526350e716e4b05dd32f179ca96d39d61e6b928485e35406",
+        "noticeSha256": "190ee0c1bbd3ff2033ae365688322c923d7bb0e9d142535cfcdf5b6aba333143",
+        "noticeBytes": 1100,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      },
+      "cargoSha256": "e770e5011c5b94abd1cd790c0d4ce8e9333e7505f0dae6df6622848490f4e9a3",
+      "lockSha256": "c751a7140d80b1c60adcc5c86995cbf23ded5101e5f5d6579419fc937d5c5ccf",
+      "git": [
+        "07c20531f89717e461c0f387dd1f9649553f9321",
+        "0dfcec0eb62fda5904137a63a6dd0c3d83295f45",
+        "64e7afd4d1483512385012c340ecaaaf0f3beb7f",
+        "6b3a6b8788ebcb420d69449199cbdf323888d27e",
+        "8ae097ef941b432b0e7671b1ec3a506800e65e57",
+        "c7f3ca30aba60683533097983e3a3a18eace6348",
+        "d94a3593adcff504eaaad9e5aee4c84fd2f07a72",
+        "ec472292dccc9969d9dfe407adc605b5e61f1e04"
+      ]
+    },
+    "design": {
+      "repo": "storytold/designcraft",
+      "revision": "ccbf05b31021b9dcc8bb98e069ea01e9041bd825",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "d543d31e3120c64b70abc77cfadcbdc2249c78de1c8efa2e3d62540bb79de816",
+        "noticeSha256": "cbf192f0085ad616b1d0c7c0553be2003fa4bea193211b671bea68141bbccd44",
+        "noticeBytes": 1102,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      },
+      "cargoSha256": "1fbb62405e05a802bb2a42d4c78d8e7d4f534b8d22d1d42556cf3738ed5beb9c",
+      "lockSha256": "2b274f21c2c4ff7457a8eab89b31fa14c7a734175c3c28ef5b90660e046049f8",
+      "git": [
+        "08c5460c2874b07cb05ac77a593db10803ac6b05",
+        "48083dd36e06fd27bea8f64c15627e7e7fa20ffc",
+        "600b52a40c0198f45567e3768eb359182aae7675",
+        "60d49bec0ab21a0f085dd0f89587771d42fdeda4",
+        "7f3060e5bce78d21ea70e0d5eacb96edce15dfbe",
+        "d94a3593adcff504eaaad9e5aee4c84fd2f07a72"
+      ]
+    },
+    "dwg": {
+      "repo": "storytold/craft-libs",
+      "revision": "85856141f16244b6487273426b6b72973bc1225c",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "2f42c0cafc8ad394d91373fe1f342aee5453850b151a51405c68cae9ada86d26",
+        "noticeSha256": "dd4bb728e9c873a6d8e7345c939ce6570f3916acf35a9d8bfb6991303d6f9850",
+        "noticeBytes": 1101,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      }
+    },
+    "effect": {
+      "repo": "storytold/effectcraft",
+      "revision": "dfa38e9280a9ca421931f1f651d6f3b1c2763ef2",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "2da01426cc958cdac55d837acf12ea2966c5b022897be58fca2f09bcc749a563",
+        "noticeSha256": "1743af1cb7223dbb97dd59988b442405205e7ea572040f5f73ce683808306aca",
+        "noticeBytes": 1122,
+        "startsWith": "MIT License\r\n\r\nCopyright (c) 2026 ArtCraft Te"
+      },
+      "cargoSha256": "5d079e01369d7648385796c190a5a2e0a911a1cd9defa5f8f14f2393fe4a99bd",
+      "lockSha256": "41c50c770d7f002e8ebe5cf20649bae1dbb464c1d482c8d8c829494f75af417b",
+      "git": [
+        "0b5bcb0c69209a7e224a3752d76fe932ae82191e",
+        "46a1628163deed5c3304e042897cf061df6e6ab1",
+        "60d49bec0ab21a0f085dd0f89587771d42fdeda4",
+        "a754ce614e68eaa6f767c8ede383085666f89264",
+        "d94a3593adcff504eaaad9e5aee4c84fd2f07a72",
+        "dab3e05b3ee4636814834c5d846e12ebcf133dc6"
+      ]
+    },
+    "fig": {
+      "repo": "storytold/figcraft",
+      "revision": "ee4ddeba452d1325578c4a249b31f4c650211bf6",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "360c12b61568ef50808e731c98ae84110ea6f674dc34ac1ecb05d7abb9a6079a",
+        "noticeSha256": "fb77c73891c49b19897859c345723ab627d4b1a94b3366ca8e2dc5212c87f491",
+        "noticeBytes": 1099,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      },
+      "cargoSha256": "46349fe2b6e1ce17b091712c4b4d4628614599b7a5481c93f41932577bf1a42f",
+      "lockSha256": "11e47324c56d30d835d0025526f7d088dd36964939dcce5fbe4d376193b8bd38",
+      "git": [
+        "600b52a40c0198f45567e3768eb359182aae7675",
+        "60d49bec0ab21a0f085dd0f89587771d42fdeda4",
+        "d4d1ef7687474a45a8201b3b75aaedfb707306f5",
+        "d94a3593adcff504eaaad9e5aee4c84fd2f07a72"
+      ]
+    },
+    "film": {
+      "repo": "storytold/filmcraft",
+      "revision": "5a1dcee991cd920338c7fa9eb81d4581a9d2da61",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "d2d8416f0883694c23b473e26372506e9e11f5f41b55a92b7388dab921d9a207",
+        "noticeSha256": "f03ba61b9991a3c986cd16c936deb1ad853ace98c885a4b02f939b3b7a31dcaf",
+        "noticeBytes": 1100,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      },
+      "cargoSha256": "f6c9bc3da75dffc83bddf51209cd08278b0f075cda8c346b298b56f537d5e571",
+      "lockSha256": "bc07a7b9a301c55b2406bebd75d10fb3c33f8205206b5cea2193c39276ba663e",
+      "git": [
+        "08c5460c2874b07cb05ac77a593db10803ac6b05",
+        "327a96f97134fe6b677b902a02534d4583043c4c",
+        "46a1628163deed5c3304e042897cf061df6e6ab1",
+        "52b9746cbc2f5e2952f63bedda247643cd0614fa",
+        "60d49bec0ab21a0f085dd0f89587771d42fdeda4",
+        "d94a3593adcff504eaaad9e5aee4c84fd2f07a72"
+      ]
+    },
+    "grid": {
+      "repo": "storytold/gridcraft",
+      "revision": "75bd528a468fd42a1ad2855fd82a1d691c35bcec",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "a87109bbb1ad43ca3920a5d7ff3806863b7e8470a73f4ded97a1447ac93333f5",
+        "noticeSha256": "247f4b35dadd3247148b2d6998340fef1eab171ce3d45740e2b8bb4960a3a263",
+        "noticeBytes": 1100,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      },
+      "cargoSha256": "087f31b8e326554694a6eb94370f91caf15bdecc4fb9bd405667e44ff35dad2a",
+      "lockSha256": "ff716f5d946f5769bfaf4f013179a973293726d1eef36c55e028178fc3a9b2f9",
+      "git": [
+        "2bb73d8a200c75634e547460124e6ed1b280547f",
+        "60d49bec0ab21a0f085dd0f89587771d42fdeda4",
+        "74f630be45b711594abf990c76f9c5fac0d61b00",
+        "d525cf04982a102cd219b437c96f4823b831d436",
+        "d94a3593adcff504eaaad9e5aee4c84fd2f07a72",
+        "ec99944368d268c88e65fa9372312e7d89b3db2a"
+      ]
+    },
+    "lang-cad": {
+      "repo": "storytold/craft-i18n",
+      "revision": "9fa32aecf2759cd61bb216a958df68da619798f3",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "55c6959261d5cc6c6234c7e636383c2d1ea65b21abcddc181fad1c8a2d2bea5b",
+        "noticeSha256": "d76f9388803b7a4389b94459294ac306cb80649c8b3db839e53b5e920403d797",
+        "noticeBytes": 1101,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      }
+    },
+    "lang-deck": {
+      "repo": "storytold/craft-i18n",
+      "revision": "e388c15f1b3a5f0c4b6a8f7a9f1a2024f7aca832",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "55c6959261d5cc6c6234c7e636383c2d1ea65b21abcddc181fad1c8a2d2bea5b",
+        "noticeSha256": "d76f9388803b7a4389b94459294ac306cb80649c8b3db839e53b5e920403d797",
+        "noticeBytes": 1101,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      }
+    },
+    "lang-pdf": {
+      "repo": "storytold/craft-i18n",
+      "revision": "866aff71dd63d8369eb100b9c432b5af1400c22a",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "55c6959261d5cc6c6234c7e636383c2d1ea65b21abcddc181fad1c8a2d2bea5b",
+        "noticeSha256": "d76f9388803b7a4389b94459294ac306cb80649c8b3db839e53b5e920403d797",
+        "noticeBytes": 1101,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      }
+    },
+    "lang-photo": {
+      "repo": "storytold/craft-i18n",
+      "revision": "e56d26244bbac099bfd42e23fb12f78a4be418a7",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "55c6959261d5cc6c6234c7e636383c2d1ea65b21abcddc181fad1c8a2d2bea5b",
+        "noticeSha256": "d76f9388803b7a4389b94459294ac306cb80649c8b3db839e53b5e920403d797",
+        "noticeBytes": 1101,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      }
+    },
+    "lang-texture": {
+      "repo": "storytold/craft-i18n",
+      "revision": "3cb11a36a58c5eabfd3a768448b55fdf086885bf",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "55c6959261d5cc6c6234c7e636383c2d1ea65b21abcddc181fad1c8a2d2bea5b",
+        "noticeSha256": "d76f9388803b7a4389b94459294ac306cb80649c8b3db839e53b5e920403d797",
+        "noticeBytes": 1101,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      }
+    },
+    "lang-word": {
+      "repo": "storytold/craft-i18n",
+      "revision": "02f5956811881daad9ea25c87501671b1e140a97",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "55c6959261d5cc6c6234c7e636383c2d1ea65b21abcddc181fad1c8a2d2bea5b",
+        "noticeSha256": "d76f9388803b7a4389b94459294ac306cb80649c8b3db839e53b5e920403d797",
+        "noticeBytes": 1101,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      }
+    },
+    "light": {
+      "repo": "storytold/lightcraft",
+      "revision": "4598831402be75496b99fe1525661db741660fab",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "1470a5d44a88a9d385d9530763ea411ca199670d07f561a61d54256323972b92",
+        "noticeSha256": "6ceef94473619b017bb298185e5eb1c3e663f5eacd071a450965c04efbecdee4",
+        "noticeBytes": 1101,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      },
+      "cargoSha256": "993fad99b33077ee64ae2cf5b2fa84b7bc185a612a35d186fc73b403036a1cdb",
+      "lockSha256": "d85ddc5b6860850092735b450bbc988c9e282f83c98484c538f0211f94851d18",
+      "git": [
+        "08c5460c2874b07cb05ac77a593db10803ac6b05",
+        "60d49bec0ab21a0f085dd0f89587771d42fdeda4",
+        "d94a3593adcff504eaaad9e5aee4c84fd2f07a72",
+        "ef61dfcc77558e2c2caea9664c19b35c31a54456",
+        "f32ed1e548eaa8852bff47e49a90629a013a2faa",
+        "f911a070a7083bfb9b470d4aa9fd3497fc48a0ca"
+      ]
+    },
+    "material": {
+      "repo": "storytold/materialcraft",
+      "revision": "0fdb194ed159209a980e29fe563b34874ba871f3",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "21c1f2e138f8dd84baea049307d8b209a61736802058be8a9c6cfd7fa98b32e4",
+        "noticeSha256": "999b17d23a2f4f16dedfbbea5283ef7ce8cd21c23f6a80470adbba054434349a",
+        "noticeBytes": 1104,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      },
+      "cargoSha256": "8cf28c98d8163290e836da8a68023799bca01c3710839b23751ded4da5719e94",
+      "lockSha256": "754140eb5f88513ce2cf4fcbc76666ff48b72f8a890195343f11526d78da9426",
+      "git": [
+        "1692910065610368cbbe416056b0fcf86771329f",
+        "2bb73d8a200c75634e547460124e6ed1b280547f",
+        "60d49bec0ab21a0f085dd0f89587771d42fdeda4",
+        "d94a3593adcff504eaaad9e5aee4c84fd2f07a72"
+      ]
+    },
+    "pdf": {
+      "repo": "storytold/pdfcraft",
+      "revision": "63e484838dbfcf5af5aee11b5d12344f4d859684",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "cd7032ea33b71427f188e34ffb4aee9d6868a57fd196037c5c8b2be03a2a0352",
+        "noticeSha256": "3ac9980242bab5a575282c468994f766e29bbc9586fd8e417c4f2fe63b4482fe",
+        "noticeBytes": 1099,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      },
+      "cargoSha256": "b79836c34c53c36fd069534f1ccb8b9f3d6d1940237344bdb37942d032322702",
+      "lockSha256": "62c3086068f239ed71b20f393db461e60e0e78943565b7992bb9fd95b67eb597",
+      "git": [
+        "3fd7ae64762f82a73b78bd24f453f82c4291067d",
+        "5f80b9baf6b58937c401656634e42d33f00ddf49",
+        "64e7afd4d1483512385012c340ecaaaf0f3beb7f",
+        "7c33613bb36839aa0d4a471174e29d14babd4b26",
+        "8945bdb09b36245a1d442438ce8876377ef430d0",
+        "96e4a323c54622a05e907c27cb90feb36fb380c7",
+        "c4550042e06a4bb43b2c453464b21e247e295dff",
+        "d94a3593adcff504eaaad9e5aee4c84fd2f07a72"
+      ]
+    },
+    "photo": {
+      "repo": "storytold/photocraft",
+      "revision": "f1707fe6d3c058b392aa10fcef045ddaaa404780",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "1a8f66d8a86b146f5336fa0d4b1186576c8aa98e60823080c85c7811cfd810af",
+        "noticeSha256": "6a68f0bf5e0c6611800fec574a9fd26c64fa99cd279e48ef4d3e707aec75907d",
+        "noticeBytes": 1101,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      },
+      "cargoSha256": "4fa90371c161b36426e481ed458b6569ac7d866917548504d55eb120be745031",
+      "lockSha256": "0532e3ab5abd9b07c8998d5658eb3b3222c1096f241de04c87e1ce051eaa774e",
+      "git": [
+        "0352075f0a8acbd2e88290c6036838079dc6b6ea",
+        "08c5460c2874b07cb05ac77a593db10803ac6b05",
+        "3825167ffcd80f99c1c72993f084d7cd86c50ba9",
+        "60d49bec0ab21a0f085dd0f89587771d42fdeda4",
+        "cc507829e86aaddaefaf7087a6399dfe76204e77",
+        "d94a3593adcff504eaaad9e5aee4c84fd2f07a72"
+      ]
+    },
+    "pkcs7": {
+      "repo": "storytold/craft-libs",
+      "revision": "7c33613bb36839aa0d4a471174e29d14babd4b26",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "2f42c0cafc8ad394d91373fe1f342aee5453850b151a51405c68cae9ada86d26",
+        "noticeSha256": "dd4bb728e9c873a6d8e7345c939ce6570f3916acf35a9d8bfb6991303d6f9850",
+        "noticeBytes": 1101,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      }
+    },
+    "solid": {
+      "repo": "tangency-labs/solidcraft",
+      "revision": "b294063f26b7ab30f7e0ca9e6365f7a8d9397359",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "1a26c1e94401d5d221896c74dd1c58d227edc64516da95aaac6f675567c8af63",
+        "noticeSha256": "8e58a8f5ee83983a7c2c5350ff54de48950a11c12baa2c3f6900000bcaedf361",
+        "noticeBytes": 1079,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 SolidCraft co"
+      },
+      "cargoSha256": "261ff0d38ed36c133708e2639010450a64a80182920b68d2642cf2987b206ba0",
+      "lockSha256": "7d242e5146f8af7fad29e368a213250f5f49d4042d89f3028cba0f1867a7ba81",
+      "git": [
+        "b658cd09d1bbf66c65bd7cdcbd74647982ed9930"
+      ]
+    },
+    "sound": {
+      "repo": "storytold/soundcraft",
+      "revision": "9961a48c61cda8573565232478f28daec45827c4",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "6aff3a3f0d8eb4c2d4fca151a00cdf26d8ff3020889402a453381a12dba3381e",
+        "noticeSha256": "97eabc19e018647d1678a54f0ad52a0547e9f29794e4f52bcacf0c32a8d8fa8b",
+        "noticeBytes": 1101,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      },
+      "cargoSha256": "a42b07f174516a63121fd61a26d73e9be65ea79a41148e6c9a4f6977782aa6f2",
+      "lockSha256": "998dbcd3982ced797a9ea1dc526efe8c6597e22d6b0f145da7b5bb5706b52d23",
+      "git": [
+        "3fd7ae64762f82a73b78bd24f453f82c4291067d",
+        "46a1628163deed5c3304e042897cf061df6e6ab1",
+        "abe14c9628064da59e386335f6ae2a4ecc97b016",
+        "c4550042e06a4bb43b2c453464b21e247e295dff",
+        "d94a3593adcff504eaaad9e5aee4c84fd2f07a72"
+      ]
+    },
+    "texture": {
+      "repo": "storytold/texturecraft",
+      "revision": "a05b554834badcc130d277a89924712728eb3d25",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "ee3cfa402cc45316f4c5710a40212db89b9e1d7a85d267d9c55300dd3725c9bb",
+        "noticeSha256": "c7bcb521bb2cc094a4da68cb15fd3c6efcd81f3dbf6d9d017ad1d52a3b3bb21b",
+        "noticeBytes": 1213,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      },
+      "cargoSha256": "38a43285625bf1504253d098708f6bd8477fce1fb755b2f7ace81455cbcce25a",
+      "lockSha256": "ede57f07cac6483ad4b8b541ef3a99f288f7bba9cb3167b0b1f1fcb564cafd35",
+      "git": [
+        "08c5460c2874b07cb05ac77a593db10803ac6b05",
+        "327a96f97134fe6b677b902a02534d4583043c4c",
+        "60d49bec0ab21a0f085dd0f89587771d42fdeda4",
+        "cc507829e86aaddaefaf7087a6399dfe76204e77",
+        "d5f41a7f3e67c4c87d17b7fdf90f59761b27c978",
+        "d94a3593adcff504eaaad9e5aee4c84fd2f07a72"
+      ]
+    },
+    "vector": {
+      "repo": "storytold/vectorcraft",
+      "revision": "a12ab85c05c863a093fd5d123ced00d52bffaa21",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "8b6025dc4b707e0fb08b9c2054096f1be3ae61529399aa2c348dec676562dc71",
+        "noticeSha256": "0e2c811acd418f93215bc071129e685d5ea8b44b965e753c0483c45ee4c894f2",
+        "noticeBytes": 1102,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      },
+      "cargoSha256": "1e6767a0a87e051af2c43a181889c7d8e6e1ba83b4ab4728510f8f9fb7da106c",
+      "lockSha256": "ac55fd9d2c1f52162678be0d1529816a2ccb5606380f764f87bf20f5917b058e",
+      "git": [
+        "3825167ffcd80f99c1c72993f084d7cd86c50ba9",
+        "468b9d8e317755209020d5d3f2f1c8a76210c47f",
+        "4db2094c60e0d3ba51f51eddf8af9f7619290e8c",
+        "60d49bec0ab21a0f085dd0f89587771d42fdeda4",
+        "bedb1ab87a049abb64f3dd1c2f904138f97d2183",
+        "d94a3593adcff504eaaad9e5aee4c84fd2f07a72"
+      ]
+    },
+    "word": {
+      "repo": "storytold/wordcraft",
+      "revision": "25b8a8e2b402992201295acba2aa7e3a127ea2be",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "fc257de83c44ae49e4aad1cf777b886794be3ac9c8d00c010ef55935d5bbeba5",
+        "noticeSha256": "3a3156e7147a0b957dc50b92eaa0856b11d890e0d72555444c0ad352b28320d2",
+        "noticeBytes": 1100,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      },
+      "cargoSha256": "45c45067967271dc02fffed55c0cf88b2b64f9cb95434d5db27c7bc9a4486fc8",
+      "lockSha256": "e8bbd6b37200f1083b90d5bca0bb12abfe91ea6624dd672c90375a65114fa015",
+      "git": [
+        "60d49bec0ab21a0f085dd0f89587771d42fdeda4",
+        "74f630be45b711594abf990c76f9c5fac0d61b00",
+        "c09cc994ba803972cbf7ae7f0c911035a6f43ce4",
+        "d94a3593adcff504eaaad9e5aee4c84fd2f07a72",
+        "dab3e05b3ee4636814834c5d846e12ebcf133dc6",
+        "ec99944368d268c88e65fa9372312e7d89b3db2a",
+        "f32ed1e548eaa8852bff47e49a90629a013a2faa"
+      ]
+    }
+  },
+  "dependencies": {
+    "0352075f0a8acbd2e88290c6036838079dc6b6ea": {
+      "repo": "storytold/craft-libs",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "2f42c0cafc8ad394d91373fe1f342aee5453850b151a51405c68cae9ada86d26",
+        "noticeSha256": "dd4bb728e9c873a6d8e7345c939ce6570f3916acf35a9d8bfb6991303d6f9850",
+        "noticeBytes": 1101,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      }
+    },
+    "07c20531f89717e461c0f387dd1f9649553f9321": {
+      "repo": "storytold/egui",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c",
+        "noticeSha256": "f04d9aa6bc099b9e78c6abb00ac458db5f8c8646d7c11f67f2fbf149a6a39b51",
+        "noticeBytes": 1091,
+        "startsWith": "Copyright (c) 2018-2021 Emil Ernerfeldt <emil"
+      }
+    },
+    "08c5460c2874b07cb05ac77a593db10803ac6b05": {
+      "repo": "storytold/winprint.rs",
+      "license": {
+        "path": "LICENSE.md",
+        "sha256": "970f241e73b246bc077c8ed67fd1ce1ee47f1dce72290bfeb537a425a655fd6d",
+        "noticeSha256": "e200e661a4078aadff6034b68737c29884a96e46981dc0d7218e58c71e708a98",
+        "noticeBytes": 1503,
+        "startsWith": "BSD 3-Clause License\n\nCopyright (c) 2021 - 20"
+      }
+    },
+    "0b5bcb0c69209a7e224a3752d76fe932ae82191e": {
+      "repo": "storytold/filmcraft",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "d2d8416f0883694c23b473e26372506e9e11f5f41b55a92b7388dab921d9a207",
+        "noticeSha256": "f03ba61b9991a3c986cd16c936deb1ad853ace98c885a4b02f939b3b7a31dcaf",
+        "noticeBytes": 1100,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      }
+    },
+    "0dfcec0eb62fda5904137a63a6dd0c3d83295f45": {
+      "repo": "storytold/winit",
+      "license": {
+        "path": "LICENSE",
+        "sha256": "6dc0e068dcf3a5bc8e054205b85b7720e1d49265bbc64bf515d2cf79197df69a",
+        "noticeSha256": "6dc0e068dcf3a5bc8e054205b85b7720e1d49265bbc64bf515d2cf79197df69a",
+        "noticeBytes": 11323,
+        "startsWith": "Apache License\n                           Ver"
+      }
+    },
+    "1692910065610368cbbe416056b0fcf86771329f": {
+      "repo": "storytold/craft-libs",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "2f42c0cafc8ad394d91373fe1f342aee5453850b151a51405c68cae9ada86d26",
+        "noticeSha256": "dd4bb728e9c873a6d8e7345c939ce6570f3916acf35a9d8bfb6991303d6f9850",
+        "noticeBytes": 1101,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      }
+    },
+    "229c560b19c161fbb3799fe77c727a6c658b94e2": {
+      "repo": "storytold/winit",
+      "license": {
+        "path": "LICENSE",
+        "sha256": "6dc0e068dcf3a5bc8e054205b85b7720e1d49265bbc64bf515d2cf79197df69a",
+        "noticeSha256": "6dc0e068dcf3a5bc8e054205b85b7720e1d49265bbc64bf515d2cf79197df69a",
+        "noticeBytes": 11323,
+        "startsWith": "Apache License\n                           Ver"
+      }
+    },
+    "2bb73d8a200c75634e547460124e6ed1b280547f": {
+      "repo": "storytold/egui",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c",
+        "noticeSha256": "f04d9aa6bc099b9e78c6abb00ac458db5f8c8646d7c11f67f2fbf149a6a39b51",
+        "noticeBytes": 1091,
+        "startsWith": "Copyright (c) 2018-2021 Emil Ernerfeldt <emil"
+      }
+    },
+    "327a96f97134fe6b677b902a02534d4583043c4c": {
+      "repo": "storytold/egui",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c",
+        "noticeSha256": "f04d9aa6bc099b9e78c6abb00ac458db5f8c8646d7c11f67f2fbf149a6a39b51",
+        "noticeBytes": 1091,
+        "startsWith": "Copyright (c) 2018-2021 Emil Ernerfeldt <emil"
+      }
+    },
+    "3825167ffcd80f99c1c72993f084d7cd86c50ba9": {
+      "repo": "storytold/egui",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c",
+        "noticeSha256": "f04d9aa6bc099b9e78c6abb00ac458db5f8c8646d7c11f67f2fbf149a6a39b51",
+        "noticeBytes": 1091,
+        "startsWith": "Copyright (c) 2018-2021 Emil Ernerfeldt <emil"
+      }
+    },
+    "3fd7ae64762f82a73b78bd24f453f82c4291067d": {
+      "repo": "storytold/winit",
+      "license": {
+        "path": "LICENSE",
+        "sha256": "6dc0e068dcf3a5bc8e054205b85b7720e1d49265bbc64bf515d2cf79197df69a",
+        "noticeSha256": "6dc0e068dcf3a5bc8e054205b85b7720e1d49265bbc64bf515d2cf79197df69a",
+        "noticeBytes": 11323,
+        "startsWith": "Apache License\n                           Ver"
+      }
+    },
+    "468b9d8e317755209020d5d3f2f1c8a76210c47f": {
+      "repo": "storytold/acadrust",
+      "license": {
+        "path": "LICENSE",
+        "sha256": "65a46774b887ca24b234a211308f6b59148a34bc8fa706487155ec45528d2db3",
+        "noticeSha256": "533ebaf13fab7a8b8916c2e2a733dd89bcd70d5ff563521273f136aef0974228",
+        "noticeBytes": 16800,
+        "startsWith": "Mozilla Public License Version 2.0\n=========="
+      }
+    },
+    "46a1628163deed5c3304e042897cf061df6e6ab1": {
+      "repo": "storytold/cpal",
+      "license": {
+        "path": "LICENSE",
+        "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+        "noticeSha256": "283ea6cc2997a1a70da0049e09adf9317bb60ca1b51279b65196b83a69e1996b",
+        "noticeBytes": 11323,
+        "startsWith": "Apache License\n                           Ver"
+      }
+    },
+    "48083dd36e06fd27bea8f64c15627e7e7fa20ffc": {
+      "repo": "storytold/craft-libs",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "2f42c0cafc8ad394d91373fe1f342aee5453850b151a51405c68cae9ada86d26",
+        "noticeSha256": "dd4bb728e9c873a6d8e7345c939ce6570f3916acf35a9d8bfb6991303d6f9850",
+        "noticeBytes": 1101,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      }
+    },
+    "4db2094c60e0d3ba51f51eddf8af9f7619290e8c": {
+      "repo": "storytold/craft-libs",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "2f42c0cafc8ad394d91373fe1f342aee5453850b151a51405c68cae9ada86d26",
+        "noticeSha256": "dd4bb728e9c873a6d8e7345c939ce6570f3916acf35a9d8bfb6991303d6f9850",
+        "noticeBytes": 1101,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      }
+    },
+    "52b9746cbc2f5e2952f63bedda247643cd0614fa": {
+      "repo": "storytold/craft-libs",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "2f42c0cafc8ad394d91373fe1f342aee5453850b151a51405c68cae9ada86d26",
+        "noticeSha256": "dd4bb728e9c873a6d8e7345c939ce6570f3916acf35a9d8bfb6991303d6f9850",
+        "noticeBytes": 1101,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      }
+    },
+    "5f80b9baf6b58937c401656634e42d33f00ddf49": {
+      "repo": "storytold/winprint.rs",
+      "license": {
+        "path": "LICENSE.md",
+        "sha256": "970f241e73b246bc077c8ed67fd1ce1ee47f1dce72290bfeb537a425a655fd6d",
+        "noticeSha256": "e200e661a4078aadff6034b68737c29884a96e46981dc0d7218e58c71e708a98",
+        "noticeBytes": 1503,
+        "startsWith": "BSD 3-Clause License\n\nCopyright (c) 2021 - 20"
+      }
+    },
+    "600b52a40c0198f45567e3768eb359182aae7675": {
+      "repo": "storytold/egui",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c",
+        "noticeSha256": "f04d9aa6bc099b9e78c6abb00ac458db5f8c8646d7c11f67f2fbf149a6a39b51",
+        "noticeBytes": 1091,
+        "startsWith": "Copyright (c) 2018-2021 Emil Ernerfeldt <emil"
+      }
+    },
+    "60d49bec0ab21a0f085dd0f89587771d42fdeda4": {
+      "repo": "storytold/winit",
+      "license": {
+        "path": "LICENSE",
+        "sha256": "6dc0e068dcf3a5bc8e054205b85b7720e1d49265bbc64bf515d2cf79197df69a",
+        "noticeSha256": "6dc0e068dcf3a5bc8e054205b85b7720e1d49265bbc64bf515d2cf79197df69a",
+        "noticeBytes": 11323,
+        "startsWith": "Apache License\n                           Ver"
+      }
+    },
+    "64e7afd4d1483512385012c340ecaaaf0f3beb7f": {
+      "repo": "storytold/winprint.rs",
+      "license": {
+        "path": "LICENSE.md",
+        "sha256": "970f241e73b246bc077c8ed67fd1ce1ee47f1dce72290bfeb537a425a655fd6d",
+        "noticeSha256": "e200e661a4078aadff6034b68737c29884a96e46981dc0d7218e58c71e708a98",
+        "noticeBytes": 1503,
+        "startsWith": "BSD 3-Clause License\n\nCopyright (c) 2021 - 20"
+      }
+    },
+    "6b3a6b8788ebcb420d69449199cbdf323888d27e": {
+      "repo": "storytold/vectorcraft",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "8b6025dc4b707e0fb08b9c2054096f1be3ae61529399aa2c348dec676562dc71",
+        "noticeSha256": "0e2c811acd418f93215bc071129e685d5ea8b44b965e753c0483c45ee4c894f2",
+        "noticeBytes": 1102,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      }
+    },
+    "74f630be45b711594abf990c76f9c5fac0d61b00": {
+      "repo": "storytold/winprint.rs",
+      "license": {
+        "path": "LICENSE.md",
+        "sha256": "970f241e73b246bc077c8ed67fd1ce1ee47f1dce72290bfeb537a425a655fd6d",
+        "noticeSha256": "e200e661a4078aadff6034b68737c29884a96e46981dc0d7218e58c71e708a98",
+        "noticeBytes": 1503,
+        "startsWith": "BSD 3-Clause License\n\nCopyright (c) 2021 - 20"
+      }
+    },
+    "7c33613bb36839aa0d4a471174e29d14babd4b26": {
+      "repo": "storytold/craft-libs",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "2f42c0cafc8ad394d91373fe1f342aee5453850b151a51405c68cae9ada86d26",
+        "noticeSha256": "dd4bb728e9c873a6d8e7345c939ce6570f3916acf35a9d8bfb6991303d6f9850",
+        "noticeBytes": 1101,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      }
+    },
+    "7f3060e5bce78d21ea70e0d5eacb96edce15dfbe": {
+      "repo": "storytold/indd-utils",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "03515604e5c375d2c2973c4dfe9c2f3b8ee2a505be92926066d5d613bd4a38a0",
+        "noticeSha256": "0b4ec39ebae9d7432212f7d1d48d2a05e57acc8083a296c33dfe7621d72d35d6",
+        "noticeBytes": 1094,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 aiongg and th"
+      }
+    },
+    "85856141f16244b6487273426b6b72973bc1225c": {
+      "repo": "storytold/craft-libs",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "2f42c0cafc8ad394d91373fe1f342aee5453850b151a51405c68cae9ada86d26",
+        "noticeSha256": "dd4bb728e9c873a6d8e7345c939ce6570f3916acf35a9d8bfb6991303d6f9850",
+        "noticeBytes": 1101,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      }
+    },
+    "8945bdb09b36245a1d442438ce8876377ef430d0": {
+      "repo": "storytold/craft-libs",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "2f42c0cafc8ad394d91373fe1f342aee5453850b151a51405c68cae9ada86d26",
+        "noticeSha256": "dd4bb728e9c873a6d8e7345c939ce6570f3916acf35a9d8bfb6991303d6f9850",
+        "noticeBytes": 1101,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      }
+    },
+    "8ae097ef941b432b0e7671b1ec3a506800e65e57": {
+      "repo": "storytold/winprint.rs",
+      "license": {
+        "path": "LICENSE.md",
+        "sha256": "970f241e73b246bc077c8ed67fd1ce1ee47f1dce72290bfeb537a425a655fd6d",
+        "noticeSha256": "e200e661a4078aadff6034b68737c29884a96e46981dc0d7218e58c71e708a98",
+        "noticeBytes": 1503,
+        "startsWith": "BSD 3-Clause License\n\nCopyright (c) 2021 - 20"
+      }
+    },
+    "96e4a323c54622a05e907c27cb90feb36fb380c7": {
+      "repo": "storytold/winprint.rs",
+      "license": {
+        "path": "LICENSE.md",
+        "sha256": "970f241e73b246bc077c8ed67fd1ce1ee47f1dce72290bfeb537a425a655fd6d",
+        "noticeSha256": "e200e661a4078aadff6034b68737c29884a96e46981dc0d7218e58c71e708a98",
+        "noticeBytes": 1503,
+        "startsWith": "BSD 3-Clause License\n\nCopyright (c) 2021 - 20"
+      }
+    },
+    "a754ce614e68eaa6f767c8ede383085666f89264": {
+      "repo": "storytold/craft-libs",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "2f42c0cafc8ad394d91373fe1f342aee5453850b151a51405c68cae9ada86d26",
+        "noticeSha256": "dd4bb728e9c873a6d8e7345c939ce6570f3916acf35a9d8bfb6991303d6f9850",
+        "noticeBytes": 1101,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      }
+    },
+    "a75dc0d8110096ce65e925647a25bf90e7943047": {
+      "repo": "storytold/cpal",
+      "license": {
+        "path": "LICENSE",
+        "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+        "noticeSha256": "283ea6cc2997a1a70da0049e09adf9317bb60ca1b51279b65196b83a69e1996b",
+        "noticeBytes": 11323,
+        "startsWith": "Apache License\n                           Ver"
+      }
+    },
+    "ab3f6a7693b1012044e97451f6c4ac07919c92d5": {
+      "repo": "storytold/craft-libs",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "2f42c0cafc8ad394d91373fe1f342aee5453850b151a51405c68cae9ada86d26",
+        "noticeSha256": "dd4bb728e9c873a6d8e7345c939ce6570f3916acf35a9d8bfb6991303d6f9850",
+        "noticeBytes": 1101,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      }
+    },
+    "abe14c9628064da59e386335f6ae2a4ecc97b016": {
+      "repo": "storytold/craft-libs",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "2f42c0cafc8ad394d91373fe1f342aee5453850b151a51405c68cae9ada86d26",
+        "noticeSha256": "dd4bb728e9c873a6d8e7345c939ce6570f3916acf35a9d8bfb6991303d6f9850",
+        "noticeBytes": 1101,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      }
+    },
+    "b658cd09d1bbf66c65bd7cdcbd74647982ed9930": {
+      "repo": "gfx-rs/wgpu",
+      "license": {
+        "path": "LICENSE.MIT",
+        "sha256": "dc0d97139e8205818c703741c7be7cb3b96888bd5917b8d6fc6133731e403c21",
+        "noticeSha256": "359c5310b39493bcc2cc5e074c35a6dcfb9f181b099513383344ec5e4f2ab15b",
+        "noticeBytes": 1077,
+        "startsWith": "MIT License\n\nCopyright (c) 2025 The gfx-rs de"
+      }
+    },
+    "bedb1ab87a049abb64f3dd1c2f904138f97d2183": {
+      "repo": "storytold/winprint.rs",
+      "license": {
+        "path": "LICENSE.md",
+        "sha256": "970f241e73b246bc077c8ed67fd1ce1ee47f1dce72290bfeb537a425a655fd6d",
+        "noticeSha256": "e200e661a4078aadff6034b68737c29884a96e46981dc0d7218e58c71e708a98",
+        "noticeBytes": 1503,
+        "startsWith": "BSD 3-Clause License\n\nCopyright (c) 2021 - 20"
+      }
+    },
+    "c09cc994ba803972cbf7ae7f0c911035a6f43ce4": {
+      "repo": "storytold/craft-libs",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "2f42c0cafc8ad394d91373fe1f342aee5453850b151a51405c68cae9ada86d26",
+        "noticeSha256": "dd4bb728e9c873a6d8e7345c939ce6570f3916acf35a9d8bfb6991303d6f9850",
+        "noticeBytes": 1101,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      }
+    },
+    "c4550042e06a4bb43b2c453464b21e247e295dff": {
+      "repo": "storytold/egui",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c",
+        "noticeSha256": "f04d9aa6bc099b9e78c6abb00ac458db5f8c8646d7c11f67f2fbf149a6a39b51",
+        "noticeBytes": 1091,
+        "startsWith": "Copyright (c) 2018-2021 Emil Ernerfeldt <emil"
+      }
+    },
+    "c7f3ca30aba60683533097983e3a3a18eace6348": {
+      "repo": "storytold/craft-libs",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "2f42c0cafc8ad394d91373fe1f342aee5453850b151a51405c68cae9ada86d26",
+        "noticeSha256": "dd4bb728e9c873a6d8e7345c939ce6570f3916acf35a9d8bfb6991303d6f9850",
+        "noticeBytes": 1101,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      }
+    },
+    "c81dc5608eb54a4c3ab3894ac1bc4401a1c1befe": {
+      "repo": "storytold/egui",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c",
+        "noticeSha256": "f04d9aa6bc099b9e78c6abb00ac458db5f8c8646d7c11f67f2fbf149a6a39b51",
+        "noticeBytes": 1091,
+        "startsWith": "Copyright (c) 2018-2021 Emil Ernerfeldt <emil"
+      }
+    },
+    "cc507829e86aaddaefaf7087a6399dfe76204e77": {
+      "repo": "storytold/harfbuzz",
+      "license": {
+        "path": "COPYING",
+        "sha256": "ba8f810f2455c2f08e2d56bb49b72f37fcf68f1f4fade38977cfd7372050ad64",
+        "noticeSha256": "52bbb9bf44598471a23ceb9de91f3b89dc488be649d215cc29a2c92d67639774",
+        "noticeBytes": 1970,
+        "startsWith": "HarfBuzz is licensed under the so-called \"Old"
+      }
+    },
+    "d4d1ef7687474a45a8201b3b75aaedfb707306f5": {
+      "repo": "storytold/craft-libs",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "2f42c0cafc8ad394d91373fe1f342aee5453850b151a51405c68cae9ada86d26",
+        "noticeSha256": "dd4bb728e9c873a6d8e7345c939ce6570f3916acf35a9d8bfb6991303d6f9850",
+        "noticeBytes": 1101,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      }
+    },
+    "d525cf04982a102cd219b437c96f4823b831d436": {
+      "repo": "storytold/craft-libs",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "2f42c0cafc8ad394d91373fe1f342aee5453850b151a51405c68cae9ada86d26",
+        "noticeSha256": "dd4bb728e9c873a6d8e7345c939ce6570f3916acf35a9d8bfb6991303d6f9850",
+        "noticeBytes": 1101,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      }
+    },
+    "d5f41a7f3e67c4c87d17b7fdf90f59761b27c978": {
+      "repo": "storytold/craft-libs",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "2f42c0cafc8ad394d91373fe1f342aee5453850b151a51405c68cae9ada86d26",
+        "noticeSha256": "dd4bb728e9c873a6d8e7345c939ce6570f3916acf35a9d8bfb6991303d6f9850",
+        "noticeBytes": 1101,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      }
+    },
+    "d94a3593adcff504eaaad9e5aee4c84fd2f07a72": {
+      "repo": "storytold/craft-ai-integrations",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "5200d520ea5ae6660c930155d19ac609f1741221e63ab4ea2f3208a662e161db",
+        "noticeSha256": "5594c9199d732abd51999fb178ba8637a4020532731eabfed26ce2236cbf7c6c",
+        "noticeBytes": 1112,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      }
+    },
+    "dab3e05b3ee4636814834c5d846e12ebcf133dc6": {
+      "repo": "storytold/egui",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c",
+        "noticeSha256": "f04d9aa6bc099b9e78c6abb00ac458db5f8c8646d7c11f67f2fbf149a6a39b51",
+        "noticeBytes": 1091,
+        "startsWith": "Copyright (c) 2018-2021 Emil Ernerfeldt <emil"
+      }
+    },
+    "e5ef8d206d4534296b198ea1299011910e785874": {
+      "repo": "storytold/winit",
+      "license": {
+        "path": "LICENSE",
+        "sha256": "6dc0e068dcf3a5bc8e054205b85b7720e1d49265bbc64bf515d2cf79197df69a",
+        "noticeSha256": "6dc0e068dcf3a5bc8e054205b85b7720e1d49265bbc64bf515d2cf79197df69a",
+        "noticeBytes": 11323,
+        "startsWith": "Apache License\n                           Ver"
+      }
+    },
+    "ec472292dccc9969d9dfe407adc605b5e61f1e04": {
+      "repo": "storytold/cpal",
+      "license": {
+        "path": "LICENSE",
+        "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+        "noticeSha256": "283ea6cc2997a1a70da0049e09adf9317bb60ca1b51279b65196b83a69e1996b",
+        "noticeBytes": 11323,
+        "startsWith": "Apache License\n                           Ver"
+      }
+    },
+    "ec99944368d268c88e65fa9372312e7d89b3db2a": {
+      "repo": "storytold/winprint.rs",
+      "license": {
+        "path": "LICENSE.md",
+        "sha256": "970f241e73b246bc077c8ed67fd1ce1ee47f1dce72290bfeb537a425a655fd6d",
+        "noticeSha256": "e200e661a4078aadff6034b68737c29884a96e46981dc0d7218e58c71e708a98",
+        "noticeBytes": 1503,
+        "startsWith": "BSD 3-Clause License\n\nCopyright (c) 2021 - 20"
+      }
+    },
+    "ef61dfcc77558e2c2caea9664c19b35c31a54456": {
+      "repo": "storytold/craft-libs",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "2f42c0cafc8ad394d91373fe1f342aee5453850b151a51405c68cae9ada86d26",
+        "noticeSha256": "dd4bb728e9c873a6d8e7345c939ce6570f3916acf35a9d8bfb6991303d6f9850",
+        "noticeBytes": 1101,
+        "startsWith": "MIT License\n\nCopyright (c) 2026 ArtCraft Team"
+      }
+    },
+    "f32ed1e548eaa8852bff47e49a90629a013a2faa": {
+      "repo": "storytold/harfbuzz",
+      "license": {
+        "path": "COPYING",
+        "sha256": "ba8f810f2455c2f08e2d56bb49b72f37fcf68f1f4fade38977cfd7372050ad64",
+        "noticeSha256": "52bbb9bf44598471a23ceb9de91f3b89dc488be649d215cc29a2c92d67639774",
+        "noticeBytes": 1970,
+        "startsWith": "HarfBuzz is licensed under the so-called \"Old"
+      }
+    },
+    "f911a070a7083bfb9b470d4aa9fd3497fc48a0ca": {
+      "repo": "storytold/egui",
+      "license": {
+        "path": "LICENSE-MIT",
+        "sha256": "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c",
+        "noticeSha256": "f04d9aa6bc099b9e78c6abb00ac458db5f8c8646d7c11f67f2fbf149a6a39b51",
+        "noticeBytes": 1091,
+        "startsWith": "Copyright (c) 2018-2021 Emil Ernerfeldt <emil"
+      }
+    }
+  }
+}

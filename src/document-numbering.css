@@ -1,0 +1,5 @@
+li[data-officer-number]{list-style-type:none}
+.officer-numbered-paragraph{position:relative}
+.officer-number-marker{position:absolute;right:calc(100% + .4em);top:0;width:max-content;white-space:pre;overflow-wrap:normal;user-select:none;pointer-events:none}
+/* Tiptap resets white-space on non-editable widgets; labels must stay on one line. */
+.tiptap .officer-number-marker[contenteditable="false"]{white-space:pre}

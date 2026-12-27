@@ -1,0 +1,823 @@
+{
+  "schemaVersion": 1,
+  "scope": "Five MPL crates and fourteen Cargo noticeReview entries from the macOS inventory. Current source dependency graphs, not an assertion about symbols retained in old distributed binaries.",
+  "cargoLockSha256": "7c892d78c8060d2f4d68ba5dcb1f7d3a407e1655478e9bb1b271572c3026ca63",
+  "sourceManifest": "vendor/compliance/mpl/manifest.json",
+  "sourceArchiveVerification": "python3 scripts/collect-mpl-sources.py --verify",
+  "cargoNoticeReviewKeys": [
+    "cargo:block2@0.6.2",
+    "cargo:dispatch2@0.3.1",
+    "cargo:objc2-app-kit@0.3.2",
+    "cargo:objc2-core-foundation@0.3.2",
+    "cargo:objc2-core-graphics@0.3.2",
+    "cargo:objc2-encode@4.1.0",
+    "cargo:objc2-exception-helper@0.1.1",
+    "cargo:objc2-io-surface@0.3.2",
+    "cargo:objc2-pdf-kit@0.3.2",
+    "cargo:objc2-quartz-core@0.3.2",
+    "cargo:objc2-web-kit@0.3.2",
+    "cargo:objc2@0.6.5",
+    "cargo:selectors@0.38.0",
+    "cargo:objc2-foundation@0.3.2"
+  ],
+  "entries": [
+    {
+      "key": "cargo:block2@0.6.2",
+      "name": "block2",
+      "version": "0.6.2",
+      "noticeReview": true,
+      "mplSourceBundled": false,
+      "targets": {
+        "aarch64-apple-darwin": {
+          "classification": "runtime-dependency-candidate",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i block2@0.6.2 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "block2 v0.6.2\n├── dispatch2 v0.3.1\n│   ├── rfd v0.16.0\n│   │   └── tauri-plugin-dialog v2.8.2\n│   │       └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   └── tao v0.37.2\n│       └── tauri-runtime-wry v2.12.1\n│           └── tauri v2.12.3\n│               ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│               ├── tauri-plugin-dialog v2.8.2 (*)\n│               └── tauri-plugin-fs v2.7.0\n│                   └── tauri-plugin-dialog v2.8.2 (*)\n├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n├── objc2-app-kit v0.3.2\n│   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── muda v0.20.0\n│   │   └── tauri v2.12.3 (*)\n│   ├── objc2-pdf-kit v0.3.2\n│   │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── objc2-web-kit v0.3.2\n│   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │   ├── tauri v2.12.3 (*)\n│   │   ├── tauri-runtime v2.12.1\n│   │   │   ├── tauri v2.12.3 (*)\n│   │   │   └── tauri-runtime-wry v2.12.1 (*)\n│   │   └── wry v0.57.0\n│   │       └── tauri-runtime-wry v2.12.1 (*)\n│   ├── rfd v0.16.0 (*)\n│   ├── tao v0.37.2 (*)\n│   ├── tauri v2.12.3 (*)\n│   ├── tauri-runtime-wry v2.12.1 (*)\n│   ├── window-vibrancy v0.8.1\n│   │   └── tauri v2.12.3 (*)\n│   └── wry v0.57.0 (*)\n├── objc2-foundation v0.3.2\n│   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── muda v0.20.0 (*)\n│   ├── objc2-app-kit v0.3.2 (*)\n│   ├── objc2-pdf-kit v0.3.2 (*)\n│   ├── objc2-quartz-core v0.3.2\n│   │   ├── objc2-app-kit v0.3.2 (*)\n│   │   └── window-vibrancy v0.8.1 (*)\n│   ├── objc2-web-kit v0.3.2 (*)\n│   ├── rfd v0.16.0 (*)\n│   ├── tao v0.37.2 (*)\n│   ├── tauri v2.12.3 (*)\n│   ├── window-vibrancy v0.8.1 (*)\n│   └── wry v0.57.0 (*)\n├── objc2-web-kit v0.3.2 (*)\n├── rfd v0.16.0 (*)\n├── tao v0.37.2 (*)\n└── wry v0.57.0 (*)\n",
+            "stderr": ""
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i block2@0.6.2 -e normal,build",
+            "exitCode": 0,
+            "stdout": "block2 v0.6.2\n├── dispatch2 v0.3.1\n│   ├── rfd v0.16.0\n│   │   └── tauri-plugin-dialog v2.8.2\n│   │       └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   └── tao v0.37.2\n│       └── tauri-runtime-wry v2.12.1\n│           └── tauri v2.12.3\n│               ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│               ├── tauri-plugin-dialog v2.8.2 (*)\n│               └── tauri-plugin-fs v2.7.0\n│                   └── tauri-plugin-dialog v2.8.2 (*)\n├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n├── objc2-app-kit v0.3.2\n│   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── muda v0.20.0\n│   │   └── tauri v2.12.3 (*)\n│   ├── objc2-pdf-kit v0.3.2\n│   │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── objc2-web-kit v0.3.2\n│   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │   ├── tauri v2.12.3 (*)\n│   │   ├── tauri-runtime v2.12.1\n│   │   │   ├── tauri v2.12.3 (*)\n│   │   │   └── tauri-runtime-wry v2.12.1 (*)\n│   │   └── wry v0.57.0\n│   │       └── tauri-runtime-wry v2.12.1 (*)\n│   ├── rfd v0.16.0 (*)\n│   ├── tao v0.37.2 (*)\n│   ├── tauri v2.12.3 (*)\n│   ├── tauri-runtime-wry v2.12.1 (*)\n│   ├── window-vibrancy v0.8.1\n│   │   └── tauri v2.12.3 (*)\n│   └── wry v0.57.0 (*)\n├── objc2-foundation v0.3.2\n│   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── muda v0.20.0 (*)\n│   ├── objc2-app-kit v0.3.2 (*)\n│   ├── objc2-pdf-kit v0.3.2 (*)\n│   ├── objc2-quartz-core v0.3.2\n│   │   ├── objc2-app-kit v0.3.2 (*)\n│   │   └── window-vibrancy v0.8.1 (*)\n│   ├── objc2-web-kit v0.3.2 (*)\n│   ├── rfd v0.16.0 (*)\n│   ├── tao v0.37.2 (*)\n│   ├── tauri v2.12.3 (*)\n│   ├── window-vibrancy v0.8.1 (*)\n│   └── wry v0.57.0 (*)\n├── objc2-web-kit v0.3.2 (*)\n├── rfd v0.16.0 (*)\n├── tao v0.37.2 (*)\n└── wry v0.57.0 (*)\n",
+            "stderr": ""
+          },
+          "binaryLinkageVerified": false
+        },
+        "aarch64-linux-android": {
+          "classification": "not-in-selected-target-graph",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i block2@0.6.2 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": "warning: nothing to print.\n\nTo find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.\n"
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i block2@0.6.2 -e normal,build",
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": "warning: nothing to print.\n\nTo find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.\n"
+          },
+          "binaryLinkageVerified": false
+        }
+      }
+    },
+    {
+      "key": "cargo:cssparser@0.37.0",
+      "name": "cssparser",
+      "version": "0.37.0",
+      "noticeReview": false,
+      "mplSourceBundled": true,
+      "targets": {
+        "aarch64-apple-darwin": {
+          "classification": "runtime-dependency-candidate",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i cssparser@0.37.0 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "cssparser v0.37.0\n├── dom_query v0.28.0\n│   └── tauri-utils v2.10.1\n│       ├── tauri v2.12.3\n│       │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│       │   ├── tauri-plugin-dialog v2.8.2\n│       │   │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│       │   └── tauri-plugin-fs v2.7.0\n│       │       └── tauri-plugin-dialog v2.8.2 (*)\n│       ├── tauri-runtime v2.12.1\n│       │   ├── tauri v2.12.3 (*)\n│       │   └── tauri-runtime-wry v2.12.1\n│       │       └── tauri v2.12.3 (*)\n│       └── tauri-runtime-wry v2.12.1 (*)\n└── selectors v0.38.0\n    └── dom_query v0.28.0 (*)\n",
+            "stderr": ""
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i cssparser@0.37.0 -e normal,build",
+            "exitCode": 0,
+            "stdout": "cssparser v0.37.0\n├── dom_query v0.28.0\n│   └── tauri-utils v2.10.1\n│       ├── tauri-build v2.7.2\n│       │   [build-dependencies]\n│       │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│       │   └── tauri v2.12.3\n│       │       ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│       │       ├── tauri-plugin-dialog v2.8.2\n│       │       │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│       │       └── tauri-plugin-fs v2.7.0\n│       │           └── tauri-plugin-dialog v2.8.2 (*)\n│       ├── tauri-codegen v2.7.2\n│       │   └── tauri-macros v2.7.2 (proc-macro)\n│       │       └── tauri v2.12.3 (*)\n│       ├── tauri-macros v2.7.2 (proc-macro) (*)\n│       └── tauri-plugin v2.7.1\n│           [build-dependencies]\n│           ├── tauri-plugin-dialog v2.8.2 (*)\n│           └── tauri-plugin-fs v2.7.0 (*)\n│       [build-dependencies]\n│       ├── tauri v2.12.3 (*)\n│       └── tauri-plugin-fs v2.7.0 (*)\n└── selectors v0.38.0\n    └── dom_query v0.28.0 (*)\n\ncssparser v0.37.0\n├── dom_query v0.28.0\n│   └── tauri-utils v2.10.1\n│       ├── tauri v2.12.3 (*)\n│       ├── tauri-runtime v2.12.1\n│       │   ├── tauri v2.12.3 (*)\n│       │   └── tauri-runtime-wry v2.12.1\n│       │       └── tauri v2.12.3 (*)\n│       └── tauri-runtime-wry v2.12.1 (*)\n└── selectors v0.38.0\n    └── dom_query v0.28.0 (*)\n",
+            "stderr": ""
+          },
+          "binaryLinkageVerified": false
+        },
+        "aarch64-linux-android": {
+          "classification": "runtime-dependency-candidate",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i cssparser@0.37.0 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "cssparser v0.37.0\n├── dom_query v0.28.0\n│   ├── tauri-utils v2.10.1\n│   │   ├── tauri v2.12.3\n│   │   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │   │   ├── tauri-plugin-dialog v2.8.2\n│   │   │   │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │   │   └── tauri-plugin-fs v2.7.0\n│   │   │       └── tauri-plugin-dialog v2.8.2 (*)\n│   │   ├── tauri-runtime v2.12.1\n│   │   │   ├── tauri v2.12.3 (*)\n│   │   │   └── tauri-runtime-wry v2.12.1\n│   │   │       └── tauri v2.12.3 (*)\n│   │   └── tauri-runtime-wry v2.12.1 (*)\n│   └── wry v0.57.0\n│       └── tauri-runtime-wry v2.12.1 (*)\n└── selectors v0.38.0\n    └── dom_query v0.28.0 (*)\n",
+            "stderr": ""
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i cssparser@0.37.0 -e normal,build",
+            "exitCode": 0,
+            "stdout": "cssparser v0.37.0\n├── dom_query v0.28.0\n│   └── tauri-utils v2.10.1\n│       ├── tauri-build v2.7.2\n│       │   [build-dependencies]\n│       │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│       │   └── tauri v2.12.3\n│       │       ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│       │       ├── tauri-plugin-dialog v2.8.2\n│       │       │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│       │       └── tauri-plugin-fs v2.7.0\n│       │           └── tauri-plugin-dialog v2.8.2 (*)\n│       ├── tauri-codegen v2.7.2\n│       │   └── tauri-macros v2.7.2 (proc-macro)\n│       │       └── tauri v2.12.3 (*)\n│       ├── tauri-macros v2.7.2 (proc-macro) (*)\n│       └── tauri-plugin v2.7.1\n│           [build-dependencies]\n│           ├── tauri-plugin-dialog v2.8.2 (*)\n│           └── tauri-plugin-fs v2.7.0 (*)\n│       [build-dependencies]\n│       ├── tauri v2.12.3 (*)\n│       └── tauri-plugin-fs v2.7.0 (*)\n└── selectors v0.38.0\n    └── dom_query v0.28.0 (*)\n\ncssparser v0.37.0\n├── dom_query v0.28.0\n│   ├── tauri-utils v2.10.1\n│   │   ├── tauri v2.12.3 (*)\n│   │   ├── tauri-runtime v2.12.1\n│   │   │   ├── tauri v2.12.3 (*)\n│   │   │   └── tauri-runtime-wry v2.12.1\n│   │   │       └── tauri v2.12.3 (*)\n│   │   └── tauri-runtime-wry v2.12.1 (*)\n│   └── wry v0.57.0\n│       └── tauri-runtime-wry v2.12.1 (*)\n└── selectors v0.38.0\n    └── dom_query v0.28.0 (*)\n",
+            "stderr": ""
+          },
+          "binaryLinkageVerified": false
+        }
+      }
+    },
+    {
+      "key": "cargo:cssparser-macros@0.7.1",
+      "name": "cssparser-macros",
+      "version": "0.7.1",
+      "noticeReview": false,
+      "mplSourceBundled": true,
+      "targets": {
+        "aarch64-apple-darwin": {
+          "classification": "host-build-or-procedural-macro",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i cssparser-macros@0.7.1 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": "warning: nothing to print.\n\nTo find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.\n"
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i cssparser-macros@0.7.1 -e normal,build",
+            "exitCode": 0,
+            "stdout": "cssparser-macros v0.7.1 (proc-macro)\n├── cssparser v0.37.0\n│   ├── dom_query v0.28.0\n│   │   └── tauri-utils v2.10.1\n│   │       ├── tauri-build v2.7.2\n│   │       │   [build-dependencies]\n│   │       │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │       │   └── tauri v2.12.3\n│   │       │       ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │       │       ├── tauri-plugin-dialog v2.8.2\n│   │       │       │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │       │       └── tauri-plugin-fs v2.7.0\n│   │       │           └── tauri-plugin-dialog v2.8.2 (*)\n│   │       ├── tauri-codegen v2.7.2\n│   │       │   └── tauri-macros v2.7.2 (proc-macro)\n│   │       │       └── tauri v2.12.3 (*)\n│   │       ├── tauri-macros v2.7.2 (proc-macro) (*)\n│   │       └── tauri-plugin v2.7.1\n│   │           [build-dependencies]\n│   │           ├── tauri-plugin-dialog v2.8.2 (*)\n│   │           └── tauri-plugin-fs v2.7.0 (*)\n│   │       [build-dependencies]\n│   │       ├── tauri v2.12.3 (*)\n│   │       └── tauri-plugin-fs v2.7.0 (*)\n│   └── selectors v0.38.0\n│       └── dom_query v0.28.0 (*)\n└── cssparser v0.37.0\n    ├── dom_query v0.28.0\n    │   └── tauri-utils v2.10.1\n    │       ├── tauri v2.12.3 (*)\n    │       ├── tauri-runtime v2.12.1\n    │       │   ├── tauri v2.12.3 (*)\n    │       │   └── tauri-runtime-wry v2.12.1\n    │       │       └── tauri v2.12.3 (*)\n    │       └── tauri-runtime-wry v2.12.1 (*)\n    └── selectors v0.38.0\n        └── dom_query v0.28.0 (*)\n",
+            "stderr": ""
+          },
+          "binaryLinkageVerified": false
+        },
+        "aarch64-linux-android": {
+          "classification": "host-build-or-procedural-macro",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i cssparser-macros@0.7.1 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": "warning: nothing to print.\n\nTo find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.\n"
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i cssparser-macros@0.7.1 -e normal,build",
+            "exitCode": 0,
+            "stdout": "cssparser-macros v0.7.1 (proc-macro)\n├── cssparser v0.37.0\n│   ├── dom_query v0.28.0\n│   │   └── tauri-utils v2.10.1\n│   │       ├── tauri-build v2.7.2\n│   │       │   [build-dependencies]\n│   │       │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │       │   └── tauri v2.12.3\n│   │       │       ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │       │       ├── tauri-plugin-dialog v2.8.2\n│   │       │       │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │       │       └── tauri-plugin-fs v2.7.0\n│   │       │           └── tauri-plugin-dialog v2.8.2 (*)\n│   │       ├── tauri-codegen v2.7.2\n│   │       │   └── tauri-macros v2.7.2 (proc-macro)\n│   │       │       └── tauri v2.12.3 (*)\n│   │       ├── tauri-macros v2.7.2 (proc-macro) (*)\n│   │       └── tauri-plugin v2.7.1\n│   │           [build-dependencies]\n│   │           ├── tauri-plugin-dialog v2.8.2 (*)\n│   │           └── tauri-plugin-fs v2.7.0 (*)\n│   │       [build-dependencies]\n│   │       ├── tauri v2.12.3 (*)\n│   │       └── tauri-plugin-fs v2.7.0 (*)\n│   └── selectors v0.38.0\n│       └── dom_query v0.28.0 (*)\n└── cssparser v0.37.0\n    ├── dom_query v0.28.0\n    │   ├── tauri-utils v2.10.1\n    │   │   ├── tauri v2.12.3 (*)\n    │   │   ├── tauri-runtime v2.12.1\n    │   │   │   ├── tauri v2.12.3 (*)\n    │   │   │   └── tauri-runtime-wry v2.12.1\n    │   │   │       └── tauri v2.12.3 (*)\n    │   │   └── tauri-runtime-wry v2.12.1 (*)\n    │   └── wry v0.57.0\n    │       └── tauri-runtime-wry v2.12.1 (*)\n    └── selectors v0.38.0\n        └── dom_query v0.28.0 (*)\n",
+            "stderr": ""
+          },
+          "binaryLinkageVerified": false
+        }
+      }
+    },
+    {
+      "key": "cargo:dispatch2@0.3.1",
+      "name": "dispatch2",
+      "version": "0.3.1",
+      "noticeReview": true,
+      "mplSourceBundled": false,
+      "targets": {
+        "aarch64-apple-darwin": {
+          "classification": "runtime-dependency-candidate",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i dispatch2@0.3.1 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "dispatch2 v0.3.1\n├── rfd v0.16.0\n│   └── tauri-plugin-dialog v2.8.2\n│       └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n└── tao v0.37.2\n    └── tauri-runtime-wry v2.12.1\n        └── tauri v2.12.3\n            ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n            ├── tauri-plugin-dialog v2.8.2 (*)\n            └── tauri-plugin-fs v2.7.0\n                └── tauri-plugin-dialog v2.8.2 (*)\n",
+            "stderr": ""
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i dispatch2@0.3.1 -e normal,build",
+            "exitCode": 0,
+            "stdout": "dispatch2 v0.3.1\n├── rfd v0.16.0\n│   └── tauri-plugin-dialog v2.8.2\n│       └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n└── tao v0.37.2\n    └── tauri-runtime-wry v2.12.1\n        └── tauri v2.12.3\n            ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n            ├── tauri-plugin-dialog v2.8.2 (*)\n            └── tauri-plugin-fs v2.7.0\n                └── tauri-plugin-dialog v2.8.2 (*)\n",
+            "stderr": ""
+          },
+          "binaryLinkageVerified": false
+        },
+        "aarch64-linux-android": {
+          "classification": "not-in-selected-target-graph",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i dispatch2@0.3.1 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": "warning: nothing to print.\n\nTo find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.\n"
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i dispatch2@0.3.1 -e normal,build",
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": "warning: nothing to print.\n\nTo find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.\n"
+          },
+          "binaryLinkageVerified": false
+        }
+      }
+    },
+    {
+      "key": "cargo:dtoa-short@0.3.5",
+      "name": "dtoa-short",
+      "version": "0.3.5",
+      "noticeReview": false,
+      "mplSourceBundled": true,
+      "targets": {
+        "aarch64-apple-darwin": {
+          "classification": "runtime-dependency-candidate",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i dtoa-short@0.3.5 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "dtoa-short v0.3.5\n└── cssparser v0.37.0\n    ├── dom_query v0.28.0\n    │   └── tauri-utils v2.10.1\n    │       ├── tauri v2.12.3\n    │       │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │       │   ├── tauri-plugin-dialog v2.8.2\n    │       │   │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │       │   └── tauri-plugin-fs v2.7.0\n    │       │       └── tauri-plugin-dialog v2.8.2 (*)\n    │       ├── tauri-runtime v2.12.1\n    │       │   ├── tauri v2.12.3 (*)\n    │       │   └── tauri-runtime-wry v2.12.1\n    │       │       └── tauri v2.12.3 (*)\n    │       └── tauri-runtime-wry v2.12.1 (*)\n    └── selectors v0.38.0\n        └── dom_query v0.28.0 (*)\n",
+            "stderr": ""
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i dtoa-short@0.3.5 -e normal,build",
+            "exitCode": 0,
+            "stdout": "dtoa-short v0.3.5\n└── cssparser v0.37.0\n    ├── dom_query v0.28.0\n    │   └── tauri-utils v2.10.1\n    │       ├── tauri-build v2.7.2\n    │       │   [build-dependencies]\n    │       │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │       │   └── tauri v2.12.3\n    │       │       ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │       │       ├── tauri-plugin-dialog v2.8.2\n    │       │       │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │       │       └── tauri-plugin-fs v2.7.0\n    │       │           └── tauri-plugin-dialog v2.8.2 (*)\n    │       ├── tauri-codegen v2.7.2\n    │       │   └── tauri-macros v2.7.2 (proc-macro)\n    │       │       └── tauri v2.12.3 (*)\n    │       ├── tauri-macros v2.7.2 (proc-macro) (*)\n    │       └── tauri-plugin v2.7.1\n    │           [build-dependencies]\n    │           ├── tauri-plugin-dialog v2.8.2 (*)\n    │           └── tauri-plugin-fs v2.7.0 (*)\n    │       [build-dependencies]\n    │       ├── tauri v2.12.3 (*)\n    │       └── tauri-plugin-fs v2.7.0 (*)\n    └── selectors v0.38.0\n        └── dom_query v0.28.0 (*)\n\ndtoa-short v0.3.5\n└── cssparser v0.37.0\n    ├── dom_query v0.28.0\n    │   └── tauri-utils v2.10.1\n    │       ├── tauri v2.12.3 (*)\n    │       ├── tauri-runtime v2.12.1\n    │       │   ├── tauri v2.12.3 (*)\n    │       │   └── tauri-runtime-wry v2.12.1\n    │       │       └── tauri v2.12.3 (*)\n    │       └── tauri-runtime-wry v2.12.1 (*)\n    └── selectors v0.38.0\n        └── dom_query v0.28.0 (*)\n",
+            "stderr": ""
+          },
+          "binaryLinkageVerified": false
+        },
+        "aarch64-linux-android": {
+          "classification": "runtime-dependency-candidate",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i dtoa-short@0.3.5 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "dtoa-short v0.3.5\n└── cssparser v0.37.0\n    ├── dom_query v0.28.0\n    │   ├── tauri-utils v2.10.1\n    │   │   ├── tauri v2.12.3\n    │   │   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   │   │   ├── tauri-plugin-dialog v2.8.2\n    │   │   │   │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   │   │   └── tauri-plugin-fs v2.7.0\n    │   │   │       └── tauri-plugin-dialog v2.8.2 (*)\n    │   │   ├── tauri-runtime v2.12.1\n    │   │   │   ├── tauri v2.12.3 (*)\n    │   │   │   └── tauri-runtime-wry v2.12.1\n    │   │   │       └── tauri v2.12.3 (*)\n    │   │   └── tauri-runtime-wry v2.12.1 (*)\n    │   └── wry v0.57.0\n    │       └── tauri-runtime-wry v2.12.1 (*)\n    └── selectors v0.38.0\n        └── dom_query v0.28.0 (*)\n",
+            "stderr": ""
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i dtoa-short@0.3.5 -e normal,build",
+            "exitCode": 0,
+            "stdout": "dtoa-short v0.3.5\n└── cssparser v0.37.0\n    ├── dom_query v0.28.0\n    │   └── tauri-utils v2.10.1\n    │       ├── tauri-build v2.7.2\n    │       │   [build-dependencies]\n    │       │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │       │   └── tauri v2.12.3\n    │       │       ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │       │       ├── tauri-plugin-dialog v2.8.2\n    │       │       │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │       │       └── tauri-plugin-fs v2.7.0\n    │       │           └── tauri-plugin-dialog v2.8.2 (*)\n    │       ├── tauri-codegen v2.7.2\n    │       │   └── tauri-macros v2.7.2 (proc-macro)\n    │       │       └── tauri v2.12.3 (*)\n    │       ├── tauri-macros v2.7.2 (proc-macro) (*)\n    │       └── tauri-plugin v2.7.1\n    │           [build-dependencies]\n    │           ├── tauri-plugin-dialog v2.8.2 (*)\n    │           └── tauri-plugin-fs v2.7.0 (*)\n    │       [build-dependencies]\n    │       ├── tauri v2.12.3 (*)\n    │       └── tauri-plugin-fs v2.7.0 (*)\n    └── selectors v0.38.0\n        └── dom_query v0.28.0 (*)\n\ndtoa-short v0.3.5\n└── cssparser v0.37.0\n    ├── dom_query v0.28.0\n    │   ├── tauri-utils v2.10.1\n    │   │   ├── tauri v2.12.3 (*)\n    │   │   ├── tauri-runtime v2.12.1\n    │   │   │   ├── tauri v2.12.3 (*)\n    │   │   │   └── tauri-runtime-wry v2.12.1\n    │   │   │       └── tauri v2.12.3 (*)\n    │   │   └── tauri-runtime-wry v2.12.1 (*)\n    │   └── wry v0.57.0\n    │       └── tauri-runtime-wry v2.12.1 (*)\n    └── selectors v0.38.0\n        └── dom_query v0.28.0 (*)\n",
+            "stderr": ""
+          },
+          "binaryLinkageVerified": false
+        }
+      }
+    },
+    {
+      "key": "cargo:objc2@0.6.5",
+      "name": "objc2",
+      "version": "0.6.5",
+      "noticeReview": true,
+      "mplSourceBundled": false,
+      "targets": {
+        "aarch64-apple-darwin": {
+          "classification": "runtime-dependency-candidate",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i objc2@0.6.5 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "objc2 v0.6.5\n├── block2 v0.6.2\n│   ├── dispatch2 v0.3.1\n│   │   ├── rfd v0.16.0\n│   │   │   └── tauri-plugin-dialog v2.8.2\n│   │   │       └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │   └── tao v0.37.2\n│   │       └── tauri-runtime-wry v2.12.1\n│   │           └── tauri v2.12.3\n│   │               ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │               ├── tauri-plugin-dialog v2.8.2 (*)\n│   │               └── tauri-plugin-fs v2.7.0\n│   │                   └── tauri-plugin-dialog v2.8.2 (*)\n│   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── objc2-app-kit v0.3.2\n│   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │   ├── muda v0.20.0\n│   │   │   └── tauri v2.12.3 (*)\n│   │   ├── objc2-pdf-kit v0.3.2\n│   │   │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │   ├── objc2-web-kit v0.3.2\n│   │   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │   │   ├── tauri v2.12.3 (*)\n│   │   │   ├── tauri-runtime v2.12.1\n│   │   │   │   ├── tauri v2.12.3 (*)\n│   │   │   │   └── tauri-runtime-wry v2.12.1 (*)\n│   │   │   └── wry v0.57.0\n│   │   │       └── tauri-runtime-wry v2.12.1 (*)\n│   │   ├── rfd v0.16.0 (*)\n│   │   ├── tao v0.37.2 (*)\n│   │   ├── tauri v2.12.3 (*)\n│   │   ├── tauri-runtime-wry v2.12.1 (*)\n│   │   ├── window-vibrancy v0.8.1\n│   │   │   └── tauri v2.12.3 (*)\n│   │   └── wry v0.57.0 (*)\n│   ├── objc2-foundation v0.3.2\n│   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │   ├── muda v0.20.0 (*)\n│   │   ├── objc2-app-kit v0.3.2 (*)\n│   │   ├── objc2-pdf-kit v0.3.2 (*)\n│   │   ├── objc2-quartz-core v0.3.2\n│   │   │   ├── objc2-app-kit v0.3.2 (*)\n│   │   │   └── window-vibrancy v0.8.1 (*)\n│   │   ├── objc2-web-kit v0.3.2 (*)\n│   │   ├── rfd v0.16.0 (*)\n│   │   ├── tao v0.37.2 (*)\n│   │   ├── tauri v2.12.3 (*)\n│   │   ├── window-vibrancy v0.8.1 (*)\n│   │   └── wry v0.57.0 (*)\n│   ├── objc2-web-kit v0.3.2 (*)\n│   ├── rfd v0.16.0 (*)\n│   ├── tao v0.37.2 (*)\n│   └── wry v0.57.0 (*)\n├── dispatch2 v0.3.1 (*)\n├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n├── muda v0.20.0 (*)\n├── objc2-app-kit v0.3.2 (*)\n├── objc2-core-foundation v0.3.2\n│   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── muda v0.20.0 (*)\n│   ├── objc2-app-kit v0.3.2 (*)\n│   ├── objc2-core-graphics v0.3.2\n│   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │   ├── objc2-app-kit v0.3.2 (*)\n│   │   └── objc2-pdf-kit v0.3.2 (*)\n│   ├── objc2-foundation v0.3.2 (*)\n│   ├── objc2-quartz-core v0.3.2 (*)\n│   ├── objc2-web-kit v0.3.2 (*)\n│   ├── rfd v0.16.0 (*)\n│   ├── window-vibrancy v0.8.1 (*)\n│   └── wry v0.57.0 (*)\n├── objc2-core-graphics v0.3.2 (*)\n├── objc2-foundation v0.3.2 (*)\n├── objc2-pdf-kit v0.3.2 (*)\n├── objc2-quartz-core v0.3.2 (*)\n├── objc2-web-kit v0.3.2 (*)\n├── rfd v0.16.0 (*)\n├── tao v0.37.2 (*)\n├── tauri v2.12.3 (*)\n├── tauri-runtime v2.12.1 (*)\n├── tauri-runtime-wry v2.12.1 (*)\n├── window-vibrancy v0.8.1 (*)\n└── wry v0.57.0 (*)\n",
+            "stderr": ""
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i objc2@0.6.5 -e normal,build",
+            "exitCode": 0,
+            "stdout": "objc2 v0.6.5\n├── block2 v0.6.2\n│   ├── dispatch2 v0.3.1\n│   │   ├── rfd v0.16.0\n│   │   │   └── tauri-plugin-dialog v2.8.2\n│   │   │       └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │   └── tao v0.37.2\n│   │       └── tauri-runtime-wry v2.12.1\n│   │           └── tauri v2.12.3\n│   │               ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │               ├── tauri-plugin-dialog v2.8.2 (*)\n│   │               └── tauri-plugin-fs v2.7.0\n│   │                   └── tauri-plugin-dialog v2.8.2 (*)\n│   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── objc2-app-kit v0.3.2\n│   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │   ├── muda v0.20.0\n│   │   │   └── tauri v2.12.3 (*)\n│   │   ├── objc2-pdf-kit v0.3.2\n│   │   │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │   ├── objc2-web-kit v0.3.2\n│   │   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │   │   ├── tauri v2.12.3 (*)\n│   │   │   ├── tauri-runtime v2.12.1\n│   │   │   │   ├── tauri v2.12.3 (*)\n│   │   │   │   └── tauri-runtime-wry v2.12.1 (*)\n│   │   │   └── wry v0.57.0\n│   │   │       └── tauri-runtime-wry v2.12.1 (*)\n│   │   ├── rfd v0.16.0 (*)\n│   │   ├── tao v0.37.2 (*)\n│   │   ├── tauri v2.12.3 (*)\n│   │   ├── tauri-runtime-wry v2.12.1 (*)\n│   │   ├── window-vibrancy v0.8.1\n│   │   │   └── tauri v2.12.3 (*)\n│   │   └── wry v0.57.0 (*)\n│   ├── objc2-foundation v0.3.2\n│   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │   ├── muda v0.20.0 (*)\n│   │   ├── objc2-app-kit v0.3.2 (*)\n│   │   ├── objc2-pdf-kit v0.3.2 (*)\n│   │   ├── objc2-quartz-core v0.3.2\n│   │   │   ├── objc2-app-kit v0.3.2 (*)\n│   │   │   └── window-vibrancy v0.8.1 (*)\n│   │   ├── objc2-web-kit v0.3.2 (*)\n│   │   ├── rfd v0.16.0 (*)\n│   │   ├── tao v0.37.2 (*)\n│   │   ├── tauri v2.12.3 (*)\n│   │   ├── window-vibrancy v0.8.1 (*)\n│   │   └── wry v0.57.0 (*)\n│   ├── objc2-web-kit v0.3.2 (*)\n│   ├── rfd v0.16.0 (*)\n│   ├── tao v0.37.2 (*)\n│   └── wry v0.57.0 (*)\n├── dispatch2 v0.3.1 (*)\n├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n├── muda v0.20.0 (*)\n├── objc2-app-kit v0.3.2 (*)\n├── objc2-core-foundation v0.3.2\n│   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── muda v0.20.0 (*)\n│   ├── objc2-app-kit v0.3.2 (*)\n│   ├── objc2-core-graphics v0.3.2\n│   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │   ├── objc2-app-kit v0.3.2 (*)\n│   │   └── objc2-pdf-kit v0.3.2 (*)\n│   ├── objc2-foundation v0.3.2 (*)\n│   ├── objc2-quartz-core v0.3.2 (*)\n│   ├── objc2-web-kit v0.3.2 (*)\n│   ├── rfd v0.16.0 (*)\n│   ├── window-vibrancy v0.8.1 (*)\n│   └── wry v0.57.0 (*)\n├── objc2-core-graphics v0.3.2 (*)\n├── objc2-foundation v0.3.2 (*)\n├── objc2-pdf-kit v0.3.2 (*)\n├── objc2-quartz-core v0.3.2 (*)\n├── objc2-web-kit v0.3.2 (*)\n├── rfd v0.16.0 (*)\n├── tao v0.37.2 (*)\n├── tauri v2.12.3 (*)\n├── tauri-runtime v2.12.1 (*)\n├── tauri-runtime-wry v2.12.1 (*)\n├── window-vibrancy v0.8.1 (*)\n└── wry v0.57.0 (*)\n\nobjc2 v0.6.5\n└── objc2-foundation v0.3.2\n    [build-dependencies]\n    └── wry v0.57.0 (*)\n",
+            "stderr": ""
+          },
+          "binaryLinkageVerified": false
+        },
+        "aarch64-linux-android": {
+          "classification": "host-build-or-procedural-macro",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i objc2@0.6.5 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": "warning: nothing to print.\n\nTo find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.\n"
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i objc2@0.6.5 -e normal,build",
+            "exitCode": 0,
+            "stdout": "objc2 v0.6.5\n└── objc2-foundation v0.3.2\n    [build-dependencies]\n    └── wry v0.57.0\n        └── tauri-runtime-wry v2.12.1\n            └── tauri v2.12.3\n                ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n                ├── tauri-plugin-dialog v2.8.2\n                │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n                └── tauri-plugin-fs v2.7.0\n                    └── tauri-plugin-dialog v2.8.2 (*)\n",
+            "stderr": ""
+          },
+          "binaryLinkageVerified": false
+        }
+      }
+    },
+    {
+      "key": "cargo:objc2-app-kit@0.3.2",
+      "name": "objc2-app-kit",
+      "version": "0.3.2",
+      "noticeReview": true,
+      "mplSourceBundled": false,
+      "targets": {
+        "aarch64-apple-darwin": {
+          "classification": "runtime-dependency-candidate",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i objc2-app-kit@0.3.2 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "objc2-app-kit v0.3.2\n├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n├── muda v0.20.0\n│   └── tauri v2.12.3\n│       ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│       ├── tauri-plugin-dialog v2.8.2\n│       │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│       └── tauri-plugin-fs v2.7.0\n│           └── tauri-plugin-dialog v2.8.2 (*)\n├── objc2-pdf-kit v0.3.2\n│   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n├── objc2-web-kit v0.3.2\n│   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── tauri v2.12.3 (*)\n│   ├── tauri-runtime v2.12.1\n│   │   ├── tauri v2.12.3 (*)\n│   │   └── tauri-runtime-wry v2.12.1\n│   │       └── tauri v2.12.3 (*)\n│   └── wry v0.57.0\n│       └── tauri-runtime-wry v2.12.1 (*)\n├── rfd v0.16.0\n│   └── tauri-plugin-dialog v2.8.2 (*)\n├── tao v0.37.2\n│   └── tauri-runtime-wry v2.12.1 (*)\n├── tauri v2.12.3 (*)\n├── tauri-runtime-wry v2.12.1 (*)\n├── window-vibrancy v0.8.1\n│   └── tauri v2.12.3 (*)\n└── wry v0.57.0 (*)\n",
+            "stderr": ""
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i objc2-app-kit@0.3.2 -e normal,build",
+            "exitCode": 0,
+            "stdout": "objc2-app-kit v0.3.2\n├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n├── muda v0.20.0\n│   └── tauri v2.12.3\n│       ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│       ├── tauri-plugin-dialog v2.8.2\n│       │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│       └── tauri-plugin-fs v2.7.0\n│           └── tauri-plugin-dialog v2.8.2 (*)\n├── objc2-pdf-kit v0.3.2\n│   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n├── objc2-web-kit v0.3.2\n│   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── tauri v2.12.3 (*)\n│   ├── tauri-runtime v2.12.1\n│   │   ├── tauri v2.12.3 (*)\n│   │   └── tauri-runtime-wry v2.12.1\n│   │       └── tauri v2.12.3 (*)\n│   └── wry v0.57.0\n│       └── tauri-runtime-wry v2.12.1 (*)\n├── rfd v0.16.0\n│   └── tauri-plugin-dialog v2.8.2 (*)\n├── tao v0.37.2\n│   └── tauri-runtime-wry v2.12.1 (*)\n├── tauri v2.12.3 (*)\n├── tauri-runtime-wry v2.12.1 (*)\n├── window-vibrancy v0.8.1\n│   └── tauri v2.12.3 (*)\n└── wry v0.57.0 (*)\n",
+            "stderr": ""
+          },
+          "binaryLinkageVerified": false
+        },
+        "aarch64-linux-android": {
+          "classification": "not-in-selected-target-graph",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i objc2-app-kit@0.3.2 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": "warning: nothing to print.\n\nTo find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.\n"
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i objc2-app-kit@0.3.2 -e normal,build",
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": "warning: nothing to print.\n\nTo find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.\n"
+          },
+          "binaryLinkageVerified": false
+        }
+      }
+    },
+    {
+      "key": "cargo:objc2-core-foundation@0.3.2",
+      "name": "objc2-core-foundation",
+      "version": "0.3.2",
+      "noticeReview": true,
+      "mplSourceBundled": false,
+      "targets": {
+        "aarch64-apple-darwin": {
+          "classification": "runtime-dependency-candidate",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i objc2-core-foundation@0.3.2 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "objc2-core-foundation v0.3.2\n├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n├── muda v0.20.0\n│   └── tauri v2.12.3\n│       ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│       ├── tauri-plugin-dialog v2.8.2\n│       │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│       └── tauri-plugin-fs v2.7.0\n│           └── tauri-plugin-dialog v2.8.2 (*)\n├── objc2-app-kit v0.3.2\n│   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── muda v0.20.0 (*)\n│   ├── objc2-pdf-kit v0.3.2\n│   │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── objc2-web-kit v0.3.2\n│   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │   ├── tauri v2.12.3 (*)\n│   │   ├── tauri-runtime v2.12.1\n│   │   │   ├── tauri v2.12.3 (*)\n│   │   │   └── tauri-runtime-wry v2.12.1\n│   │   │       └── tauri v2.12.3 (*)\n│   │   └── wry v0.57.0\n│   │       └── tauri-runtime-wry v2.12.1 (*)\n│   ├── rfd v0.16.0\n│   │   └── tauri-plugin-dialog v2.8.2 (*)\n│   ├── tao v0.37.2\n│   │   └── tauri-runtime-wry v2.12.1 (*)\n│   ├── tauri v2.12.3 (*)\n│   ├── tauri-runtime-wry v2.12.1 (*)\n│   ├── window-vibrancy v0.8.1\n│   │   └── tauri v2.12.3 (*)\n│   └── wry v0.57.0 (*)\n├── objc2-core-graphics v0.3.2\n│   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── objc2-app-kit v0.3.2 (*)\n│   └── objc2-pdf-kit v0.3.2 (*)\n├── objc2-foundation v0.3.2\n│   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── muda v0.20.0 (*)\n│   ├── objc2-app-kit v0.3.2 (*)\n│   ├── objc2-pdf-kit v0.3.2 (*)\n│   ├── objc2-quartz-core v0.3.2\n│   │   ├── objc2-app-kit v0.3.2 (*)\n│   │   └── window-vibrancy v0.8.1 (*)\n│   ├── objc2-web-kit v0.3.2 (*)\n│   ├── rfd v0.16.0 (*)\n│   ├── tao v0.37.2 (*)\n│   ├── tauri v2.12.3 (*)\n│   ├── window-vibrancy v0.8.1 (*)\n│   └── wry v0.57.0 (*)\n├── objc2-quartz-core v0.3.2 (*)\n├── objc2-web-kit v0.3.2 (*)\n├── rfd v0.16.0 (*)\n├── window-vibrancy v0.8.1 (*)\n└── wry v0.57.0 (*)\n",
+            "stderr": ""
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i objc2-core-foundation@0.3.2 -e normal,build",
+            "exitCode": 0,
+            "stdout": "objc2-core-foundation v0.3.2\n├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n├── muda v0.20.0\n│   └── tauri v2.12.3\n│       ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│       ├── tauri-plugin-dialog v2.8.2\n│       │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│       └── tauri-plugin-fs v2.7.0\n│           └── tauri-plugin-dialog v2.8.2 (*)\n├── objc2-app-kit v0.3.2\n│   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── muda v0.20.0 (*)\n│   ├── objc2-pdf-kit v0.3.2\n│   │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── objc2-web-kit v0.3.2\n│   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │   ├── tauri v2.12.3 (*)\n│   │   ├── tauri-runtime v2.12.1\n│   │   │   ├── tauri v2.12.3 (*)\n│   │   │   └── tauri-runtime-wry v2.12.1\n│   │   │       └── tauri v2.12.3 (*)\n│   │   └── wry v0.57.0\n│   │       └── tauri-runtime-wry v2.12.1 (*)\n│   ├── rfd v0.16.0\n│   │   └── tauri-plugin-dialog v2.8.2 (*)\n│   ├── tao v0.37.2\n│   │   └── tauri-runtime-wry v2.12.1 (*)\n│   ├── tauri v2.12.3 (*)\n│   ├── tauri-runtime-wry v2.12.1 (*)\n│   ├── window-vibrancy v0.8.1\n│   │   └── tauri v2.12.3 (*)\n│   └── wry v0.57.0 (*)\n├── objc2-core-graphics v0.3.2\n│   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── objc2-app-kit v0.3.2 (*)\n│   └── objc2-pdf-kit v0.3.2 (*)\n├── objc2-foundation v0.3.2\n│   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── muda v0.20.0 (*)\n│   ├── objc2-app-kit v0.3.2 (*)\n│   ├── objc2-pdf-kit v0.3.2 (*)\n│   ├── objc2-quartz-core v0.3.2\n│   │   ├── objc2-app-kit v0.3.2 (*)\n│   │   └── window-vibrancy v0.8.1 (*)\n│   ├── objc2-web-kit v0.3.2 (*)\n│   ├── rfd v0.16.0 (*)\n│   ├── tao v0.37.2 (*)\n│   ├── tauri v2.12.3 (*)\n│   ├── window-vibrancy v0.8.1 (*)\n│   └── wry v0.57.0 (*)\n├── objc2-quartz-core v0.3.2 (*)\n├── objc2-web-kit v0.3.2 (*)\n├── rfd v0.16.0 (*)\n├── window-vibrancy v0.8.1 (*)\n└── wry v0.57.0 (*)\n",
+            "stderr": ""
+          },
+          "binaryLinkageVerified": false
+        },
+        "aarch64-linux-android": {
+          "classification": "not-in-selected-target-graph",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i objc2-core-foundation@0.3.2 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": "warning: nothing to print.\n\nTo find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.\n"
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i objc2-core-foundation@0.3.2 -e normal,build",
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": "warning: nothing to print.\n\nTo find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.\n"
+          },
+          "binaryLinkageVerified": false
+        }
+      }
+    },
+    {
+      "key": "cargo:objc2-core-graphics@0.3.2",
+      "name": "objc2-core-graphics",
+      "version": "0.3.2",
+      "noticeReview": true,
+      "mplSourceBundled": false,
+      "targets": {
+        "aarch64-apple-darwin": {
+          "classification": "runtime-dependency-candidate",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i objc2-core-graphics@0.3.2 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "objc2-core-graphics v0.3.2\n├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n├── objc2-app-kit v0.3.2\n│   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── muda v0.20.0\n│   │   └── tauri v2.12.3\n│   │       ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │       ├── tauri-plugin-dialog v2.8.2\n│   │       │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │       └── tauri-plugin-fs v2.7.0\n│   │           └── tauri-plugin-dialog v2.8.2 (*)\n│   ├── objc2-pdf-kit v0.3.2\n│   │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── objc2-web-kit v0.3.2\n│   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │   ├── tauri v2.12.3 (*)\n│   │   ├── tauri-runtime v2.12.1\n│   │   │   ├── tauri v2.12.3 (*)\n│   │   │   └── tauri-runtime-wry v2.12.1\n│   │   │       └── tauri v2.12.3 (*)\n│   │   └── wry v0.57.0\n│   │       └── tauri-runtime-wry v2.12.1 (*)\n│   ├── rfd v0.16.0\n│   │   └── tauri-plugin-dialog v2.8.2 (*)\n│   ├── tao v0.37.2\n│   │   └── tauri-runtime-wry v2.12.1 (*)\n│   ├── tauri v2.12.3 (*)\n│   ├── tauri-runtime-wry v2.12.1 (*)\n│   ├── window-vibrancy v0.8.1\n│   │   └── tauri v2.12.3 (*)\n│   └── wry v0.57.0 (*)\n└── objc2-pdf-kit v0.3.2 (*)\n",
+            "stderr": ""
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i objc2-core-graphics@0.3.2 -e normal,build",
+            "exitCode": 0,
+            "stdout": "objc2-core-graphics v0.3.2\n├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n├── objc2-app-kit v0.3.2\n│   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── muda v0.20.0\n│   │   └── tauri v2.12.3\n│   │       ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │       ├── tauri-plugin-dialog v2.8.2\n│   │       │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │       └── tauri-plugin-fs v2.7.0\n│   │           └── tauri-plugin-dialog v2.8.2 (*)\n│   ├── objc2-pdf-kit v0.3.2\n│   │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── objc2-web-kit v0.3.2\n│   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │   ├── tauri v2.12.3 (*)\n│   │   ├── tauri-runtime v2.12.1\n│   │   │   ├── tauri v2.12.3 (*)\n│   │   │   └── tauri-runtime-wry v2.12.1\n│   │   │       └── tauri v2.12.3 (*)\n│   │   └── wry v0.57.0\n│   │       └── tauri-runtime-wry v2.12.1 (*)\n│   ├── rfd v0.16.0\n│   │   └── tauri-plugin-dialog v2.8.2 (*)\n│   ├── tao v0.37.2\n│   │   └── tauri-runtime-wry v2.12.1 (*)\n│   ├── tauri v2.12.3 (*)\n│   ├── tauri-runtime-wry v2.12.1 (*)\n│   ├── window-vibrancy v0.8.1\n│   │   └── tauri v2.12.3 (*)\n│   └── wry v0.57.0 (*)\n└── objc2-pdf-kit v0.3.2 (*)\n",
+            "stderr": ""
+          },
+          "binaryLinkageVerified": false
+        },
+        "aarch64-linux-android": {
+          "classification": "not-in-selected-target-graph",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i objc2-core-graphics@0.3.2 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": "warning: nothing to print.\n\nTo find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.\n"
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i objc2-core-graphics@0.3.2 -e normal,build",
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": "warning: nothing to print.\n\nTo find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.\n"
+          },
+          "binaryLinkageVerified": false
+        }
+      }
+    },
+    {
+      "key": "cargo:objc2-encode@4.1.0",
+      "name": "objc2-encode",
+      "version": "4.1.0",
+      "noticeReview": true,
+      "mplSourceBundled": false,
+      "targets": {
+        "aarch64-apple-darwin": {
+          "classification": "runtime-dependency-candidate",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i objc2-encode@4.1.0 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "objc2-encode v4.1.0\n└── objc2 v0.6.5\n    ├── block2 v0.6.2\n    │   ├── dispatch2 v0.3.1\n    │   │   ├── rfd v0.16.0\n    │   │   │   └── tauri-plugin-dialog v2.8.2\n    │   │   │       └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   │   └── tao v0.37.2\n    │   │       └── tauri-runtime-wry v2.12.1\n    │   │           └── tauri v2.12.3\n    │   │               ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   │               ├── tauri-plugin-dialog v2.8.2 (*)\n    │   │               └── tauri-plugin-fs v2.7.0\n    │   │                   └── tauri-plugin-dialog v2.8.2 (*)\n    │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   ├── objc2-app-kit v0.3.2\n    │   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   │   ├── muda v0.20.0\n    │   │   │   └── tauri v2.12.3 (*)\n    │   │   ├── objc2-pdf-kit v0.3.2\n    │   │   │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   │   ├── objc2-web-kit v0.3.2\n    │   │   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   │   │   ├── tauri v2.12.3 (*)\n    │   │   │   ├── tauri-runtime v2.12.1\n    │   │   │   │   ├── tauri v2.12.3 (*)\n    │   │   │   │   └── tauri-runtime-wry v2.12.1 (*)\n    │   │   │   └── wry v0.57.0\n    │   │   │       └── tauri-runtime-wry v2.12.1 (*)\n    │   │   ├── rfd v0.16.0 (*)\n    │   │   ├── tao v0.37.2 (*)\n    │   │   ├── tauri v2.12.3 (*)\n    │   │   ├── tauri-runtime-wry v2.12.1 (*)\n    │   │   ├── window-vibrancy v0.8.1\n    │   │   │   └── tauri v2.12.3 (*)\n    │   │   └── wry v0.57.0 (*)\n    │   ├── objc2-foundation v0.3.2\n    │   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   │   ├── muda v0.20.0 (*)\n    │   │   ├── objc2-app-kit v0.3.2 (*)\n    │   │   ├── objc2-pdf-kit v0.3.2 (*)\n    │   │   ├── objc2-quartz-core v0.3.2\n    │   │   │   ├── objc2-app-kit v0.3.2 (*)\n    │   │   │   └── window-vibrancy v0.8.1 (*)\n    │   │   ├── objc2-web-kit v0.3.2 (*)\n    │   │   ├── rfd v0.16.0 (*)\n    │   │   ├── tao v0.37.2 (*)\n    │   │   ├── tauri v2.12.3 (*)\n    │   │   ├── window-vibrancy v0.8.1 (*)\n    │   │   └── wry v0.57.0 (*)\n    │   ├── objc2-web-kit v0.3.2 (*)\n    │   ├── rfd v0.16.0 (*)\n    │   ├── tao v0.37.2 (*)\n    │   └── wry v0.57.0 (*)\n    ├── dispatch2 v0.3.1 (*)\n    ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    ├── muda v0.20.0 (*)\n    ├── objc2-app-kit v0.3.2 (*)\n    ├── objc2-core-foundation v0.3.2\n    │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   ├── muda v0.20.0 (*)\n    │   ├── objc2-app-kit v0.3.2 (*)\n    │   ├── objc2-core-graphics v0.3.2\n    │   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   │   ├── objc2-app-kit v0.3.2 (*)\n    │   │   └── objc2-pdf-kit v0.3.2 (*)\n    │   ├── objc2-foundation v0.3.2 (*)\n    │   ├── objc2-quartz-core v0.3.2 (*)\n    │   ├── objc2-web-kit v0.3.2 (*)\n    │   ├── rfd v0.16.0 (*)\n    │   ├── window-vibrancy v0.8.1 (*)\n    │   └── wry v0.57.0 (*)\n    ├── objc2-core-graphics v0.3.2 (*)\n    ├── objc2-foundation v0.3.2 (*)\n    ├── objc2-pdf-kit v0.3.2 (*)\n    ├── objc2-quartz-core v0.3.2 (*)\n    ├── objc2-web-kit v0.3.2 (*)\n    ├── rfd v0.16.0 (*)\n    ├── tao v0.37.2 (*)\n    ├── tauri v2.12.3 (*)\n    ├── tauri-runtime v2.12.1 (*)\n    ├── tauri-runtime-wry v2.12.1 (*)\n    ├── window-vibrancy v0.8.1 (*)\n    └── wry v0.57.0 (*)\n",
+            "stderr": ""
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i objc2-encode@4.1.0 -e normal,build",
+            "exitCode": 0,
+            "stdout": "objc2-encode v4.1.0\n└── objc2 v0.6.5\n    └── objc2-foundation v0.3.2\n        [build-dependencies]\n        └── wry v0.57.0\n            └── tauri-runtime-wry v2.12.1\n                └── tauri v2.12.3\n                    ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n                    ├── tauri-plugin-dialog v2.8.2\n                    │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n                    └── tauri-plugin-fs v2.7.0\n                        └── tauri-plugin-dialog v2.8.2 (*)\n\nobjc2-encode v4.1.0\n└── objc2 v0.6.5\n    ├── block2 v0.6.2\n    │   ├── dispatch2 v0.3.1\n    │   │   ├── rfd v0.16.0\n    │   │   │   └── tauri-plugin-dialog v2.8.2 (*)\n    │   │   └── tao v0.37.2\n    │   │       └── tauri-runtime-wry v2.12.1 (*)\n    │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   ├── objc2-app-kit v0.3.2\n    │   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   │   ├── muda v0.20.0\n    │   │   │   └── tauri v2.12.3 (*)\n    │   │   ├── objc2-pdf-kit v0.3.2\n    │   │   │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   │   ├── objc2-web-kit v0.3.2\n    │   │   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   │   │   ├── tauri v2.12.3 (*)\n    │   │   │   ├── tauri-runtime v2.12.1\n    │   │   │   │   ├── tauri v2.12.3 (*)\n    │   │   │   │   └── tauri-runtime-wry v2.12.1 (*)\n    │   │   │   └── wry v0.57.0 (*)\n    │   │   ├── rfd v0.16.0 (*)\n    │   │   ├── tao v0.37.2 (*)\n    │   │   ├── tauri v2.12.3 (*)\n    │   │   ├── tauri-runtime-wry v2.12.1 (*)\n    │   │   ├── window-vibrancy v0.8.1\n    │   │   │   └── tauri v2.12.3 (*)\n    │   │   └── wry v0.57.0 (*)\n    │   ├── objc2-foundation v0.3.2\n    │   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   │   ├── muda v0.20.0 (*)\n    │   │   ├── objc2-app-kit v0.3.2 (*)\n    │   │   ├── objc2-pdf-kit v0.3.2 (*)\n    │   │   ├── objc2-quartz-core v0.3.2\n    │   │   │   ├── objc2-app-kit v0.3.2 (*)\n    │   │   │   └── window-vibrancy v0.8.1 (*)\n    │   │   ├── objc2-web-kit v0.3.2 (*)\n    │   │   ├── rfd v0.16.0 (*)\n    │   │   ├── tao v0.37.2 (*)\n    │   │   ├── tauri v2.12.3 (*)\n    │   │   ├── window-vibrancy v0.8.1 (*)\n    │   │   └── wry v0.57.0 (*)\n    │   ├── objc2-web-kit v0.3.2 (*)\n    │   ├── rfd v0.16.0 (*)\n    │   ├── tao v0.37.2 (*)\n    │   └── wry v0.57.0 (*)\n    ├── dispatch2 v0.3.1 (*)\n    ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    ├── muda v0.20.0 (*)\n    ├── objc2-app-kit v0.3.2 (*)\n    ├── objc2-core-foundation v0.3.2\n    │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   ├── muda v0.20.0 (*)\n    │   ├── objc2-app-kit v0.3.2 (*)\n    │   ├── objc2-core-graphics v0.3.2\n    │   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   │   ├── objc2-app-kit v0.3.2 (*)\n    │   │   └── objc2-pdf-kit v0.3.2 (*)\n    │   ├── objc2-foundation v0.3.2 (*)\n    │   ├── objc2-quartz-core v0.3.2 (*)\n    │   ├── objc2-web-kit v0.3.2 (*)\n    │   ├── rfd v0.16.0 (*)\n    │   ├── window-vibrancy v0.8.1 (*)\n    │   └── wry v0.57.0 (*)\n    ├── objc2-core-graphics v0.3.2 (*)\n    ├── objc2-foundation v0.3.2 (*)\n    ├── objc2-pdf-kit v0.3.2 (*)\n    ├── objc2-quartz-core v0.3.2 (*)\n    ├── objc2-web-kit v0.3.2 (*)\n    ├── rfd v0.16.0 (*)\n    ├── tao v0.37.2 (*)\n    ├── tauri v2.12.3 (*)\n    ├── tauri-runtime v2.12.1 (*)\n    ├── tauri-runtime-wry v2.12.1 (*)\n    ├── window-vibrancy v0.8.1 (*)\n    └── wry v0.57.0 (*)\n",
+            "stderr": ""
+          },
+          "binaryLinkageVerified": false
+        },
+        "aarch64-linux-android": {
+          "classification": "host-build-or-procedural-macro",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i objc2-encode@4.1.0 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": "warning: nothing to print.\n\nTo find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.\n"
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i objc2-encode@4.1.0 -e normal,build",
+            "exitCode": 0,
+            "stdout": "objc2-encode v4.1.0\n└── objc2 v0.6.5\n    └── objc2-foundation v0.3.2\n        [build-dependencies]\n        └── wry v0.57.0\n            └── tauri-runtime-wry v2.12.1\n                └── tauri v2.12.3\n                    ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n                    ├── tauri-plugin-dialog v2.8.2\n                    │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n                    └── tauri-plugin-fs v2.7.0\n                        └── tauri-plugin-dialog v2.8.2 (*)\n",
+            "stderr": ""
+          },
+          "binaryLinkageVerified": false
+        }
+      }
+    },
+    {
+      "key": "cargo:objc2-exception-helper@0.1.1",
+      "name": "objc2-exception-helper",
+      "version": "0.1.1",
+      "noticeReview": true,
+      "mplSourceBundled": false,
+      "targets": {
+        "aarch64-apple-darwin": {
+          "classification": "runtime-dependency-candidate",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i objc2-exception-helper@0.1.1 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "objc2-exception-helper v0.1.1\n└── objc2 v0.6.5\n    ├── block2 v0.6.2\n    │   ├── dispatch2 v0.3.1\n    │   │   ├── rfd v0.16.0\n    │   │   │   └── tauri-plugin-dialog v2.8.2\n    │   │   │       └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   │   └── tao v0.37.2\n    │   │       └── tauri-runtime-wry v2.12.1\n    │   │           └── tauri v2.12.3\n    │   │               ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   │               ├── tauri-plugin-dialog v2.8.2 (*)\n    │   │               └── tauri-plugin-fs v2.7.0\n    │   │                   └── tauri-plugin-dialog v2.8.2 (*)\n    │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   ├── objc2-app-kit v0.3.2\n    │   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   │   ├── muda v0.20.0\n    │   │   │   └── tauri v2.12.3 (*)\n    │   │   ├── objc2-pdf-kit v0.3.2\n    │   │   │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   │   ├── objc2-web-kit v0.3.2\n    │   │   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   │   │   ├── tauri v2.12.3 (*)\n    │   │   │   ├── tauri-runtime v2.12.1\n    │   │   │   │   ├── tauri v2.12.3 (*)\n    │   │   │   │   └── tauri-runtime-wry v2.12.1 (*)\n    │   │   │   └── wry v0.57.0\n    │   │   │       └── tauri-runtime-wry v2.12.1 (*)\n    │   │   ├── rfd v0.16.0 (*)\n    │   │   ├── tao v0.37.2 (*)\n    │   │   ├── tauri v2.12.3 (*)\n    │   │   ├── tauri-runtime-wry v2.12.1 (*)\n    │   │   ├── window-vibrancy v0.8.1\n    │   │   │   └── tauri v2.12.3 (*)\n    │   │   └── wry v0.57.0 (*)\n    │   ├── objc2-foundation v0.3.2\n    │   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   │   ├── muda v0.20.0 (*)\n    │   │   ├── objc2-app-kit v0.3.2 (*)\n    │   │   ├── objc2-pdf-kit v0.3.2 (*)\n    │   │   ├── objc2-quartz-core v0.3.2\n    │   │   │   ├── objc2-app-kit v0.3.2 (*)\n    │   │   │   └── window-vibrancy v0.8.1 (*)\n    │   │   ├── objc2-web-kit v0.3.2 (*)\n    │   │   ├── rfd v0.16.0 (*)\n    │   │   ├── tao v0.37.2 (*)\n    │   │   ├── tauri v2.12.3 (*)\n    │   │   ├── window-vibrancy v0.8.1 (*)\n    │   │   └── wry v0.57.0 (*)\n    │   ├── objc2-web-kit v0.3.2 (*)\n    │   ├── rfd v0.16.0 (*)\n    │   ├── tao v0.37.2 (*)\n    │   └── wry v0.57.0 (*)\n    ├── dispatch2 v0.3.1 (*)\n    ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    ├── muda v0.20.0 (*)\n    ├── objc2-app-kit v0.3.2 (*)\n    ├── objc2-core-foundation v0.3.2\n    │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   ├── muda v0.20.0 (*)\n    │   ├── objc2-app-kit v0.3.2 (*)\n    │   ├── objc2-core-graphics v0.3.2\n    │   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   │   ├── objc2-app-kit v0.3.2 (*)\n    │   │   └── objc2-pdf-kit v0.3.2 (*)\n    │   ├── objc2-foundation v0.3.2 (*)\n    │   ├── objc2-quartz-core v0.3.2 (*)\n    │   ├── objc2-web-kit v0.3.2 (*)\n    │   ├── rfd v0.16.0 (*)\n    │   ├── window-vibrancy v0.8.1 (*)\n    │   └── wry v0.57.0 (*)\n    ├── objc2-core-graphics v0.3.2 (*)\n    ├── objc2-foundation v0.3.2 (*)\n    ├── objc2-pdf-kit v0.3.2 (*)\n    ├── objc2-quartz-core v0.3.2 (*)\n    ├── objc2-web-kit v0.3.2 (*)\n    ├── rfd v0.16.0 (*)\n    ├── tao v0.37.2 (*)\n    ├── tauri v2.12.3 (*)\n    ├── tauri-runtime v2.12.1 (*)\n    ├── tauri-runtime-wry v2.12.1 (*)\n    ├── window-vibrancy v0.8.1 (*)\n    └── wry v0.57.0 (*)\n",
+            "stderr": ""
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i objc2-exception-helper@0.1.1 -e normal,build",
+            "exitCode": 0,
+            "stdout": "objc2-exception-helper v0.1.1\n└── objc2 v0.6.5\n    ├── block2 v0.6.2\n    │   ├── dispatch2 v0.3.1\n    │   │   ├── rfd v0.16.0\n    │   │   │   └── tauri-plugin-dialog v2.8.2\n    │   │   │       └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   │   └── tao v0.37.2\n    │   │       └── tauri-runtime-wry v2.12.1\n    │   │           └── tauri v2.12.3\n    │   │               ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   │               ├── tauri-plugin-dialog v2.8.2 (*)\n    │   │               └── tauri-plugin-fs v2.7.0\n    │   │                   └── tauri-plugin-dialog v2.8.2 (*)\n    │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   ├── objc2-app-kit v0.3.2\n    │   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   │   ├── muda v0.20.0\n    │   │   │   └── tauri v2.12.3 (*)\n    │   │   ├── objc2-pdf-kit v0.3.2\n    │   │   │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   │   ├── objc2-web-kit v0.3.2\n    │   │   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   │   │   ├── tauri v2.12.3 (*)\n    │   │   │   ├── tauri-runtime v2.12.1\n    │   │   │   │   ├── tauri v2.12.3 (*)\n    │   │   │   │   └── tauri-runtime-wry v2.12.1 (*)\n    │   │   │   └── wry v0.57.0\n    │   │   │       └── tauri-runtime-wry v2.12.1 (*)\n    │   │   ├── rfd v0.16.0 (*)\n    │   │   ├── tao v0.37.2 (*)\n    │   │   ├── tauri v2.12.3 (*)\n    │   │   ├── tauri-runtime-wry v2.12.1 (*)\n    │   │   ├── window-vibrancy v0.8.1\n    │   │   │   └── tauri v2.12.3 (*)\n    │   │   └── wry v0.57.0 (*)\n    │   ├── objc2-foundation v0.3.2\n    │   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   │   ├── muda v0.20.0 (*)\n    │   │   ├── objc2-app-kit v0.3.2 (*)\n    │   │   ├── objc2-pdf-kit v0.3.2 (*)\n    │   │   ├── objc2-quartz-core v0.3.2\n    │   │   │   ├── objc2-app-kit v0.3.2 (*)\n    │   │   │   └── window-vibrancy v0.8.1 (*)\n    │   │   ├── objc2-web-kit v0.3.2 (*)\n    │   │   ├── rfd v0.16.0 (*)\n    │   │   ├── tao v0.37.2 (*)\n    │   │   ├── tauri v2.12.3 (*)\n    │   │   ├── window-vibrancy v0.8.1 (*)\n    │   │   └── wry v0.57.0 (*)\n    │   ├── objc2-web-kit v0.3.2 (*)\n    │   ├── rfd v0.16.0 (*)\n    │   ├── tao v0.37.2 (*)\n    │   └── wry v0.57.0 (*)\n    ├── dispatch2 v0.3.1 (*)\n    ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    ├── muda v0.20.0 (*)\n    ├── objc2-app-kit v0.3.2 (*)\n    ├── objc2-core-foundation v0.3.2\n    │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   ├── muda v0.20.0 (*)\n    │   ├── objc2-app-kit v0.3.2 (*)\n    │   ├── objc2-core-graphics v0.3.2\n    │   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   │   ├── objc2-app-kit v0.3.2 (*)\n    │   │   └── objc2-pdf-kit v0.3.2 (*)\n    │   ├── objc2-foundation v0.3.2 (*)\n    │   ├── objc2-quartz-core v0.3.2 (*)\n    │   ├── objc2-web-kit v0.3.2 (*)\n    │   ├── rfd v0.16.0 (*)\n    │   ├── window-vibrancy v0.8.1 (*)\n    │   └── wry v0.57.0 (*)\n    ├── objc2-core-graphics v0.3.2 (*)\n    ├── objc2-foundation v0.3.2 (*)\n    ├── objc2-pdf-kit v0.3.2 (*)\n    ├── objc2-quartz-core v0.3.2 (*)\n    ├── objc2-web-kit v0.3.2 (*)\n    ├── rfd v0.16.0 (*)\n    ├── tao v0.37.2 (*)\n    ├── tauri v2.12.3 (*)\n    ├── tauri-runtime v2.12.1 (*)\n    ├── tauri-runtime-wry v2.12.1 (*)\n    ├── window-vibrancy v0.8.1 (*)\n    └── wry v0.57.0 (*)\n",
+            "stderr": ""
+          },
+          "binaryLinkageVerified": false
+        },
+        "aarch64-linux-android": {
+          "classification": "not-in-selected-target-graph",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i objc2-exception-helper@0.1.1 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": "warning: nothing to print.\n\nTo find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.\n"
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i objc2-exception-helper@0.1.1 -e normal,build",
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": "warning: nothing to print.\n\nTo find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.\n"
+          },
+          "binaryLinkageVerified": false
+        }
+      }
+    },
+    {
+      "key": "cargo:objc2-io-surface@0.3.2",
+      "name": "objc2-io-surface",
+      "version": "0.3.2",
+      "noticeReview": true,
+      "mplSourceBundled": false,
+      "targets": {
+        "aarch64-apple-darwin": {
+          "classification": "not-in-selected-target-graph",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i objc2-io-surface@0.3.2 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": "warning: nothing to print.\n\nTo find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.\n"
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i objc2-io-surface@0.3.2 -e normal,build",
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": "warning: nothing to print.\n\nTo find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.\n"
+          },
+          "binaryLinkageVerified": false
+        },
+        "aarch64-linux-android": {
+          "classification": "not-in-selected-target-graph",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i objc2-io-surface@0.3.2 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": "warning: nothing to print.\n\nTo find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.\n"
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i objc2-io-surface@0.3.2 -e normal,build",
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": "warning: nothing to print.\n\nTo find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.\n"
+          },
+          "binaryLinkageVerified": false
+        }
+      }
+    },
+    {
+      "key": "cargo:objc2-pdf-kit@0.3.2",
+      "name": "objc2-pdf-kit",
+      "version": "0.3.2",
+      "noticeReview": true,
+      "mplSourceBundled": false,
+      "targets": {
+        "aarch64-apple-darwin": {
+          "classification": "runtime-dependency-candidate",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i objc2-pdf-kit@0.3.2 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "objc2-pdf-kit v0.3.2\n└── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n",
+            "stderr": ""
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i objc2-pdf-kit@0.3.2 -e normal,build",
+            "exitCode": 0,
+            "stdout": "objc2-pdf-kit v0.3.2\n└── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n",
+            "stderr": ""
+          },
+          "binaryLinkageVerified": false
+        },
+        "aarch64-linux-android": {
+          "classification": "not-in-selected-target-graph",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i objc2-pdf-kit@0.3.2 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": "warning: nothing to print.\n\nTo find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.\n"
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i objc2-pdf-kit@0.3.2 -e normal,build",
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": "warning: nothing to print.\n\nTo find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.\n"
+          },
+          "binaryLinkageVerified": false
+        }
+      }
+    },
+    {
+      "key": "cargo:objc2-quartz-core@0.3.2",
+      "name": "objc2-quartz-core",
+      "version": "0.3.2",
+      "noticeReview": true,
+      "mplSourceBundled": false,
+      "targets": {
+        "aarch64-apple-darwin": {
+          "classification": "runtime-dependency-candidate",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i objc2-quartz-core@0.3.2 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "objc2-quartz-core v0.3.2\n├── objc2-app-kit v0.3.2\n│   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── muda v0.20.0\n│   │   └── tauri v2.12.3\n│   │       ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │       ├── tauri-plugin-dialog v2.8.2\n│   │       │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │       └── tauri-plugin-fs v2.7.0\n│   │           └── tauri-plugin-dialog v2.8.2 (*)\n│   ├── objc2-pdf-kit v0.3.2\n│   │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── objc2-web-kit v0.3.2\n│   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │   ├── tauri v2.12.3 (*)\n│   │   ├── tauri-runtime v2.12.1\n│   │   │   ├── tauri v2.12.3 (*)\n│   │   │   └── tauri-runtime-wry v2.12.1\n│   │   │       └── tauri v2.12.3 (*)\n│   │   └── wry v0.57.0\n│   │       └── tauri-runtime-wry v2.12.1 (*)\n│   ├── rfd v0.16.0\n│   │   └── tauri-plugin-dialog v2.8.2 (*)\n│   ├── tao v0.37.2\n│   │   └── tauri-runtime-wry v2.12.1 (*)\n│   ├── tauri v2.12.3 (*)\n│   ├── tauri-runtime-wry v2.12.1 (*)\n│   ├── window-vibrancy v0.8.1\n│   │   └── tauri v2.12.3 (*)\n│   └── wry v0.57.0 (*)\n└── window-vibrancy v0.8.1 (*)\n",
+            "stderr": ""
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i objc2-quartz-core@0.3.2 -e normal,build",
+            "exitCode": 0,
+            "stdout": "objc2-quartz-core v0.3.2\n├── objc2-app-kit v0.3.2\n│   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── muda v0.20.0\n│   │   └── tauri v2.12.3\n│   │       ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │       ├── tauri-plugin-dialog v2.8.2\n│   │       │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │       └── tauri-plugin-fs v2.7.0\n│   │           └── tauri-plugin-dialog v2.8.2 (*)\n│   ├── objc2-pdf-kit v0.3.2\n│   │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── objc2-web-kit v0.3.2\n│   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │   ├── tauri v2.12.3 (*)\n│   │   ├── tauri-runtime v2.12.1\n│   │   │   ├── tauri v2.12.3 (*)\n│   │   │   └── tauri-runtime-wry v2.12.1\n│   │   │       └── tauri v2.12.3 (*)\n│   │   └── wry v0.57.0\n│   │       └── tauri-runtime-wry v2.12.1 (*)\n│   ├── rfd v0.16.0\n│   │   └── tauri-plugin-dialog v2.8.2 (*)\n│   ├── tao v0.37.2\n│   │   └── tauri-runtime-wry v2.12.1 (*)\n│   ├── tauri v2.12.3 (*)\n│   ├── tauri-runtime-wry v2.12.1 (*)\n│   ├── window-vibrancy v0.8.1\n│   │   └── tauri v2.12.3 (*)\n│   └── wry v0.57.0 (*)\n└── window-vibrancy v0.8.1 (*)\n",
+            "stderr": ""
+          },
+          "binaryLinkageVerified": false
+        },
+        "aarch64-linux-android": {
+          "classification": "not-in-selected-target-graph",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i objc2-quartz-core@0.3.2 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": "warning: nothing to print.\n\nTo find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.\n"
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i objc2-quartz-core@0.3.2 -e normal,build",
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": "warning: nothing to print.\n\nTo find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.\n"
+          },
+          "binaryLinkageVerified": false
+        }
+      }
+    },
+    {
+      "key": "cargo:objc2-web-kit@0.3.2",
+      "name": "objc2-web-kit",
+      "version": "0.3.2",
+      "noticeReview": true,
+      "mplSourceBundled": false,
+      "targets": {
+        "aarch64-apple-darwin": {
+          "classification": "runtime-dependency-candidate",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i objc2-web-kit@0.3.2 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "objc2-web-kit v0.3.2\n├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n├── tauri v2.12.3\n│   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── tauri-plugin-dialog v2.8.2\n│   │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   └── tauri-plugin-fs v2.7.0\n│       └── tauri-plugin-dialog v2.8.2 (*)\n├── tauri-runtime v2.12.1\n│   ├── tauri v2.12.3 (*)\n│   └── tauri-runtime-wry v2.12.1\n│       └── tauri v2.12.3 (*)\n└── wry v0.57.0\n    └── tauri-runtime-wry v2.12.1 (*)\n",
+            "stderr": ""
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i objc2-web-kit@0.3.2 -e normal,build",
+            "exitCode": 0,
+            "stdout": "objc2-web-kit v0.3.2\n├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n├── tauri v2.12.3\n│   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── tauri-plugin-dialog v2.8.2\n│   │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   └── tauri-plugin-fs v2.7.0\n│       └── tauri-plugin-dialog v2.8.2 (*)\n├── tauri-runtime v2.12.1\n│   ├── tauri v2.12.3 (*)\n│   └── tauri-runtime-wry v2.12.1\n│       └── tauri v2.12.3 (*)\n└── wry v0.57.0\n    └── tauri-runtime-wry v2.12.1 (*)\n",
+            "stderr": ""
+          },
+          "binaryLinkageVerified": false
+        },
+        "aarch64-linux-android": {
+          "classification": "not-in-selected-target-graph",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i objc2-web-kit@0.3.2 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": "warning: nothing to print.\n\nTo find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.\n"
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i objc2-web-kit@0.3.2 -e normal,build",
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": "warning: nothing to print.\n\nTo find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.\n"
+          },
+          "binaryLinkageVerified": false
+        }
+      }
+    },
+    {
+      "key": "cargo:option-ext@0.2.0",
+      "name": "option-ext",
+      "version": "0.2.0",
+      "noticeReview": false,
+      "mplSourceBundled": true,
+      "targets": {
+        "aarch64-apple-darwin": {
+          "classification": "runtime-dependency-candidate",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i option-ext@0.2.0 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "option-ext v0.2.0\n└── dirs-sys v0.5.0\n    └── dirs v7.0.0\n        ├── tauri v2.12.3\n        │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n        │   ├── tauri-plugin-dialog v2.8.2\n        │   │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n        │   └── tauri-plugin-fs v2.7.0\n        │       └── tauri-plugin-dialog v2.8.2 (*)\n        └── wry v0.57.0\n            └── tauri-runtime-wry v2.12.1\n                └── tauri v2.12.3 (*)\n",
+            "stderr": ""
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i option-ext@0.2.0 -e normal,build",
+            "exitCode": 0,
+            "stdout": "option-ext v0.2.0\n└── dirs-sys v0.5.0\n    └── dirs v7.0.0\n        └── tauri-build v2.7.2\n            [build-dependencies]\n            ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n            └── tauri v2.12.3\n                ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n                ├── tauri-plugin-dialog v2.8.2\n                │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n                └── tauri-plugin-fs v2.7.0\n                    └── tauri-plugin-dialog v2.8.2 (*)\n\noption-ext v0.2.0\n└── dirs-sys v0.5.0\n    └── dirs v7.0.0\n        ├── tauri v2.12.3 (*)\n        └── wry v0.57.0\n            └── tauri-runtime-wry v2.12.1\n                └── tauri v2.12.3 (*)\n",
+            "stderr": ""
+          },
+          "binaryLinkageVerified": false
+        },
+        "aarch64-linux-android": {
+          "classification": "runtime-dependency-candidate",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i option-ext@0.2.0 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "option-ext v0.2.0\n└── dirs-sys v0.5.0\n    └── dirs v7.0.0\n        └── tauri v2.12.3\n            ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n            ├── tauri-plugin-dialog v2.8.2\n            │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n            └── tauri-plugin-fs v2.7.0\n                └── tauri-plugin-dialog v2.8.2 (*)\n",
+            "stderr": ""
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i option-ext@0.2.0 -e normal,build",
+            "exitCode": 0,
+            "stdout": "option-ext v0.2.0\n└── dirs-sys v0.5.0\n    └── dirs v7.0.0\n        └── tauri-build v2.7.2\n            [build-dependencies]\n            ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n            └── tauri v2.12.3\n                ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n                ├── tauri-plugin-dialog v2.8.2\n                │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n                └── tauri-plugin-fs v2.7.0\n                    └── tauri-plugin-dialog v2.8.2 (*)\n\noption-ext v0.2.0\n└── dirs-sys v0.5.0\n    └── dirs v7.0.0\n        └── tauri v2.12.3 (*)\n",
+            "stderr": ""
+          },
+          "binaryLinkageVerified": false
+        }
+      }
+    },
+    {
+      "key": "cargo:selectors@0.38.0",
+      "name": "selectors",
+      "version": "0.38.0",
+      "noticeReview": true,
+      "mplSourceBundled": true,
+      "targets": {
+        "aarch64-apple-darwin": {
+          "classification": "runtime-dependency-candidate",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i selectors@0.38.0 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "selectors v0.38.0\n└── dom_query v0.28.0\n    └── tauri-utils v2.10.1\n        ├── tauri v2.12.3\n        │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n        │   ├── tauri-plugin-dialog v2.8.2\n        │   │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n        │   └── tauri-plugin-fs v2.7.0\n        │       └── tauri-plugin-dialog v2.8.2 (*)\n        ├── tauri-runtime v2.12.1\n        │   ├── tauri v2.12.3 (*)\n        │   └── tauri-runtime-wry v2.12.1\n        │       └── tauri v2.12.3 (*)\n        └── tauri-runtime-wry v2.12.1 (*)\n",
+            "stderr": ""
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i selectors@0.38.0 -e normal,build",
+            "exitCode": 0,
+            "stdout": "selectors v0.38.0\n└── dom_query v0.28.0\n    └── tauri-utils v2.10.1\n        ├── tauri-build v2.7.2\n        │   [build-dependencies]\n        │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n        │   └── tauri v2.12.3\n        │       ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n        │       ├── tauri-plugin-dialog v2.8.2\n        │       │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n        │       └── tauri-plugin-fs v2.7.0\n        │           └── tauri-plugin-dialog v2.8.2 (*)\n        ├── tauri-codegen v2.7.2\n        │   └── tauri-macros v2.7.2 (proc-macro)\n        │       └── tauri v2.12.3 (*)\n        ├── tauri-macros v2.7.2 (proc-macro) (*)\n        └── tauri-plugin v2.7.1\n            [build-dependencies]\n            ├── tauri-plugin-dialog v2.8.2 (*)\n            └── tauri-plugin-fs v2.7.0 (*)\n        [build-dependencies]\n        ├── tauri v2.12.3 (*)\n        └── tauri-plugin-fs v2.7.0 (*)\n\nselectors v0.38.0\n└── dom_query v0.28.0\n    └── tauri-utils v2.10.1\n        ├── tauri v2.12.3 (*)\n        ├── tauri-runtime v2.12.1\n        │   ├── tauri v2.12.3 (*)\n        │   └── tauri-runtime-wry v2.12.1\n        │       └── tauri v2.12.3 (*)\n        └── tauri-runtime-wry v2.12.1 (*)\n",
+            "stderr": ""
+          },
+          "binaryLinkageVerified": false
+        },
+        "aarch64-linux-android": {
+          "classification": "runtime-dependency-candidate",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i selectors@0.38.0 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "selectors v0.38.0\n└── dom_query v0.28.0\n    ├── tauri-utils v2.10.1\n    │   ├── tauri v2.12.3\n    │   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   │   ├── tauri-plugin-dialog v2.8.2\n    │   │   │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n    │   │   └── tauri-plugin-fs v2.7.0\n    │   │       └── tauri-plugin-dialog v2.8.2 (*)\n    │   ├── tauri-runtime v2.12.1\n    │   │   ├── tauri v2.12.3 (*)\n    │   │   └── tauri-runtime-wry v2.12.1\n    │   │       └── tauri v2.12.3 (*)\n    │   └── tauri-runtime-wry v2.12.1 (*)\n    └── wry v0.57.0\n        └── tauri-runtime-wry v2.12.1 (*)\n",
+            "stderr": ""
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i selectors@0.38.0 -e normal,build",
+            "exitCode": 0,
+            "stdout": "selectors v0.38.0\n└── dom_query v0.28.0\n    └── tauri-utils v2.10.1\n        ├── tauri-build v2.7.2\n        │   [build-dependencies]\n        │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n        │   └── tauri v2.12.3\n        │       ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n        │       ├── tauri-plugin-dialog v2.8.2\n        │       │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n        │       └── tauri-plugin-fs v2.7.0\n        │           └── tauri-plugin-dialog v2.8.2 (*)\n        ├── tauri-codegen v2.7.2\n        │   └── tauri-macros v2.7.2 (proc-macro)\n        │       └── tauri v2.12.3 (*)\n        ├── tauri-macros v2.7.2 (proc-macro) (*)\n        └── tauri-plugin v2.7.1\n            [build-dependencies]\n            ├── tauri-plugin-dialog v2.8.2 (*)\n            └── tauri-plugin-fs v2.7.0 (*)\n        [build-dependencies]\n        ├── tauri v2.12.3 (*)\n        └── tauri-plugin-fs v2.7.0 (*)\n\nselectors v0.38.0\n└── dom_query v0.28.0\n    ├── tauri-utils v2.10.1\n    │   ├── tauri v2.12.3 (*)\n    │   ├── tauri-runtime v2.12.1\n    │   │   ├── tauri v2.12.3 (*)\n    │   │   └── tauri-runtime-wry v2.12.1\n    │   │       └── tauri v2.12.3 (*)\n    │   └── tauri-runtime-wry v2.12.1 (*)\n    └── wry v0.57.0\n        └── tauri-runtime-wry v2.12.1 (*)\n",
+            "stderr": ""
+          },
+          "binaryLinkageVerified": false
+        }
+      }
+    },
+    {
+      "key": "cargo:objc2-foundation@0.3.2",
+      "name": "objc2-foundation",
+      "version": "0.3.2",
+      "noticeReview": true,
+      "mplSourceBundled": false,
+      "targets": {
+        "aarch64-apple-darwin": {
+          "classification": "runtime-dependency-candidate",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i objc2-foundation@0.3.2 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "objc2-foundation v0.3.2\n├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n├── muda v0.20.0\n│   └── tauri v2.12.3\n│       ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│       ├── tauri-plugin-dialog v2.8.2\n│       │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│       └── tauri-plugin-fs v2.7.0\n│           └── tauri-plugin-dialog v2.8.2 (*)\n├── objc2-app-kit v0.3.2\n│   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── muda v0.20.0 (*)\n│   ├── objc2-pdf-kit v0.3.2\n│   │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── objc2-web-kit v0.3.2\n│   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │   ├── tauri v2.12.3 (*)\n│   │   ├── tauri-runtime v2.12.1\n│   │   │   ├── tauri v2.12.3 (*)\n│   │   │   └── tauri-runtime-wry v2.12.1\n│   │   │       └── tauri v2.12.3 (*)\n│   │   └── wry v0.57.0\n│   │       └── tauri-runtime-wry v2.12.1 (*)\n│   ├── rfd v0.16.0\n│   │   └── tauri-plugin-dialog v2.8.2 (*)\n│   ├── tao v0.37.2\n│   │   └── tauri-runtime-wry v2.12.1 (*)\n│   ├── tauri v2.12.3 (*)\n│   ├── tauri-runtime-wry v2.12.1 (*)\n│   ├── window-vibrancy v0.8.1\n│   │   └── tauri v2.12.3 (*)\n│   └── wry v0.57.0 (*)\n├── objc2-pdf-kit v0.3.2 (*)\n├── objc2-quartz-core v0.3.2\n│   ├── objc2-app-kit v0.3.2 (*)\n│   └── window-vibrancy v0.8.1 (*)\n├── objc2-web-kit v0.3.2 (*)\n├── rfd v0.16.0 (*)\n├── tao v0.37.2 (*)\n├── tauri v2.12.3 (*)\n├── window-vibrancy v0.8.1 (*)\n└── wry v0.57.0 (*)\n",
+            "stderr": ""
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-apple-darwin -i objc2-foundation@0.3.2 -e normal,build",
+            "exitCode": 0,
+            "stdout": "objc2-foundation v0.3.2\n├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n├── muda v0.20.0\n│   └── tauri v2.12.3\n│       ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│       ├── tauri-plugin-dialog v2.8.2\n│       │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│       └── tauri-plugin-fs v2.7.0\n│           └── tauri-plugin-dialog v2.8.2 (*)\n├── objc2-app-kit v0.3.2\n│   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── muda v0.20.0 (*)\n│   ├── objc2-pdf-kit v0.3.2\n│   │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   ├── objc2-web-kit v0.3.2\n│   │   ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n│   │   ├── tauri v2.12.3 (*)\n│   │   ├── tauri-runtime v2.12.1\n│   │   │   ├── tauri v2.12.3 (*)\n│   │   │   └── tauri-runtime-wry v2.12.1\n│   │   │       └── tauri v2.12.3 (*)\n│   │   └── wry v0.57.0\n│   │       └── tauri-runtime-wry v2.12.1 (*)\n│   ├── rfd v0.16.0\n│   │   └── tauri-plugin-dialog v2.8.2 (*)\n│   ├── tao v0.37.2\n│   │   └── tauri-runtime-wry v2.12.1 (*)\n│   ├── tauri v2.12.3 (*)\n│   ├── tauri-runtime-wry v2.12.1 (*)\n│   ├── window-vibrancy v0.8.1\n│   │   └── tauri v2.12.3 (*)\n│   └── wry v0.57.0 (*)\n├── objc2-pdf-kit v0.3.2 (*)\n├── objc2-quartz-core v0.3.2\n│   ├── objc2-app-kit v0.3.2 (*)\n│   └── window-vibrancy v0.8.1 (*)\n├── objc2-web-kit v0.3.2 (*)\n├── rfd v0.16.0 (*)\n├── tao v0.37.2 (*)\n├── tauri v2.12.3 (*)\n├── window-vibrancy v0.8.1 (*)\n└── wry v0.57.0 (*)\n\nobjc2-foundation v0.3.2\n[build-dependencies]\n└── wry v0.57.0 (*)\n",
+            "stderr": ""
+          },
+          "binaryLinkageVerified": false
+        },
+        "aarch64-linux-android": {
+          "classification": "build-or-proc-macro-only-on-macos-host",
+          "runtimeEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i objc2-foundation@0.3.2 -e normal,no-proc-macro",
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": "warning: nothing to print.\n\nTo find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.\n"
+          },
+          "buildAndMacroEvidence": {
+            "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --offline --target aarch64-linux-android -i objc2-foundation@0.3.2 -e normal,build",
+            "exitCode": 0,
+            "stdout": "objc2-foundation v0.3.2\n[build-dependencies]\n└── wry v0.57.0\n    └── tauri-runtime-wry v2.12.1\n        └── tauri v2.12.3\n            ├── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n            ├── tauri-plugin-dialog v2.8.2\n            │   └── estimate-editor v0.1.0 ($PROJECT/src-tauri)\n            └── tauri-plugin-fs v2.7.0\n                └── tauri-plugin-dialog v2.8.2 (*)\n",
+            "stderr": ""
+          },
+          "binaryLinkageVerified": false
+        }
+      }
+    }
+  ],
+  "rhwpWasm": {
+    "sourceCommit": "d531bd3723897b2af82651c234dfa8f78dc98f2e",
+    "cargoLockSha256": "6000d5d0f99ce5bf4080171044c2f060104afe628d308f8e883b2957e8120413",
+    "archiveLockMatchesInspectedLock": false,
+    "fiveMplCratesPresentInLock": false,
+    "evidence": {
+      "command": "cargo tree --manifest-path Cargo.toml --locked --offline --target wasm32-unknown-unknown -p rhwp -e normal,no-proc-macro --prefix none --format {p}",
+      "exitCode": 0,
+      "stdout": "rhwp v0.9.3 ($RHWP_SOURCE)\naes v0.9.4\ncipher v0.5.2\nblock-buffer v0.12.1\nhybrid-array v0.4.14\nctutils v0.4.8\ncmov v0.5.4\ntypenum v1.20.1\ncrypto-common v0.2.2\nhybrid-array v0.4.14 (*)\nrand_core v0.10.1\ninout v0.2.2\nblock-padding v0.4.2\nhybrid-array v0.4.14 (*)\nhybrid-array v0.4.14 (*)\ncpubits v0.1.1\nargon2 v0.6.0\nbase64ct v1.8.3\nblake2 v0.11.0\ndigest v0.11.3\nblock-buffer v0.12.1 (*)\nconst-oid v0.10.2\ncrypto-common v0.2.2 (*)\nctutils v0.4.8 (*)\nbase64 v0.23.1\nblake3 v1.8.7\narrayvec v0.7.8\ncfg-if v1.0.4\nconstant_time_eq v0.4.2\nbyteorder v1.5.1\ncbc v0.2.1\ncipher v0.5.2 (*)\ncfb v0.17.0\nfnv v1.0.7\nuuid v1.28.0\nwasm-bindgen v0.2.127\ncfg-if v1.0.4\nonce_cell v1.21.4\nwasm-bindgen-shared v0.2.127\nunicode-ident v1.0.24\nweb-time v1.1.0\njs-sys v0.3.104\ncfg-if v1.0.4\nfutures-util v0.3.34\nfutures-core v0.3.34\nfutures-task v0.3.34\npin-project-lite v0.2.19\nslab v0.4.12\nwasm-bindgen v0.2.127 (*)\nwasm-bindgen v0.2.127 (*)\nchacha20poly1305 v0.11.0\naead v0.6.1\ncrypto-common v0.2.2 (*)\ninout v0.2.2 (*)\nchacha20 v0.10.2\ncfg-if v1.0.4\ncipher v0.5.2 (*)\ncipher v0.5.2 (*)\npoly1305 v0.9.1\nuniversal-hash v0.6.1\ncrypto-common v0.2.2 (*)\nctutils v0.4.8 (*)\nchrono v0.4.46\njs-sys v0.3.104 (*)\nnum-traits v0.2.19\nwasm-bindgen v0.2.127 (*)\ncipher v0.5.2 (*)\ncodepage v0.1.3\nencoding_rs v0.8.44\ncfg-if v1.0.4\nscopeguard v1.2.0\nconsole_error_panic_hook v0.1.7\ncfg-if v1.0.4\nwasm-bindgen v0.2.127 (*)\ncrc32fast v1.5.6\ncfg-if v1.0.4\ndes v0.9.0\ncipher v0.5.2 (*)\ned25519-dalek v3.0.0\ncurve25519-dalek v5.1.0\ncfg-if v1.0.4\ndigest v0.11.3 (*)\nsubtle v2.6.1\nzeroize v1.9.2\ned25519 v3.0.0\nsignature v3.0.0\ndigest v0.11.3 (*)\nsha2 v0.11.3\ncfg-if v1.0.4\ndigest v0.11.3 (*)\nsubtle v2.6.1\nzeroize v1.9.2\nembedded-io v0.7.1\nencoding_rs v0.8.44 (*)\nflate2 v1.1.11\ncrc32fast v1.5.6 (*)\nminiz_oxide v0.9.1\nadler2 v2.0.1\nsimd-adler32 v0.3.10\nzlib-rs v0.6.7\ngetrandom v0.4.4\ncfg-if v1.0.4\nwasm-bindgen v0.2.127 (*)\nhmac v0.13.0\ndigest v0.11.3 (*)\nimage v0.25.10\nbytemuck v1.25.2\nbyteorder-lite v0.1.0\ncolor_quant v1.1.0\ngif v0.14.2\ncolor_quant v1.1.0\nweezl v0.1.12\nmoxcms v0.8.1\nnum-traits v0.2.19\npxfm v0.1.30\nnum-traits v0.2.19\npng v0.18.1\nbitflags v2.13.1\ncrc32fast v1.5.6 (*)\nfdeflate v0.3.7\nsimd-adler32 v0.3.10\nflate2 v1.1.11 (*)\nminiz_oxide v0.8.9\nadler2 v2.0.1\nsimd-adler32 v0.3.10\ntiff v0.11.3\nfax v0.2.7\nflate2 v1.1.11 (*)\nhalf v2.7.1\ncfg-if v1.0.4\nzerocopy v0.8.56\nquick-error v2.0.1\nweezl v0.1.12\nzune-jpeg v0.5.15\nzune-core v0.5.3\nzune-core v0.5.3\nzune-jpeg v0.5.15 (*)\njs-sys v0.3.104 (*)\nml-dsa v0.1.3\ncrypto-common v0.2.2 (*)\nctutils v0.4.8 (*)\nhybrid-array v0.4.14 (*)\nmodule-lattice v0.2.7\nctutils v0.4.8 (*)\nhybrid-array v0.4.14 (*)\nnum-traits v0.2.19\nshake v0.1.0\ndigest v0.11.3 (*)\nkeccak v0.2.4\ncfg-if v1.0.4\nhybrid-array v0.4.14 (*)\nsponge-cursor v0.1.0\nsignature v3.0.0 (*)\nml-kem v0.3.8\nhybrid-array v0.4.14 (*)\nkeccak v0.2.4 (*)\nkem v0.3.0\ncrypto-common v0.2.2 (*)\nrand_core v0.10.1\nmodule-lattice v0.2.7 (*)\nrand_core v0.10.1\nsha3 v0.12.0\ndigest v0.11.3 (*)\nkeccak v0.2.4 (*)\nsponge-cursor v0.1.0\nshake v0.1.0 (*)\noffice_oxide v0.1.17\natoi_simd v0.18.1\ndebug_unsafe v0.1.4\nencoding_rs v0.8.44 (*)\nfast-float2 v0.2.4\nflate2 v1.1.11 (*)\nlog v0.4.35\nmemchr v2.8.3\nquick-xml v0.42.0\nmemchr v2.8.3\nserde v1.0.230\nserde_core v1.0.230\nserde v1.0.230 (*)\nserde_json v1.0.157\nitoa v1.0.18\nmemchr v2.8.3\nserde_core v1.0.230\nzmij v1.0.23\nthiserror v2.0.20\nzip v9.10.0\nconstant_time_eq v0.6.1\ncrc32fast v1.5.6 (*)\nflate2 v1.1.11 (*)\ngetrandom v0.4.4 (*)\nindexmap v2.14.0\nequivalent v1.0.2\nhashbrown v0.17.1\nmemchr v2.8.3\ntyped-path v0.13.0\nzeroize v1.9.2\nzopfli v0.8.3\nbumpalo v3.20.3\ncrc32fast v1.5.6 (*)\nlog v0.4.35\nsimd-adler32 v0.3.10\npbkdf2 v0.13.0\ndigest v0.11.3 (*)\nhmac v0.13.0 (*)\npcx v0.2.5\nbyteorder v1.5.1\nquick-xml v0.42.0 (*)\nrand_core v0.10.1\nresvg v0.47.0\ngif v0.14.2 (*)\nimage-webp v0.2.4\nbyteorder-lite v0.1.0\nquick-error v2.0.1\nlog v0.4.35\npico-args v0.5.0\nrgb v0.8.53\nbytemuck v1.25.2\nsvgtypes v0.16.2\nkurbo v0.13.1\narrayvec v0.7.8\npolycool v0.4.0\narrayvec v0.7.8\nsmallvec v1.16.3\nsiphasher v1.0.3\ntiny-skia v0.12.0\narrayref v0.3.9\narrayvec v0.7.8\nbytemuck v1.25.2\ncfg-if v1.0.4\nlog v0.4.35\npng v0.18.1 (*)\ntiny-skia-path v0.12.0\narrayref v0.3.9\nbytemuck v1.25.2\nstrict-num v0.1.1\nfloat-cmp v0.9.0\nusvg v0.47.0\nbase64 v0.22.1\ndata-url v0.3.2\nflate2 v1.1.11 (*)\nfontdb v0.23.0\nlog v0.4.35\nslotmap v1.1.1\ntinyvec v1.12.0\ntinyvec_macros v0.1.1\nttf-parser v0.25.1\ncore_maths v0.1.1\nlibm v0.2.16\nimagesize v0.14.0\nkurbo v0.13.1 (*)\nlog v0.4.35\npico-args v0.5.0\nroxmltree v0.21.3\nmemchr v2.8.3\nrustybuzz v0.20.1\nbitflags v2.13.1\nbytemuck v1.25.2\ncore_maths v0.1.1 (*)\nlog v0.4.35\nsmallvec v1.16.3\nttf-parser v0.25.1 (*)\nunicode-bidi-mirroring v0.4.0\nunicode-ccc v0.4.0\nunicode-properties v0.1.5\nunicode-script v0.5.8\nsimplecss v0.2.2\nlog v0.4.35\nsiphasher v1.0.3\nstrict-num v0.1.1 (*)\nsvgtypes v0.16.2 (*)\ntiny-skia-path v0.12.0 (*)\nttf-parser v0.25.1 (*)\nunicode-bidi v0.3.18\nunicode-script v0.5.8\nunicode-vo v0.1.0\nxmlwriter v0.1.0\nzune-jpeg v0.5.15 (*)\nrhwp-codec-resource v0.1.1 ($RHWP_SOURCE/vendor/rhwp-codec-resource)\nrhwp-contracts v0.1.1 ($RHWP_SOURCE/crates/rhwp-contracts)\nserde_json v1.0.157 (*)\nrhwp-jpeg-encoder v0.7.1-rhwp.1 ($RHWP_SOURCE/vendor/rhwp-jpeg-encoder)\nrhwp-ooxml-chart v0.1.3 ($RHWP_SOURCE/crates/rhwp-ooxml-chart)\nquick-xml v0.42.0 (*)\nrhwp-password-crypto v0.1.1 ($RHWP_SOURCE/crates/rhwp-password-crypto)\naes v0.9.4 (*)\nbase64 v0.23.1\ncbc v0.2.1 (*)\ncrc32fast v1.5.6 (*)\ndes v0.9.0 (*)\nflate2 v1.1.11 (*)\ngetrandom v0.4.4 (*)\nhmac v0.13.0 (*)\npbkdf2 v0.13.0 (*)\nquick-xml v0.42.0 (*)\nroxmltree v0.21.3 (*)\nsha1 v0.11.0\ncfg-if v1.0.4\ndigest v0.11.3 (*)\nsha2 v0.11.3 (*)\nzip v9.10.0 (*)\nrhwp-pdf-import-backend v0.3.78-rhwp.2 ($RHWP_SOURCE/vendor/rhwp-pdf-import-backend)\naes v0.9.4 (*)\nbase64 v0.23.1\nbitflags v2.13.1\nbrotli v9.0.0\nalloc-no-stdlib v3.0.0\nalloc-stdlib v0.3.0\nalloc-no-stdlib v3.0.0\nbrotli-decompressor v6.0.1\nalloc-no-stdlib v3.0.0\nalloc-stdlib v0.3.0 (*)\nbrotli-decompressor v6.0.1 (*)\nbyteorder v1.5.1\nbytes v1.12.1\ncbc v0.2.1 (*)\nchrono v0.4.46 (*)\nencoding_rs v0.8.44 (*)\nenv_logger v0.11.13\nanstream v1.0.0\nanstyle v1.0.14\nanstyle-parse v1.0.0\nutf8parse v0.2.2\nanstyle-query v1.1.5\ncolorchoice v1.0.5\nis_terminal_polyfill v1.70.2\nutf8parse v0.2.2\nanstyle v1.0.14\nenv_filter v2.0.0\nlog v0.4.35\nregex v1.13.2\naho-corasick v1.1.5\nmemchr v2.8.3\nmemchr v2.8.3\nregex-automata v0.4.19\naho-corasick v1.1.5 (*)\nmemchr v2.8.3\nregex-syntax v0.8.12\nregex-syntax v0.8.12\njiff v1.0.3\njiff-core v1.0.2\nlog v0.4.35\nfax v0.3.0\nflate2 v1.1.11 (*)\ngetrandom v0.4.4 (*)\nimage v0.25.10 (*)\njpeg-decoder v0.3.2\nrayon v1.12.0\neither v1.17.0\nrayon-core v1.13.0\ncrossbeam-deque v0.8.7\ncrossbeam-epoch v0.9.20\ncrossbeam-utils v0.8.22\ncrossbeam-utils v0.8.22\ncrossbeam-utils v0.8.22\nlibc v0.2.192\nlog v0.4.35\nmd-5 v0.11.0\ncfg-if v1.0.4\ndigest v0.11.3 (*)\nmemchr v2.8.3\nnom v8.0.0\nmemchr v2.8.3\noffice_oxide v0.1.17 (*)\nphf v0.14.0\nphf_shared v0.14.0\nsiphasher v1.0.3\nquick-xml v0.42.0 (*)\nregex v1.13.2 (*)\nrhwp-codec-resource v0.1.1 ($RHWP_SOURCE/vendor/rhwp-codec-resource)\nrhwp-hayro-jbig2 v0.3.0-rhwp.2 ($RHWP_SOURCE/vendor/rhwp-hayro-jbig2)\nrhwp-codec-resource v0.1.1 ($RHWP_SOURCE/vendor/rhwp-codec-resource)\nrhwp-hayro-ccitt v0.3.0-rhwp.2 ($RHWP_SOURCE/vendor/rhwp-hayro-ccitt)\nrhwp-codec-resource v0.1.1 ($RHWP_SOURCE/vendor/rhwp-codec-resource)\nrhwp-hayro-jpeg2000 v0.4.0-rhwp.2 ($RHWP_SOURCE/vendor/rhwp-hayro-jpeg2000)\nrhwp-codec-resource v0.1.1 ($RHWP_SOURCE/vendor/rhwp-codec-resource)\nrhwp-jpeg-decoder v0.3.2-rhwp.1 ($RHWP_SOURCE/vendor/rhwp-jpeg-decoder)\nrayon v1.12.0 (*)\nrhwp-qcms v0.3.0-rhwp.2 ($RHWP_SOURCE/vendor/rhwp-qcms)\nrhwp-codec-resource v0.1.1 ($RHWP_SOURCE/vendor/rhwp-codec-resource)\nrhwp-zune-jpeg v0.5.15-rhwp.1 ($RHWP_SOURCE/vendor/rhwp-zune-jpeg)\nzune-core v0.5.3\nserde v1.0.230 (*)\nserde_json v1.0.157 (*)\nsha2 v0.11.3 (*)\nsmallvec v1.16.3\nstringprep v0.1.5\nunicode-bidi v0.3.18\nunicode-normalization v0.1.25\ntinyvec v1.12.0 (*)\nunicode-properties v0.1.5\nsubsetter v0.2.6\nkurbo v0.13.1 (*)\nrustc-hash v2.1.3\nskrifa v0.42.1\nbytemuck v1.25.2\nread-fonts v0.39.2\nbytemuck v1.25.2\nfont-types v0.11.3\nbytemuck v1.25.2\nwrite-fonts v0.48.1\nfont-types v0.11.3 (*)\nindexmap v2.14.0 (*)\nkurbo v0.13.1 (*)\nlog v0.4.35\nread-fonts v0.39.2 (*)\ntaffy v0.14.0\narrayvec v0.7.8\nslotmap v1.1.1\nsmallvec v1.16.3\nthiserror v2.0.20\ntiny-skia v0.12.0 (*)\nttf-parser v0.25.1 (*)\nunicode-bidi v0.3.18\nunicode-linebreak v0.1.5\nunicode-normalization v0.1.25 (*)\nuuid v1.28.0 (*)\nweezl v0.2.1\nzlib-rs v0.6.7\nzune-core v0.5.3\nrhwp-zune-jpeg v0.5.15-rhwp.1 ($RHWP_SOURCE/vendor/rhwp-zune-jpeg) (*)\nroxmltree v0.21.3 (*)\nrustybuzz v0.20.1 (*)\nserde v1.0.230 (*)\nserde_json v1.0.157 (*)\nsha1 v0.11.0 (*)\nsha2 v0.11.3 (*)\nsnafu v0.9.2\nstrum v0.28.0\nsvgtypes v0.16.2 (*)\ntiny-skia v0.12.0 (*)\nttf-parser v0.25.1 (*)\nunicode-bidi v0.3.18\nunicode-bidi-mirroring v0.4.0\nunicode-properties v0.1.5\nunicode-segmentation v1.14.0\nunicode-width v0.2.3\nwasm-bindgen v0.2.127 (*)\nweb-sys v0.3.104\njs-sys v0.3.104 (*)\nwasm-bindgen v0.2.127 (*)\nzeroize v1.9.2\nzip v9.10.0 (*)\n",
+      "stderr": ""
+    },
+    "conclusion": "The five reviewed MPL crates are absent from the patched RHWP 0.9.3 lockfile and its selected WASM dependency graph.",
+    "baseCargoLockSha256": "9b470c261a810fdd48c83b555c0ed9ee1904d220ee68540d39a23cfa0774e6d1",
+    "lockSelection": "Unpack the verified RHWP source archive, apply the Folio patches in order and inspect the resulting Cargo.lock for the bundled WASM. The archive lock and the patched lock are identified separately."
+  },
+  "sourceReview": {
+    "completeCratesIoArchives": 5,
+    "unchangedCachedSourceFilesVerified": 66,
+    "standaloneLicenseMissingInSelectors": true,
+    "canonicalLicenseProvidedSeparately": true,
+    "exhibitBDesignationOutsideFullLicenseTextFound": false,
+    "modifications": "none",
+    "secondaryLicenseHandling": "Preserve MPL-2.0 option and original source notices; additionally distribute covered source in Folio AGPL-3.0-only Larger Work under MPL section 3.3. Not an assertion of exclusive relicensing."
+  },
+  "distributionRequirements": [
+    "Bundle vendor/compliance/mpl unchanged into public/compliance/mpl and the source release.",
+    "Show source availability in Folio information, and accompany releases with exact vendor/compliance/mpl/sources archives. Public HTML source index links may expose the same bundled archives; native save-dialog behavior is not asserted.",
+    "Preserve original headers and package source; source archives retain MPL-2.0.",
+    "Re-run source checksum verification after dependency changes. If MPL files are modified, provide the actual modified preferred source and update notices.",
+    "Current Android graph is dependency evidence only; no APK symbol/link map inspection or new Android build was performed in this review.",
+    "Graph presence does not prove code survives linker optimization. All runtime candidates and the host proc macro are supplied conservatively."
+  ],
+  "legalSources": [
+    {
+      "url": "https://www.mozilla.org/en-US/MPL/2.0/FAQ/",
+      "sections": [
+        "Q8",
+        "Q11",
+        "Q14"
+      ],
+      "summary": "Executable distribution requires informing recipients how to obtain covered source. MPL copyleft is file-level. Secondary-license combinations have conditions; preserve the MPL option."
+    },
+    {
+      "url": "https://www.mozilla.org/en-US/MPL/2.0/",
+      "sections": [
+        "1.12",
+        "3.1",
+        "3.2",
+        "3.3",
+        "3.4"
+      ],
+      "summary": "AGPL version 3 is a Secondary License. Covered sources and original notices remain available; a compatible Larger Work may additionally distribute under that secondary license."
+    }
+  ],
+  "sourceManifestSha256": "48ba21f7c957699d3e8871f35b71d070872ebea01e67c5e3a3ab51f3da83f1a1",
+  "cargoTomlSha256": "61192202dd7d70f63f3211871fe581caea24329ca5c83a326e55e7b53a63b3f7",
+  "documentVersionReview": "2026-12-23. Directly use the already locked foldhash 0.2.0 for same-process edit detection. Only the root package dependency list changed. All dependency versions, archive checksums and MPL sources are unchanged.",
+  "packReview": "2026-12-20. Explicit direct edges to the already locked brotli-decompressor 6.0.1 and sha2 0.10.9. No change to package versions or source checksums. Rechecked all 68 stored Cargo tree results.",
+  "featureReview": "Enabling NSPrintPanel on objc2-app-kit 0.3.2 left both target dependency trees unchanged. All 68 recorded Cargo tree results matched on 2026-12-17.",
+  "featureSelection": "Cargo default features, with normal dependency edges and procedural macro edges excluded for runtime candidate classification. Separate normal+build tree retains procedural macros."
+}

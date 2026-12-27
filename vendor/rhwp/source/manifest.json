@@ -1,0 +1,75 @@
+{
+  "upstreamRepository": "https://github.com/edwardkim/rhwp",
+  "upstreamCommit": "d531bd3723897b2af82651c234dfa8f78dc98f2e",
+  "archive": "rhwp-d531bd372-core.tar.gz",
+  "archiveSha256": "bb3fd34a1f28efe45d33ceb7836a784ab39f9f3840c8d27d842c28094373e300",
+  "artifacts": {
+    "rhwp.js": "2c27392db128b63e59894700a601bdc5fff5de5e0d7d32cd487569bfeda3df15",
+    "rhwp.d.ts": "ec9f13c9797523e039014cf58bde8cd6645f72efb756ed5bcda5eea89b987e14",
+    "rhwp_bg.wasm": "6f2a8c1fddb772c90074fae6db19e2abae2a2052d07fc27c0749d3eed9780a55",
+    "rhwp_bg.wasm.d.ts": "aed619bf70bff5ebadaa9de23b60c955d0ab9f754c4cdf7d476ce6cb23ee1389"
+  },
+  "sourceScope": "Pinned RHWP 0.9.3 Rust workspace and offline WASM inputs. Includes embedded blank templates with three metadata normalizations, four sanitized examples and two edits to binding documentation, assets, notices, lockfile and build scripts. Excludes external samples, most test and development tooling, reports and Studio. The integrated Studio is maintained separately from studioBaseCommit.",
+  "verification": {
+    "rebuiltFromArchive": true,
+    "rust": "1.93.1",
+    "wasmPack": "wasm-pack 0.15.0",
+    "command": "python3 scripts/rebuild-rhwp-core.py --install",
+    "byteIdenticalRebuild": true,
+    "paths": "rustc --remap-path-prefix via CARGO_ENCODED_RUSTFLAGS",
+    "patchedLockSha256": "6000d5d0f99ce5bf4080171044c2f060104afe628d308f8e883b2957e8120413",
+    "runtimeNoticesSha256": "3075c50880285fd098f582d249d567f1777446f84f509c77aeace46c7f87eb08",
+    "rebuildCommand": "python3 scripts/rebuild-rhwp-core.py --build"
+  },
+  "metadataNormalization": {
+    "tool": "scripts/rhwp_template.py",
+    "files": {
+      "saved/blank2010.hwp": {
+        "original": "43f472751fafefb8c66b0f831660ebed51e443a46bebe44c75bba918154ce4c9",
+        "normalized": "e7f0ee4aa6f62495003bca7f18b5e6197c4b0940293628648e4c5a27510898fd"
+      },
+      "src/bin/rhwp-q/kit/main.rs": {
+        "original": "2f2728c5b88353340e9a8800350d0ded1c2d6bae36254c9a173c0ea3496159f4",
+        "normalized": "6314f51fd7141dfa7d03adc8c66bc27e5c2ff871fc4cd6a2f45c22463e614f77"
+      },
+      "src/parser/hwpx/blank2010_assets/doc_options_link_doc.bin": {
+        "original": "0fab9be824f6540b15651edfcbbf1bb8f5af1b5cf78dbc80e38a1a23d8a9930c",
+        "normalized": "c1dcdd7d8c2a5d273f73cca0b55d798344bf94f5834c1a6b852cb0ee709278d7"
+      },
+      "src/parser/hwpx/blank2010_assets/hwp_summary_information.bin": {
+        "original": "a573de8a9bea578b0e80cdb598c126defaccf12b5be9944a47ef1dfec4fe18c3",
+        "normalized": "3f0e37657ec998cb64652df601a3c8611774c4128754d53fb3dcca55f33adedf"
+      },
+      "src/wasm_api.rs": {
+        "original": "a6cfc4adc22939f1ef40f045e5a7e311c746b89c49bb26dbb4efc0fbf446e972",
+        "normalized": "bc6691c84b0f9a9d9822ab7c4e88581bd6b7b32645bff6038422e5a8a7ae53b0"
+      },
+      "vendor/rhwp-pdf-import-backend/src/python.rs": {
+        "original": "ff1e12c8640ad0ef0c610ab88406b8b25e1868a0cb3f41aa03d1217eef859e4d",
+        "normalized": "a5bf8d32219f6a0fde0dc0781a0a11db461504e33d464eb5e20f82f49c453282"
+      },
+      "vendor/rhwp-pdf-import-backend/src/wasm.rs": {
+        "original": "63c90cfccaa5629db9a9944ee5759ef67817932605476a6ba9c33fc49748432e",
+        "normalized": "571cc20405b9953a3209f77ca513052d6733c3f887e2b2f27c39068212679d5c"
+      },
+      "vendor/rhwp-qcms/README.md": {
+        "original": "20bb994785e10d78a3449def2b81471595bab38b89018302e4b549282a9a54bb",
+        "normalized": "b718b72d4bda3de9851ac0eadbccb4cf103ea5be4978ac405a1d8c80b46f8544"
+      },
+      "vendor/rhwp-zune-jpeg/src/bitstream.rs": {
+        "original": "bead918944ed838e3726943823d43a1295beca2e69ea4a7c4b12f4f78ac41e4f",
+        "normalized": "326b805a3e929e6ea74ef5668c407bc9cb782fdd05bf35dac377ea3e3771c9f9"
+      }
+    }
+  },
+  "studioBaseCommit": "1a76570e833917d15817415a53c09ad61ab3203f",
+  "studioBackports": {
+    "languageMenu": "426bdf77f4079e99bad9c0d3fcd95e2426a7aeda",
+    "languageCatalog": "b2ec750cb70d3681c435ab263f55f63cb699eb69"
+  },
+  "displayPatchSha256": "8bd19d37e31611ec29c157d79abfdd3a65339c56bf48ab735ed7447cddf51409",
+  "tablePositionPatchSha256": "f09d60bdf1a824d2005529dbb7d67bd7a50c81f269d1ad28e8b35e625d8b2665",
+  "largePagePatchSha256": "556a698209b1c40198f6d5e7cc1e2dbc5aa2cfc3c69cfd3d371ad679286eaae4",
+  "tableStylePatchSha256": "42c3ee89591d7998411329b149cd74b1f388e8ea218f118c59ebf17010d585bd",
+  "dependencyPatchSha256": "bce3ebfc0f91bfd3dec185f13b164f3ca9b4d6d723237e4859753c06a0ce181b"
+}

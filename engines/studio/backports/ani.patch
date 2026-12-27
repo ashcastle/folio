@@ -1,0 +1,416 @@
+diff --git a/crates/engine/src/cmds_timeline.rs b/crates/engine/src/cmds_timeline.rs
+index 08eb881..4620eef 100644
+--- a/crates/engine/src/cmds_timeline.rs
++++ b/crates/engine/src/cmds_timeline.rs
+@@ -20,7 +20,7 @@ pub fn specs() -> Vec<CommandSpec> {
+         c("timeline.create_tween", "Create Classic Tween", "Insert", None, "{layer?, frame?, easing? (as timeline.set_easing takes it)}", true, create_tween),
+         c("timeline.create_shape_tween", "Create Shape Tween", "Insert", None, "{layer?, frame?, easing? (as timeline.set_easing takes it)}", true, create_shape_tween),
+         c("timeline.remove_tween", "Remove Tween", "Insert", None, "{layer?, frame?} (a motion tween leaves its object as it is on the first frame)", true, remove_tween),
+-        c("timeline.set_easing", "Set Tween Easing", "", None, "{easing: a preset name (Linear, QuadIn … ElasticInOut) | {classic: -100..100} | {bezier: [x1, y1, x2, y2]} | {custom: {points: [..]} | [[x, y], ..]} | {saved: name} | {plugin: id, ease: id} (an ease plug-in's; the tween keeps its sampled curve), group?: all|position|rotation|scale|color|filters (classic tweens: that property group's own ease), layer?, frame?}", true, set_easing),
++        c("timeline.set_easing", "Set Tween Easing", "", None, "{easing: a preset name (Linear, QuadIn … ElasticInOut) | {classic: -100..100} | {bezier: [x1, y1, x2, y2]} | {custom: {points: [..]} | [[x, y], ..]} | {saved: name} | {plugin: id, ease: id} (an ease plug-in's; the tween keeps its sampled curve), group?: all|position|rotation|scale|color|filters (classic tweens: that property group's own ease), layer?, frame?, layers?, count? (a frame selection: every tween in it)}", true, set_easing),
+         c("timeline.set_orient", "Orient to Path", "", None, "{orient: bool, layer?, frame?}", true, set_orient),
+         c(
+             "timeline.set_keep_area",
+@@ -814,9 +814,36 @@ fn remove_tween(s: &mut Session, p: &Value) -> Result<Value> {
+ fn set_easing(s: &mut Session, p: &Value) -> Result<Value> {
+     let easing = opt_easing_in(s, p, "easing")?.ok_or_else(|| EngineError::Param("param 'easing' is required".into()))?;
+     let group = crate::cmds_ease::group(p)?;
++    let label = easing.label();
++    // A frame selection (`layers` and/or `count`): every tween whose span meets it, on every layer.
++    if p.get("layers").is_some() || p.get("count").is_some() {
++        let ids = target_layers(s, p)?;
++        let (_, frame) = target(s, p)?;
++        let end = frame.saturating_add(count_param(p)?);
++        let mut changed = 0;
++        for id in ids {
++            let layer = s.layer_mut(Some(id))?;
++            for i in 0..layer.keyframes.len() {
++                let Some(k) = layer.keyframe_mut(i) else { continue };
++                if k.start >= end || k.end() <= frame {
++                    continue;
++                }
++                let Some(t) = k.tween.as_mut() else { continue };
++                match group {
++                    Some(_) if t.kind == TweenKind::Shape => continue,
++                    Some(g) => t.set_ease(g, Some(easing.clone())),
++                    None => t.easing = easing.clone(),
++                }
++                changed += 1;
++            }
++        }
++        if changed == 0 {
++            return Err(EngineError::State("no tween in the selection; create one first".into()));
++        }
++        return Ok(json!({"easing": label, "group": group.map_or("all", |g| g.key()), "tweens": changed}));
++    }
+     let k = keyframe_mut(s, p)?;
+     let t = k.tween.as_mut().ok_or_else(|| EngineError::State("this span has no tween; create one first".into()))?;
+-    let label = easing.label();
+     match group {
+         Some(_) if t.kind == TweenKind::Shape => return Err(EngineError::State("a shape tween has one ease for everything; property groups ease separately in classic tweens".into())),
+         Some(g) => t.set_ease(g, Some(easing)),
+diff --git a/crates/engine/src/ease_tests.rs b/crates/engine/src/ease_tests.rs
+index ed7c6dc..46f8175 100644
+--- a/crates/engine/src/ease_tests.rs
++++ b/crates/engine/src/ease_tests.rs
+@@ -229,3 +229,26 @@ fn eases_survive_the_file_round_trip() {
+     assert_eq!((c.points().len(), c.points()[1].at.y, c.points()[1].h_in.x), (3, -anicraft_doc::MAX_EASE_Y, 0.0));
+     let _ = CustomEase::linear();
+ }
++
++#[test]
++fn set_easing_over_a_frame_selection_eases_every_tween_in_it() {
++    let mut s = tweened();
++    let first = s.layer;
++    run(&mut s, "layer.new", json!({}));
++    let second = s.layer;
++    run(&mut s, "timeline.goto", json!({"frame": 0}));
++    run(&mut s, "draw.rect", json!({"x": 0, "y": 0, "w": 10, "h": 10}));
++    run(&mut s, "timeline.goto", json!({"frame": 10}));
++    run(&mut s, "timeline.insert_keyframe", json!({}));
++    run(&mut s, "timeline.create_tween", json!({"frame": 0}));
++    let easing_of = |s: &Session, id| {
++        let l = s.timeline().layer(id).expect("layer");
++        l.keyframes.first().and_then(|k| k.tween.as_ref()).map(|t| t.easing.clone()).expect("a tween")
++    };
++    let v = run(&mut s, "timeline.set_easing", json!({"easing": "BackOut", "layers": [first.0, second.0], "frame": 0, "count": 3}));
++    assert_eq!(v["tweens"], 2);
++    assert_eq!(easing_of(&s, first), Easing::BackOut);
++    assert_eq!(easing_of(&s, second), Easing::BackOut);
++    // A selection with no tween in it is an error, as a single empty cell is.
++    assert!(s.execute("timeline.set_easing", &json!({"easing": "Linear", "layers": [first.0], "frame": 20, "count": 2})).is_err());
++}
+diff --git a/src/dock_float.rs b/src/dock_float.rs
+index 1084db4..253a698 100644
+--- a/src/dock_float.rs
++++ b/src/dock_float.rs
+@@ -10,7 +10,7 @@
+ use crate::a11y;
+ use crate::app::App;
+ use crate::dock::{Float, Layout, Panel};
+-use crate::dock_ui::{Act, Drag, Drawn, MENU_W, Over, Where, apply, end_drag, menu_button, panel_body, region, tab_row};
++use crate::dock_ui::{Act, Drag, Drawn, MENU_W, Over, Where, apply, dock_focus_lost, end_drag, finish_drag, menu_button, panel_body, region, tab_row};
+ use crate::theme::T;
+ use egui::{Id, Rect, Sense, Role, pos2, vec2};
+ 
+@@ -32,6 +32,9 @@ pub fn floating(app: &mut App, ctx: &egui::Context) {
+             inside(app, ctx, f, &layout, &mut acts);
+         }
+     }
++    if app.dock_view.from_window.is_some() {
++        finish_drag(app, ctx, &mut acts);
++    }
+     apply(app, acts);
+ }
+ 
+@@ -50,7 +53,7 @@ fn strip(app: &mut App, ui: &mut egui::Ui, f: &Float, layout: &Layout, anchor: b
+                 ui.painter().circle_filled(g.center() + vec2(j, i as f32 * 4.5), 1.0, colour);
+             }
+         }
+-        if app.dock_view.drag.is_none() && resp.drag_started() {
++        if app.dock_view.drag.is_none() && resp.drag_started() && !dock_focus_lost(ui.ctx()) {
+             app.dock_view.drag = Some(Drag::Window(f.id));
+             app.dock_view.from_window = own(ui);
+         }
+@@ -109,12 +112,25 @@ fn float_body(app: &mut App, ui: &mut egui::Ui, f: &Float, layout: &Layout, anch
+ fn inside(app: &mut App, ctx: &egui::Context, f: &Float, layout: &Layout, acts: &mut Vec<Act>) {
+     let Some(p) = f.shown() else { return };
+     let id = Id::unique(("dock_float", f.id));
++    let title_drag = id.with("__title_click");
++    let lost_focus = dock_focus_lost(ctx);
++    if lost_focus && ctx.is_being_dragged(title_drag) {
++        ctx.stop_dragging();
++    }
+     let title = crate::i18n::t(p.label());
+     let mut open = true;
+     let size = vec2(f.size[0], f.size[1]);
+     let mut w = crate::windows::new(ctx, title).id(id).open(&mut open).collapsible(false).resizable(true).default_size(size).min_size([crate::dock::MIN_FLOAT, 120.0]);
+     let at = f.at.map_or_else(|| ctx.content_rect().center() - size * 0.5, |a| pos2(a[0], a[1]));
+-    w = if app.dock_view.placed.insert(f.id) { w.current_pos(at) } else { w.default_pos(at) };
++    let needs_placement = app.dock_view.placed.insert(f.id);
++    let restoring = needs_placement && lost_focus;
++    if restoring && let Some(mut state) = egui::AreaState::load(ctx, id) {
++        // The title-bar path reapplies the cached pivot after Area::begin reads current_pos.
++        state.set_left_top_pos(at);
++        let layer = egui::LayerId::new(egui::Order::Middle, id);
++        ctx.memory_mut(|mem| mem.areas_mut().set_state(layer, state));
++    }
++    w = if needs_placement { w.current_pos(at) } else { w.default_pos(at) };
+     let shown = w.show(ctx, |ui| {
+         float_body(app, ui, f, layout, true, acts)
+     });
+@@ -127,12 +143,12 @@ fn inside(app: &mut App, ctx: &egui::Context, f: &Float, layout: &Layout, acts:
+         }
+         let (now_at, now_size) = ([r.left().round(), r.top().round()], [r.width().round(), r.height().round()]);
+         let moved = f.at.is_none_or(|a| (a[0] - now_at[0]).abs() > 0.5 || (a[1] - now_at[1]).abs() > 0.5);
+-        if (moved || (f.size[0] - now_size[0]).abs() > 1.0 || (f.size[1] - now_size[1]).abs() > 1.0) && !ctx.input(|i| i.pointer.any_down()) {
++        if !restoring && (moved || (f.size[0] - now_size[0]).abs() > 1.0 || (f.size[1] - now_size[1]).abs() > 1.0) && !ctx.input(|i| i.pointer.any_down()) {
+             acts.push(Act::Placed(f.id, now_at, now_size));
+         }
+     }
+     // Dragged by its title bar: the drop targets show, and a dock takes it where it is let go.
+-    if app.dock_view.drag.is_none() && ctx.is_being_dragged(id.with("__title_click")) {
++    if app.dock_view.drag.is_none() && !lost_focus && ctx.is_being_dragged(title_drag) {
+         app.dock_view.drag = Some(Drag::Window(f.id));
+         app.dock_view.from_window = None;
+     }
+@@ -178,8 +194,13 @@ fn own_window(app: &mut App, ctx: &egui::Context, f: &Float, layout: &Layout, ac
+         // so it tells the editor where the pointer is (the editor shows the drop targets).
+         if app.dock_view.drag.is_some() && app.dock_view.from_window.is_some() && app.dock_view.from_window == own(ui) {
+             let (pos, down, esc) = ui.input_mut(|i| (i.pointer.latest_pos(), i.pointer.primary_down(), i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)));
+-            if esc {
++            let lost_focus = dock_focus_lost(ui.ctx());
++            if lost_focus || esc {
++                if lost_focus {
++                    ui.ctx().stop_dragging();
++                }
+                 end_drag(&mut app.dock_view);
++                ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
+             } else if let (Some(pos), Some(i)) = (pos, inner) {
+                 let o = app.dock_view.origin();
+                 app.dock_view.remote = Some((pos2(i.min.x + pos.x - o.x, i.min.y + pos.y - o.y), down));
+diff --git a/src/dock_ui.rs b/src/dock_ui.rs
+index 314b2d4..5182b83 100644
+--- a/src/dock_ui.rs
++++ b/src/dock_ui.rs
+@@ -837,7 +837,7 @@ pub(crate) fn tab_row(app: &mut App, ui: &mut egui::Ui, at: Where, tabs: &[Panel
+         // Dragged, the tab moves its panel (a drag begins only once the pointer moves, so a
+         // click still shows it).
+         let r = ui.selectable_label(on, text(Type::Heading, crate::i18n::t(tab.label()))).interact(Sense::drag());
+-        if r.drag_started() && app.dock_view.drag.is_none() {
++        if r.drag_started() && app.dock_view.drag.is_none() && !dock_focus_lost(ui.ctx()) {
+             app.dock_view.drag = Some(Drag::Panel(*tab));
+             let vp = ui.ctx().viewport_id();
+             app.dock_view.from_window = (matches!(at, Where::Floating { .. }) && vp != egui::ViewportId::ROOT).then_some(vp);
+@@ -1316,17 +1316,36 @@ pub(crate) fn drop_target(view: &DockView, layout: &Layout, what: Drag, at: Pos2
+ }
+ 
+ /// While a tab or a floating window is dragged: where it would go, shown over the editor;
+-/// dropped, it goes there. Esc cancels.
++/// dropped, it goes there. Escape and loss of focus in the source window cancel it.
+ fn drag_and_drop(app: &mut App, ctx: &egui::Context, acts: &mut Vec<Act>) {
+-    if let Some(d) = ctx.data_mut(|d| d.remove_temp::<Option<Drag>>(Id::unique("dock_drag_start"))).flatten() {
++    let pending = ctx.data_mut(|d| d.remove_temp::<Option<Drag>>(Id::unique("dock_drag_start"))).flatten();
++    if dock_focus_lost(ctx) {
++        if app.dock_view.from_window.is_none() {
++            if let Some(Drag::Window(id)) = app.dock_view.drag {
++                // Restore the embedded window to its saved position after a title-bar drag.
++                app.dock_view.placed.remove(&id);
++            }
++            if pending.is_some() || app.dock_view.drag.is_some() {
++                ctx.stop_dragging();
++                end_drag(&mut app.dock_view);
++            }
++            return;
++        }
++    } else if let Some(d) = pending {
+         app.dock_view.drag = Some(d);
+         app.dock_view.from_window = None;
+     }
+-    let Some(what) = app.dock_view.drag else { return };
+-    if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
++    if app.dock_view.drag.is_some() && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+         end_drag(&mut app.dock_view);
+-        return;
+     }
++    // Native drags are handled after the floating viewports have read their input.
++    if app.dock_view.from_window.is_none() {
++        finish_drag(app, ctx, acts);
++    }
++}
++
++pub(crate) fn finish_drag(app: &mut App, ctx: &egui::Context, acts: &mut Vec<Act>) {
++    let Some(what) = app.dock_view.drag else { return };
+     let (pos, down) = if app.dock_view.from_window.is_some() {
+         // The window it began in sees the pointer (it holds the mouse while the button is down).
+         match app.dock_view.remote {
+@@ -1376,6 +1395,10 @@ fn drag_and_drop(app: &mut App, ctx: &egui::Context, acts: &mut Vec<Act>) {
+     ctx.request_repaint();
+ }
+ 
++pub(crate) fn dock_focus_lost(ctx: &egui::Context) -> bool {
++    ctx.input(|i| !i.focused || i.events.iter().any(|e| matches!(e, egui::Event::WindowFocused(false))))
++}
++
+ pub(crate) fn end_drag(view: &mut DockView) {
+     view.drag = None;
+     view.remote = None;
+@@ -1508,7 +1531,13 @@ mod tests {
+     }
+ 
+     pub(crate) fn frame(ctx: &egui::Context, app: &mut App, events: Vec<egui::Event>) {
+-        ctx.run_ui(input(events), |ui| app.frame(ui)).textures_delta.clear();
++        run_frame(ctx, app, input(events));
++    }
++
++    fn run_frame(ctx: &egui::Context, app: &mut App, input: egui::RawInput) -> egui::FullOutput {
++        let mut out = ctx.run_ui(input, |ui| app.frame(ui));
++        out.textures_delta.clear();
++        out
+     }
+ 
+     /// #456: every panel opens and closes from the keyboard, and F4 hides them all and brings
+@@ -1576,13 +1605,17 @@ mod tests {
+         settle(ctx, app);
+     }
+ 
+-    /// Drags from `from` to `to` in a few steps, as a hand would.
+-    fn drag(ctx: &egui::Context, app: &mut App, from: egui::Pos2, to: egui::Pos2) {
++    /// Drags from `from` to `to` in a few steps, keeping the mouse button down.
++    fn start_drag(ctx: &egui::Context, app: &mut App, from: egui::Pos2, to: egui::Pos2) {
+         frame(ctx, app, pointer(from, None));
+         frame(ctx, app, pointer(from, Some(true)));
+         for i in 1..=8 {
+             frame(ctx, app, pointer(from + (to - from) * (i as f32 / 8.0), None));
+         }
++    }
++
++    fn drag(ctx: &egui::Context, app: &mut App, from: egui::Pos2, to: egui::Pos2) {
++        start_drag(ctx, app, from, to);
+         frame(ctx, app, pointer(to, Some(false)));
+         settle(ctx, app);
+     }
+@@ -2082,6 +2115,58 @@ mod tests {
+         assert_eq!(app.dock.floating.first().and_then(|f| f.at).map(|a| [a[0].round(), a[1].round()]), Some([stage.center().x.round(), stage.center().y.round()]));
+     }
+ 
++    #[test]
++    fn focus_loss_cancels_docking_before_a_drop() {
++        let preview = |output: egui::FullOutput| {
++            output.shapes.iter().any(|s| {
++                matches!(&s.shape, egui::Shape::Rect(r) if r.fill == theme::dock_drop())
++            })
++        };
++        for (floating, title_bar) in [(false, false), (true, false), (true, true)] {
++            for release_with_focus_loss in [false, true] {
++                let (mut app, ctx) = app();
++                if floating {
++                    app.dock.move_to(Panel::History, Target::Float(Some([420.0, 240.0])));
++                }
++                settle(&ctx, &mut app);
++                let before = app.dock.clone();
++                let (source, what) = if title_bar {
++                    let id = app.dock.floating[0].id;
++                    let area = ctx.memory(|m| m.area_rect(Id::unique(("dock_float", id)))).expect("embedded window");
++                    (area.left_top() + vec2(30.0, 12.0), Drag::Window(id))
++                } else {
++                    let header = app.dock_view.drawn.iter().find(|d| d.first == Panel::History).expect("History header").header;
++                    (header.left_center() + vec2(45.0, 0.0), Drag::Panel(Panel::History))
++                };
++                let target = app.dock_view.drawn.iter().find(|d| d.first == Panel::Library).expect("Library header").header.center();
++
++                start_drag(&ctx, &mut app, source, target);
++                assert_eq!(app.dock_view.drag, Some(what));
++                assert!(matches!(drop_target(&app.dock_view, &app.dock, what, target), (Some(Target::Stack(Panel::Library)), Some(_))));
++                assert!(preview(run_frame(&ctx, &mut app, input(Vec::new()))));
++
++                let mut events = pointer(target, release_with_focus_loss.then_some(false));
++                events.push(egui::Event::WindowFocused(false));
++                let mut lost = input(events);
++                lost.focused = false;
++                lost.viewports.get_mut(&egui::ViewportId::ROOT).expect("root viewport").focused = Some(false);
++                assert!(!preview(run_frame(&ctx, &mut app, lost)));
++                assert_eq!((app.dock_view.drag, app.dock_view.remote, app.dock_view.from_window), (None, None, None));
++                assert_eq!(app.dock, before, "focus loss wins over a drop");
++                if let Drag::Window(id) = what {
++                    let area = ctx.memory(|m| m.area_rect(Id::unique(("dock_float", id)))).expect("embedded window");
++                    assert_eq!(Some([area.left().round(), area.top().round()]), before.floating[0].at, "the window returns to its pre-drag position on focus loss");
++                }
++
++                frame(&ctx, &mut app, vec![egui::Event::WindowFocused(true)]);
++                assert!(app.dock_view.drag.is_none(), "refocusing does not resume the drag");
++                frame(&ctx, &mut app, pointer(target, Some(false)));
++                settle(&ctx, &mut app);
++                assert_eq!(app.dock, before, "releasing after refocusing does not dock");
++            }
++        }
++    }
++
+     #[test]
+     fn floating_panels_fall_back_inside_the_editor_without_windows() {
+         // Headless egui has no window system: it embeds viewports, as a system that can't open
+diff --git a/src/panels.rs b/src/panels.rs
+index a7c8952..d5bdc8b 100644
+--- a/src/panels.rs
++++ b/src/panels.rs
+@@ -3265,7 +3265,9 @@ fn frame_props(app: &mut App, ui: &mut egui::Ui, layer: &anicraft_engine::doc::L
+                         row_prose(ui, tr!("Ease"), |ui| {
+                             match crate::ease_editor::picker(app, ui, "prop_ease", &t.easing, 150.0, tr!("Easing")) {
+                                 Some(crate::ease_editor::Picked::Ease(e)) => {
+-                                    app.run("timeline.set_easing", json!({"easing": e}));
++                                    let mut p = crate::timeline::range_params(app).unwrap_or_else(|| json!({}));
++                                    p["easing"] = e;
++                                    app.run("timeline.set_easing", p);
+                                 }
+                                 Some(crate::ease_editor::Picked::Edit) => crate::ease_editor::open_here(app),
+                                 None => {}
+@@ -3279,7 +3281,9 @@ fn frame_props(app: &mut App, ui: &mut egui::Ui, layer: &anicraft_engine::doc::L
+                             let mut v = s;
+                             row(ui, tr!("Strength"), |ui| {
+                                 if ui.add(egui::Slider::new(&mut v, -100.0..=100.0).step_by(1.0)).named(tr!("Classic ease strength")).changed() {
+-                                    live(app, tr_noop!("Ease"), "timeline.set_easing", json!({"easing": {"classic": v}}));
++                                    let mut p = crate::timeline::range_params(app).unwrap_or_else(|| json!({}));
++                                    p["easing"] = json!({"classic": v});
++                                    live(app, tr_noop!("Ease"), "timeline.set_easing", p);
+                                 }
+                             });
+                         }
+diff --git a/src/timeline.rs b/src/timeline.rs
+index 015639b..b8e06ab 100644
+--- a/src/timeline.rs
++++ b/src/timeline.rs
+@@ -763,11 +763,15 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
+     let ruler_resp = ui.interact(ruler, ui.scope_id().with("ruler"), a11y::pointer_only());
+     let playhead = f64::from(app.s.frame + 1);
+     ruler_resp.widget_info(|| egui::WidgetInfo::slider(true, playhead, tr!("Playhead (frame ruler)")));
+-    if (ruler_resp.clicked() || ruler_resp.dragged())
++    let ruler_pressed = ruler_resp.is_pointer_button_down_on() && ui.input(|inp| inp.pointer.primary_pressed());
++    if (ruler_pressed || ruler_resp.clicked() || ruler_resp.dragged())
+         && app.onion_ui.drag.is_none()
+         && let Some(p) = ruler_resp.interact_pointer_pos() {
+             app.playing = false;
+-            app.run("timeline.goto", json!({"frame": playhead_target(frame_at(p.x), app.s.frame_count())}));
++            let target = playhead_target(frame_at(p.x), app.s.frame_count());
++            if app.s.frame != target {
++                app.run("timeline.goto", json!({"frame": target}));
++            }
+             // The ruler is no layer's frame: a click or drag on it leaves no frames selected,
+             // also when the playhead stays inside the selection (#195, after outside PR #222).
+             // The frame keys then act as they do with no selection, as in Animate: F5, Shift+F5
+@@ -2237,7 +2241,9 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
+         Some(tw) => {
+             match crate::ease_editor::picker(app, ui, "tl_ease", &tw.easing, 112.0, tr!("Easing")) {
+                 Some(crate::ease_editor::Picked::Ease(e)) => {
+-                    app.run("timeline.set_easing", json!({"easing": e}));
++                    let mut p = range_params(app).unwrap_or_else(|| json!({}));
++                    p["easing"] = e;
++                    app.run("timeline.set_easing", p);
+                 }
+                 Some(crate::ease_editor::Picked::Edit) => crate::ease_editor::open_here(app),
+                 None => {}
+@@ -2996,6 +3002,25 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn a_ruler_press_moves_the_playhead_before_release() {
++        let ctx = egui::Context::default();
++        let mut app = App::with_context(&ctx, anicraft_engine::Session::default(), Some(std::path::PathBuf::from("unused.png")));
++        app.show_panel(crate::dock::Panel::Timeline);
++        let layer = app.s.layer;
++        app.run("timeline.insert_frame", json!({"layer": layer.0, "frame": 0, "count": 7}));
++        app.s.set_frame(0);
++        settle(&ctx, &mut app);
++        let Some((cells, x0, cell_w, scroll)) = ctx.data(|d| d.get_temp::<(Rect, f32, f32, f32)>(egui::Id::unique("tl_geometry"))) else { panic!("the timeline drew") };
++        let target = 3;
++        let at = pos2(x0 + (target as f32 - scroll + 0.5) * cell_w, cells.top() - RULER_H / 2.0);
++        frame(&ctx, &mut app, vec![Event::PointerMoved(at)], Modifiers::NONE);
++        assert_eq!(app.s.frame, 0, "hovering leaves the playhead in place");
++
++        frame(&ctx, &mut app, vec![button(at, true, Modifiers::NONE)], Modifiers::NONE);
++        assert_eq!(app.s.frame, target, "pressing the ruler moves the playhead before release");
++    }
++
+     #[test]
+     fn the_ruler_playhead_stops_at_the_last_frame_with_material() {
+         assert_eq!(playhead_target(26, 8), 7);

@@ -1,0 +1,15 @@
+{
+  "bake_mode/bake_paint_tool.rs": [
+    [".label(", "Painted skew", "칠한 기울기", 1]
+  ],
+  "lib.rs": [
+    ["self.toast(", "Another MaterialCraft cook is still running", "다른 재질을 계산하고 있습니다.", 1]
+  ],
+  "link_import.rs": [
+    ["self.toast(", "Another MaterialCraft cook is still running", "다른 재질을 계산하고 있습니다.", 1],
+    ["self.toast(", "Cooking MaterialCraft material", "재질 계산 중…", 1],
+    ["self.toast(", "Material import canceled because the target texture set changed", "대상 텍스처 세트가 바뀌어 가져오기를 취소했습니다.", 1],
+    ["self.toast(", "Material import canceled because the target layer changed", "대상 레이어가 바뀌어 가져오기를 취소했습니다.", 1],
+    ["self.toast(", "Material imported", "재질을 가져왔습니다.", 1]
+  ]
+}

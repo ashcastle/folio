@@ -1,0 +1,31 @@
+{
+  "app/clipboard.rs": [
+    ["self.notify_error(", "the clipboard image is empty, malformed or exceeds size limits", "클립보드 그림이 비어 있거나 손상됐거나 너무 큽니다.", 1]
+  ],
+  "tools/content_ui.rs": [
+    ["self.notify_error(", "the clipboard image is empty, malformed or exceeds size limits", "클립보드 그림이 비어 있거나 손상됐거나 너무 큽니다.", 1],
+    ["self.notify(", "The selected image field identity is invalid", "선택한 그림 필드를 확인할 수 없습니다.", 1],
+    ["app.notify(", "The document changed while choosing the image; the picture was not applied", "그림을 선택하는 동안 문서가 바뀌어 적용하지 않았습니다.", 1]
+  ],
+  "chrome/view_rail.rs": [
+    [".label(", "Page display", "쪽 표시", 1],
+    ["Menu::new(", "Page display", "쪽 표시", 1]
+  ],
+  "dialogs/marks_ui.rs": [
+    [".placeholder(", "CONFIDENTIAL", "대외비", 1]
+  ],
+  "menus/tab_context.rs": [
+    ["app.notify_error(", "The browser can't show files in a folder.", "이 화면에서 파일이 들어 있는 폴더를 열 수 없습니다.", 1]
+  ],
+  "script_dialog.rs": [
+    ["self.notify(", "Another form script is active; this click was not run", "다른 양식 동작이 끝난 뒤 다시 누르세요.", 1],
+    ["self.notify(", "The document changed while the form's script ran; what it did was not kept", "양식 동작 중 문서가 바뀌어 결과를 적용하지 않았습니다.", 1],
+    ["self.notify(", "The form script timed out; its result was discarded", "양식 처리 시간을 초과해 결과를 적용하지 않았습니다.", 1],
+    ["self.notify(", "The form script stopped unexpectedly", "양식 동작이 예기치 않게 종료되었습니다.", 1]
+  ],
+  "workflows/ocr_verify.rs": [
+    ["app.notify_error(", "the page is gone", "해당 쪽이 더 이상 없습니다.", 1],
+    ["app.notify_error(", "the selected region is empty or outside the page", "선택 영역이 비어 있거나 쪽을 벗어납니다.", 1],
+    ["app.notify_error(", "the document is no longer open", "문서가 닫혔습니다.", 1]
+  ]
+}

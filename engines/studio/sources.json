@@ -1,0 +1,134 @@
+{
+  "photo": {
+    "repo": "storytold/photocraft",
+    "version": "0.24.6",
+    "revision": "f1707fe6d3c058b392aa10fcef045ddaaa404780",
+    "bindgen": "0.2.130",
+    "abi": "officerCall",
+    "translations": "e56d26244bbac099bfd42e23fb12f78a4be418a7"
+  },
+  "light": {
+    "panels": true,
+    "repo": "storytold/lightcraft",
+    "version": "0.23.0",
+    "revision": "4598831402be75496b99fe1525661db741660fab",
+    "bindgen": "0.2.129",
+    "abi": "officerCall"
+  },
+  "vector": {
+    "repo": "storytold/vectorcraft",
+    "version": "0.25.3",
+    "revision": "a12ab85c05c863a093fd5d123ced00d52bffaa21",
+    "bindgen": "0.2.129",
+    "abi": "officerCall"
+  },
+  "fig": {
+    "repo": "storytold/figcraft",
+    "version": "0.21.0",
+    "revision": "ee4ddeba452d1325578c4a249b31f4c650211bf6",
+    "bindgen": "0.2.129",
+    "abi": "officerCall"
+  },
+  "design": {
+    "repo": "storytold/designcraft",
+    "version": "0.23.0",
+    "revision": "ccbf05b31021b9dcc8bb98e069ea01e9041bd825",
+    "bindgen": "0.2.129",
+    "abi": "officerCall"
+  },
+  "film": {
+    "repo": "storytold/filmcraft",
+    "version": "0.21.1",
+    "revision": "5a1dcee991cd920338c7fa9eb81d4581a9d2da61",
+    "bindgen": "0.2.129",
+    "abi": "officerSnapshot"
+  },
+  "ani": {
+    "panels": true,
+    "repo": "storytold/anicraft",
+    "version": "0.4.0",
+    "revision": "b7c4984d8405c4acc3a69d625372a918288a9334",
+    "bindgen": "0.2.129",
+    "abi": "officerCall"
+  },
+  "effect": {
+    "panels": true,
+    "repo": "storytold/effectcraft",
+    "version": "0.27.1",
+    "revision": "dfa38e9280a9ca421931f1f651d6f3b1c2763ef2",
+    "bindgen": "0.2.129",
+    "abi": "officerSnapshot"
+  },
+  "sound": {
+    "panels": true,
+    "repo": "storytold/soundcraft",
+    "version": "0.21.0",
+    "revision": "9961a48c61cda8573565232478f28daec45827c4",
+    "bindgen": "0.2.129",
+    "abi": "officerExport"
+  },
+  "cad": {
+    "repo": "storytold/cadcraft",
+    "version": "0.22.1",
+    "revision": "6b727a48f340aa5d1885e1b54084150acc72f87b",
+    "bindgen": "0.2.129",
+    "abi": "officerCad",
+    "dwg": "85856141f16244b6487273426b6b72973bc1225c",
+    "translations": "9fa32aecf2759cd61bb216a958df68da619798f3"
+  },
+  "solid": {
+    "repo": "tangency-labs/solidcraft",
+    "version": "0.71.0",
+    "revision": "b294063f26b7ab30f7e0ca9e6365f7a8d9397359",
+    "bindgen": "0.2.129",
+    "abi": "officerExport",
+    "profile": "web-release"
+  },
+  "material": {
+    "repo": "storytold/materialcraft",
+    "version": "0.5.1",
+    "revision": "0fdb194ed159209a980e29fe563b34874ba871f3",
+    "bindgen": "0.2.130",
+    "abi": "officerCall"
+  },
+  "texture": {
+    "repo": "storytold/texturecraft",
+    "version": "0.7.4",
+    "revision": "a05b554834badcc130d277a89924712728eb3d25",
+    "bindgen": "0.2.129",
+    "abi": "officerCall",
+    "translations": "3cb11a36a58c5eabfd3a768448b55fdf086885bf"
+  },
+  "grid": {
+    "repo": "storytold/gridcraft",
+    "version": "0.20.0",
+    "revision": "75bd528a468fd42a1ad2855fd82a1d691c35bcec",
+    "bindgen": "0.2.129",
+    "abi": "officerCall"
+  },
+  "deck": {
+    "repo": "storytold/deckcraft",
+    "version": "0.20.0",
+    "revision": "d188f9f875820488b7f6bf67b1f32e23b11fd184",
+    "bindgen": "0.2.129",
+    "abi": "officerCall",
+    "translations": "e388c15f1b3a5f0c4b6a8f7a9f1a2024f7aca832"
+  },
+  "word": {
+    "repo": "storytold/wordcraft",
+    "version": "0.22.0",
+    "revision": "25b8a8e2b402992201295acba2aa7e3a127ea2be",
+    "bindgen": "0.2.129",
+    "abi": "officerCall",
+    "translations": "02f5956811881daad9ea25c87501671b1e140a97"
+  },
+  "pdf": {
+    "repo": "storytold/pdfcraft",
+    "version": "0.23.1",
+    "revision": "63e484838dbfcf5af5aee11b5d12344f4d859684",
+    "bindgen": "0.2.129",
+    "abi": "officerCall",
+    "translations": "866aff71dd63d8369eb100b9c432b5af1400c22a",
+    "pkcs7": "7c33613bb36839aa0d4a471174e29d14babd4b26"
+  }
+}

@@ -1,0 +1,506 @@
+--- a/crates/ui-egui/src/frame_gizmo.rs
++++ b/crates/ui-egui/src/frame_gizmo.rs
+@@ -741,6 +741,7 @@
+     /// The panel's X, Y and Z fields of a 3D projection settings row
+     pub(crate) fn panel_xyz(harness: &egui_kittest::Harness<'_, TextureCraftApp>, row: &str) -> [f32; 3] {
+         use egui_kittest::kittest::NodeT;
++        let row = crate::i18n::tr(row);
+         ["X", "Y", "Z"].map(|tag| harness.get_by_label(&format!("{row} {tag}")).accesskit_node().numeric_value().unwrap() as f32)
+     }
+ 
+--- a/crates/ui-egui/src/shader_compile_notice.rs
++++ b/crates/ui-egui/src/shader_compile_notice.rs
+@@ -149,8 +149,9 @@
+         compiles.start();
+         harness.run_steps(2);
+ 
+-        let notice = harness.get_by_label_contains("Compiling GPU shaders").rect();
+-        let back = harness.get_by_role_and_label(egui::Role::Button, "Return to Painting Mode").rect();
++        let label = crate::i18n::trf("Compiling GPU shaders… {done} of {total}", &[("done", &0), ("total", &1)]);
++        let notice = harness.get_by_label_contains(&label).rect();
++        let back = harness.get_by_role_and_label(egui::Role::Button, crate::i18n::tr("Return to Painting Mode")).rect();
+ 
+         assert!(notice.bottom() < back.top(), "the notice {notice:?} must sit above the bake bar's button {back:?}");
+     }
+--- a/crates/ui-egui/tests/it/bake_mode.rs
++++ b/crates/ui-egui/tests/it/bake_mode.rs
+@@ -1,3 +1,4 @@
++use texturecraft_ui_egui::i18n::tr as tx;
+ use egui::Role;
+ use egui_kittest::Harness;
+ use egui_kittest::kittest::{NodeT, Queryable, by};
+@@ -137,9 +138,9 @@
+     .unwrap();
+     let expected = session.bake_distance_limits().sampling_radius(true);
+     harness.run_steps(3);
+-    select_map(&mut harness, "Curvature");
+-
+-    click_checkbox(&mut harness, "Relative to Bounding Box");
++    select_map(&mut harness, tx("Curvature"));
++
++    click_checkbox(&mut harness, tx("Relative to Bounding Box"));
+ 
+     for set in &harness.state().session.doc.project.texture_sets {
+         let mesh = set.bake.maps.curvature.parameters.mesh;
+@@ -544,7 +545,7 @@
+     harness.run_steps(3);
+     assert!(greyed_because(&harness, "Skew Correction is not available while the low poly mesh is used as the high poly mesh."));
+     assert!(greyed_because(&harness, "The cage is not used while the low poly mesh is used as the high poly mesh."));
+-    assert!(harness.get(by().label_contains("Paint Cage")).accesskit_node().is_disabled(), "the low poly as its own high poly has no cage to paint");
++    assert!(harness.get(by().label_contains(tx("Paint Cage"))).accesskit_node().is_disabled(), "the low poly as its own high poly has no cage to paint");
+     let settings = &mut harness.state_mut().session.doc.project.texture_sets[0].bake;
+     (settings.cage.average_normals, settings.high_poly.use_low_as_high) = (true, false);
+     harness.run_steps(3);
+@@ -559,7 +560,7 @@
+         assert!(harness.query_by_label(distance_based_only).is_none(), "the automatic cage has no {distance_based_only}");
+     }
+ 
+-    assert!(harness.query(by().label_contains("Paint Cage")).is_none(), "the automatic cage is not painted");
++    assert!(harness.query(by().label_contains(tx("Paint Cage"))).is_none(), "the automatic cage is not painted");
+     assert!(
+         harness.get_by_role_and_label(Role::CheckBox, "Matching Error").accesskit_node().is_disabled(),
+         "greyed with the automatic cage, as in the reference"
+@@ -610,16 +611,16 @@
+     assert!(harness.state().ui.bake_visualization.neutral_shown, "bake mode starts on the neutral material");
+ 
+     // A split shows the 3D and the 2D view, each with the picker of the one view list
+-    harness.get_all_by_value("Neutral Material").next().unwrap().click();
+-    harness.run_steps(3);
+-
+-    assert!(harness.query_by_label("UV checker").is_none(), "bake mode lists lighting and mesh maps only");
+-    harness.get_by_label("Material").click();
++    harness.get_all_by_value(tx("Neutral Material")).next().unwrap().click();
++    harness.run_steps(3);
++
++    assert!(harness.query_by_label(tx("UV checker")).is_none(), "bake mode lists lighting and mesh maps only");
++    harness.get_by_label(tx("Material")).click();
+     harness.run_steps(3);
+ 
+     assert!(!harness.state().ui.bake_visualization.neutral_shown);
+-    assert!(harness.query_all_by_value("Neutral Material").next().is_none(), "every picker follows the pick");
+-    harness.get_all_by_value("Material").next().unwrap();
++    assert!(harness.query_all_by_value(tx("Neutral Material")).next().is_none(), "every picker follows the pick");
++    harness.get_all_by_value(tx("Material")).next().unwrap();
+ }
+ 
+ #[test]
+@@ -649,11 +650,11 @@
+     harness.run_steps(3);
+ 
+     // Painting mode shows the 3D and 2D views, each with a view menu; the 3D view's comes first
+-    harness.get_all_by_value("Material").next().unwrap().click();
++    harness.get_all_by_value(tx("Material")).next().unwrap().click();
+     harness.run_steps(3);
+ 
+     // The menu entry, not the dropdown that shows the same word
+-    let entry = harness.get_all_by_label("Material").find(|node| node.accesskit_node().role() != Role::ComboBox).unwrap();
++    let entry = harness.get_all_by_label(tx("Material")).find(|node| node.accesskit_node().role() != Role::ComboBox).unwrap();
+     entry.click();
+     harness.run_steps(3);
+ 
+@@ -765,7 +766,7 @@
+     let cage = &harness.state().session.doc.project.texture_sets[0].bake.cage;
+     assert_eq!((cage.max_frontal, cage.max_rear), (5.0, 5.0), "both distances reach 5 scene units on a 180-unit mesh");
+ 
+-    click(&mut harness, "Relative to Bounding Box");
++    click(&mut harness, tx("Relative to Bounding Box"));
+ 
+     let frontal = harness.state().session.doc.project.texture_sets[0].bake.cage.max_frontal;
+     assert!(frontal < 1.0, "relative to the bounding box the distance is a share of the mesh again, not {frontal}");
+@@ -798,7 +799,7 @@
+     harness.run_steps(3);
+     assert!(!harness.state().ui.bake_visualization.selected_set_only);
+ 
+-    harness.get(by().label_contains("Paint Cage")).click();
++    harness.get(by().label_contains(tx("Paint Cage"))).click();
+     harness.run_steps(3);
+ 
+     assert!(harness.state().ui.bake_paint_brush.on, "the cage brush is on");
+@@ -828,9 +829,9 @@
+     let mut harness = harness(Some(BakedMap::AmbientOcclusion));
+     harness.state_mut().ui.layout = ViewLayout::Only3D;
+     harness.run_steps(3);
+-    assert_eq!(top_bar_button(&harness, "3D view only"), Some(true), "Baking has the layout dropdown");
+-    assert!(top_bar_button(&harness, "Perspective").is_some(), "and the camera type");
+-    let bake_x = |harness: &Harness<'_, TextureCraftApp>| harness.get_by_label_contains("Return to Painting Mode").rect().center().x;
++    assert_eq!(top_bar_button(&harness, tx("3D view only")), Some(true), "Baking has the layout dropdown");
++    assert!(top_bar_button(&harness, tx("Perspective")).is_some(), "and the camera type");
++    let bake_x = |harness: &Harness<'_, TextureCraftApp>| harness.get_by_label_contains(tx("Return to Painting Mode")).rect().center().x;
+     let alone = bake_x(&harness);
+     harness.key_press(egui::Key::F1);
+     harness.run_steps(3);
+@@ -839,11 +840,11 @@
+ 
+     harness.state_mut().ui.mode = Mode::Rendering;
+     harness.run_steps(4);
+-    assert_eq!(top_bar_button(&harness, "3D/2D views"), Some(false), "Rendering shows only the 3D view, so its layout is greyed");
+-
+-    let reason = "Rendering mode shows the 3D view only";
++    assert_eq!(top_bar_button(&harness, tx("3D/2D views")), Some(false), "Rendering shows only the 3D view, so its layout is greyed");
++
++    let reason = tx("Rendering mode shows the 3D view only");
+     assert!(harness.query_by_label_contains(reason).is_none(), "no reason before hovering");
+-    let layout = harness.get_all_by_role(Role::ComboBox).find(|button| button.accesskit_node().label().is_some_and(|label| label.starts_with("3D/2D views")));
++    let layout = harness.get_all_by_role(Role::ComboBox).find(|button| button.accesskit_node().label().is_some_and(|label| label.starts_with(tx("3D/2D views"))));
+     let layout = layout.expect("the greyed layout dropdown").rect();
+     harness.hover_at(layout.center());
+     harness.run_steps(TOOLTIP_FRAMES);
+--- a/crates/ui-egui/tests/it/bake_set_selection.rs
++++ b/crates/ui-egui/tests/it/bake_set_selection.rs
+@@ -1,6 +1,7 @@
+ //! Shift ranges of texture sets in Bake Mode: every bake settings panel edits the whole range in one undo step, mixed
+ //! values show as mixed, and sets outside the range keep their own settings
+ 
++use texturecraft_ui_egui::i18n::tr as tx;
+ use egui::{Event, Key, Modifiers, PointerButton, Role};
+ use egui_kittest::Harness;
+ use egui_kittest::kittest::{NodeT, Queryable};
+@@ -170,7 +171,7 @@
+     select(&mut harness, 0, Modifiers::SHIFT);
+     let before = settings(&harness);
+ 
+-    click(&mut harness, Role::Button, "Presets");
++    click(&mut harness, Role::Button, tx("Presets"));
+     click_label(&mut harness, "Height only");
+ 
+     let mut expected = before.clone();
+@@ -204,8 +205,8 @@
+     let before = settings(&harness);
+     assert_eq!(before[0].maps.curvature.parameters.mesh.sampling_radius, 50.0);
+ 
+-    click(&mut harness, Role::Button, "Presets");
+-    click(&mut harness, Role::Button, "Apply to All Texture Sets");
++    click(&mut harness, Role::Button, tx("Presets"));
++    click(&mut harness, Role::Button, tx("Apply to All Texture Sets"));
+ 
+     let mut expected = before.clone();
+     for set in &mut expected {
+@@ -358,7 +359,7 @@
+     show_map(&mut harness, "Ambient Occlusion");
+     let mut expected = settings(&harness);
+ 
+-    click(&mut harness, Role::CheckBox, "Relative to Bounding Box");
++    click(&mut harness, Role::CheckBox, tx("Relative to Bounding Box"));
+ 
+     for set in &mut expected[..3] {
+         let rays = &mut set.maps.ao.parameters.rays;
+@@ -377,10 +378,10 @@
+ 
+     select(&mut harness, 0, Modifiers::NONE);
+     select(&mut harness, 2, Modifiers::SHIFT);
+-    show_map(&mut harness, "Curvature");
++    show_map(&mut harness, tx("Curvature"));
+     let mut expected = settings(&harness);
+ 
+-    click(&mut harness, Role::CheckBox, "Relative to Bounding Box");
++    click(&mut harness, Role::CheckBox, tx("Relative to Bounding Box"));
+ 
+     let limit = texturecraft_engine::bake::BakeDistanceLimits::of(&harness.state().session.mesh).sampling_radius(false);
+     for set in &mut expected[..3] {
+@@ -490,25 +491,25 @@
+     let before = checked(&harness);
+     let steps = harness.state().session.history_labels().len();
+ 
+-    click(&mut harness, Role::Button, "Texture sets to bake");
+-    click(&mut harness, Role::MenuItem, "Invert Checked Texture Sets");
++    click(&mut harness, Role::Button, tx("Texture sets to bake"));
++    click(&mut harness, Role::MenuItem, tx("Invert Checked Texture Sets"));
+     let inverted = checked(&harness);
+     assert!(before.iter().zip(&inverted).all(|(was, now)| was != now), "{before:?} -> {inverted:?}");
+     assert_eq!(harness.state().session.history_labels().len(), steps + 1, "one undo step for every set");
+ 
+-    click(&mut harness, Role::Button, "Texture sets to bake");
+-    click(&mut harness, Role::MenuItem, "Check All Texture Sets");
++    click(&mut harness, Role::Button, tx("Texture sets to bake"));
++    click(&mut harness, Role::MenuItem, tx("Check All Texture Sets"));
+     assert!(checked(&harness).iter().all(|on| *on));
+-    click(&mut harness, Role::Button, "Texture sets to bake");
+-    assert!(harness.get_by_role_and_label(Role::MenuItem, "Check All Texture Sets").accesskit_node().is_disabled(), "nothing left to check");
++    click(&mut harness, Role::Button, tx("Texture sets to bake"));
++    assert!(harness.get_by_role_and_label(Role::MenuItem, tx("Check All Texture Sets")).accesskit_node().is_disabled(), "nothing left to check");
+     harness.key_press(Key::Escape);
+     harness.run_steps(3);
+ 
+     select(&mut harness, 1, Modifiers::NONE);
+-    click(&mut harness, Role::Button, "Show only the selected texture set");
++    click(&mut harness, Role::Button, tx("Show only the selected texture set"));
+     let visible = harness.state().session.doc.project.texture_sets.iter().map(|set| set.visible).collect::<Vec<_>>();
+     assert!(visible.iter().enumerate().all(|(index, shown)| *shown == (index == 1)), "{visible:?}");
+-    click(&mut harness, Role::Button, "Show or hide texture sets");
+-    click(&mut harness, Role::MenuItem, "Show All");
++    click(&mut harness, Role::Button, tx("Show or hide texture sets"));
++    click(&mut harness, Role::MenuItem, tx("Show All"));
+     assert!(harness.state().session.doc.project.texture_sets.iter().all(|set| set.visible));
+ }
+--- a/crates/ui-egui/tests/it/baking_log.rs
++++ b/crates/ui-egui/tests/it/baking_log.rs
+@@ -1,5 +1,6 @@
+ //! The Baking Log panel: the latest bake, map by map
+ 
++use texturecraft_ui_egui::i18n::tr as tx;
+ use egui::Role;
+ use egui_kittest::Harness;
+ use egui_kittest::kittest::{NodeT, Queryable};
+@@ -237,7 +238,7 @@
+         high_suffix: "_high".into(),
+         pairs: vec![pair(Some("Barrel_low"), Some("Barrel_high")), pair(Some("Strap_low"), None)],
+     });
+-    harness.get_by_label("Matching by Name").click();
++    harness.get_by_label(tx("Matching by Name")).click();
+     harness.run_steps(3);
+     // Each part is a cell of the pair's row
+     let low = harness.get_by_role_and_label(egui::Role::Cell, "Barrel_low").rect();
+@@ -257,7 +258,7 @@
+ fn the_matching_tab_says_when_no_set_matched_by_name() {
+     let mut harness = harness();
+ 
+-    harness.get_by_label("Matching by Name").click();
++    harness.get_by_label(tx("Matching by Name")).click();
+     harness.run_steps(3);
+ 
+     assert!(harness.query_by_label("Set Match to By Mesh Name to pair parts by name.").is_none(), "nothing baked yet: nothing to say");
+@@ -279,7 +280,7 @@
+     let long_name = format!("Left_shoulder_{}_low", "W".repeat(64));
+     let pair = NamePair { low: Some(long_name.clone()), high: Some("Strap_high".into()) };
+     harness.state_mut().session.bake_log.matching = Some(BakeLogMatching { low_suffix: "_low".into(), high_suffix: "_high".into(), pairs: vec![pair] });
+-    harness.get_by_label("Matching by Name").click();
++    harness.get_by_label(tx("Matching by Name")).click();
+     harness.run_steps(3);
+ 
+     // The row and its first cell carry the name before any tooltip does
+@@ -299,17 +300,18 @@
+     let mut harness = harness();
+     bake_with_set_1_failing(&mut harness, &[BakedMap::Id]);
+     let set = harness.state().session.doc.project.texture_sets[1].name.clone();
+-    assert!(harness.query_by_label_contains(&format!("1 map of {set} failed.")).is_some(), "the line names the failed set");
++    let failure = texturecraft_ui_egui::i18n::trf("1 map of {set} failed.", &[("set", &set)]);
++    assert!(harness.query_by_label_contains(&failure).is_some(), "the line names the failed set");
+ 
+     harness.state_mut().ui.dock.close(Panel::BakingLog);
+     harness.run_steps(3);
+-    harness.get_by_label("Open the Baking Log").click();
++    harness.get_by_label(tx("Open the Baking Log")).click();
+     harness.run_steps(3);
+     assert!(harness.state().ui.dock.is_visible(Panel::BakingLog));
+ 
+     harness.state_mut().start_bake(vec![0]);
+     run_to_the_end(&mut harness);
+-    assert!(harness.query_by_label_contains(&format!("of {set} failed.")).is_none(), "a clean bake clears the line");
++    assert!(harness.query_by_label_contains(&failure).is_none(), "a clean bake clears the line");
+ }
+ 
+ #[test]
+@@ -326,7 +328,7 @@
+     harness.state_mut().ui.dock.close(Panel::BakingLog);
+     harness.run_steps(4);
+ 
+-    let link = harness.get_by_role_and_label(Role::Link, "Open the Baking Log");
++    let link = harness.get_by_role_and_label(Role::Link, tx("Open the Baking Log"));
+     assert!(harness.state().viewport_rect.contains_rect(link.rect()), "the link fits in the 3D pane");
+     link.click();
+     harness.run_steps(3);
+@@ -354,7 +356,7 @@
+ 
+     harness.get_by_label_contains("3 maps of 2 texture sets failed.");
+ 
+-    harness.get_by_role_and_label(Role::Link, "Open the Baking Log").click();
++    harness.get_by_role_and_label(Role::Link, tx("Open the Baking Log")).click();
+     harness.run_steps(3);
+     let name = harness.state().session.doc.project.texture_sets[0].name.clone();
+     let action = format!("Open the {name} ID settings");
+--- a/crates/ui-egui/tests/it/close_unsaved.rs
++++ b/crates/ui-egui/tests/it/close_unsaved.rs
+@@ -1,6 +1,7 @@
+ //! Closing the app, or opening or closing a project, with unsaved changes asks whether to save
+ //! them first.
+ 
++use texturecraft_ui_egui::i18n::tr as tx;
+ use egui::{Role, ViewportCommand, ViewportEvent, ViewportId};
+ use egui_kittest::Harness;
+ use egui_kittest::kittest::Queryable;
+@@ -54,7 +55,7 @@
+     let mut h = harness(true);
+     request_close(&mut h);
+     h.run_steps(2);
+-    h.get_by_role_and_label(Role::Button, "Cancel").click();
++    h.get_by_role_and_label(Role::Button, tx("Cancel")).click();
+     h.step();
+     assert!(!sent(&h, &ViewportCommand::Close));
+     assert!(h.state().ui.windows.unsaved.is_none(), "Cancel closes the dialog");
+@@ -123,7 +124,7 @@
+     h.run_steps(2);
+     assert_eq!(h.state().ui.windows.bake_running, Some(Unsaved::Quit));
+     assert!(h.state().ui.windows.unsaved.is_none(), "the unsaved question comes after");
+-    assert!(h.get_by_role_and_label(Role::Button, "Keep Baking").is_focused(), "Keep Baking is the default answer");
++    assert!(h.get_by_role_and_label(Role::Button, tx("Keep Baking")).is_focused(), "Keep Baking is the default answer");
+ 
+     h.key_press(egui::Key::Enter);
+     h.run_steps(2);
+@@ -131,7 +132,7 @@
+ 
+     request_close(&mut h);
+     h.run_steps(2);
+-    h.get_by_role_and_label(Role::Button, "Stop Bake and Quit").click();
++    h.get_by_role_and_label(Role::Button, tx("Stop Bake and Quit")).click();
+     h.run_steps(2);
+     assert!(h.state().bake.is_none(), "the bake stopped");
+     assert_eq!(h.state().ui.windows.unsaved, Some(Unsaved::Quit), "then the unsaved question");
+@@ -160,7 +161,7 @@
+ 
+     request_close(&mut h);
+     h.run_steps(2);
+-    h.get_by_role_and_label(Role::Button, "Stop Bake and Quit").click();
++    h.get_by_role_and_label(Role::Button, tx("Stop Bake and Quit")).click();
+     h.step();
+ 
+     assert!(sent(&h, &ViewportCommand::Close), "the window closes");
+@@ -228,7 +229,7 @@
+     start_a_long_bake(&mut h);
+     request_close(&mut h);
+     h.run_steps(2);
+-    h.get_by_role_and_label(Role::Button, "Stop Bake and Quit").click();
++    h.get_by_role_and_label(Role::Button, tx("Stop Bake and Quit")).click();
+     h.run_steps(2);
+     assert_eq!(h.state().ui.windows.unsaved, Some(Unsaved::Quit));
+     let ctx = h.ctx.clone();
+@@ -239,7 +240,7 @@
+     assert_eq!(start["ok"], false, "{start}");
+     assert!(h.state().bake.is_none());
+ 
+-    h.get_by_role_and_label(Role::Button, "Cancel").click();
++    h.get_by_role_and_label(Role::Button, tx("Cancel")).click();
+     h.run_steps(2);
+     let start = texturecraft_ui_egui::control::handle(h.state_mut(), &ctx, "ui.bake.start", &params);
+ 
+--- a/crates/ui-egui/tests/it/generator_picker.rs
++++ b/crates/ui-egui/tests/it/generator_picker.rs
+@@ -1,5 +1,6 @@
+ //! The generator slot in Properties swaps a generator's kind through its picker
+ 
++use texturecraft_ui_egui::i18n::tr as tx;
+ use egui::accesskit::Role;
+ use egui_kittest::Harness;
+ use egui_kittest::kittest::Queryable;
+@@ -38,7 +39,7 @@
+ fn open_picker(harness: &mut Harness<'_, TextureCraftApp>) {
+     let options = |harness: &Harness<'_, TextureCraftApp>| harness.query_all_by_role(Role::ListItem).count();
+     let closed = options(harness);
+-    harness.get_by_role_and_label(Role::ComboBox, "Dirt").click();
++    harness.get_by_role_and_label(Role::ComboBox, tx("Dirt")).click();
+     harness.run_steps(3);
+     assert!(options(harness) > closed, "clicking the slot card opens the picker's tiles");
+ }
+@@ -50,11 +51,11 @@
+     harness.event(egui::Event::Text("fiber glass edge wear".into()));
+     harness.run_steps(3);
+ 
+-    crate::shelf_tile(&harness, "Exposed Glass Fibers").click();
++    crate::shelf_tile(&harness, tx("Exposed Glass Fibers")).click();
+     harness.run_steps(3);
+ 
+     assert_eq!(kind(&harness, effect), Some(GeneratorKind::FiberGlassEdgeWear));
+-    assert!(harness.query_all_by_role_and_label(Role::ComboBox, "Exposed Glass Fibers").next().is_some());
++    assert!(harness.query_all_by_role_and_label(Role::ComboBox, tx("Exposed Glass Fibers")).next().is_some());
+ }
+ 
+ #[test]
+@@ -65,9 +66,13 @@
+     // Search each kind because the grid exposes only visible tiles
+     for kind in GeneratorKind::ALL {
+         harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+-        harness.event(egui::Event::Text(kind.label().into()));
++        let shown = match (kind, texturecraft_ui_egui::i18n::current().code) {
++            (GeneratorKind::Direction, "ko") => "광원 방향",
++            _ => tx(kind.label()),
++        };
++        harness.event(egui::Event::Text(shown.into()));
+         harness.run_steps(3);
+-        let offered = crate::query_shelf_tile(&harness, kind.label()).is_some();
++        let offered = crate::query_shelf_tile(&harness, shown).is_some();
+         assert_eq!(offered, kind.in_picker(), "{kind:?}");
+     }
+ }
+@@ -87,13 +92,18 @@
+     let (mut harness, _) = app_with_dirt();
+     open_picker(&mut harness);
+ 
+-    for name in ["Grayscale Conversion", "UV Border Distance", "Exposed Glass Fibers"] {
++    for name in [tx("Grayscale Conversion"), tx("UV Border Distance"), tx("Exposed Glass Fibers")] {
++        if crate::query_shelf_tile(&harness, name).is_none() {
++            harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
++            harness.event(egui::Event::Text(name.into()));
++            harness.run_steps(3);
++        }
+         let tile = crate::shelf_tile(&harness, name);
+         assert!(harness.output().shapes.iter().any(|shape| reads(&shape.shape, name)), "{name} should be readable in {:?}", tile.rect());
+     }
+ 
+     // Search also brings the long name in the lower rows into view
+-    let name = "World Space Normals";
++    let name = tx("World Space Normals");
+     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+     harness.event(egui::Event::Text(name.into()));
+     harness.run_steps(3);
+--- a/crates/ui-egui/tests/it/levels_editor.rs
++++ b/crates/ui-egui/tests/it/levels_editor.rs
+@@ -1,5 +1,6 @@
+ //! The levels effect in Properties: Reset, Auto and Invert edit the effect, the editor writes only what changed, a content levels picks its channel, and its colour views edit the red, green and blue curves apart from the combined one
+ 
++use texturecraft_ui_egui::i18n::tr as tx;
+ use egui::accesskit::Role;
+ use egui_kittest::Harness;
+ use egui_kittest::kittest::{NodeT, Queryable};
+@@ -115,7 +116,7 @@
+ /// Click once and observe the first edit, including when a worker still has to publish the counts.
+ fn apply_auto(harness: &mut Harness<'_, TextureCraftApp>, effect: LayerId) -> Levels {
+     let before = levels(harness, effect);
+-    button(harness, "Auto").click();
++    button(harness, tx("Auto")).click();
+     wait_for_levels_edit(harness, effect, before)
+ }
+ 
+@@ -146,7 +147,7 @@
+     assert_eq!(edited.gamma, 1.5, "Auto leaves gamma");
+ 
+     let steps = undo_steps(&harness);
+-    button(&harness, "Auto").click();
++    button(&harness, tx("Auto")).click();
+     harness.run_steps(3);
+ 
+     assert_eq!(undo_steps(&harness), steps, "Auto again changes nothing, so it adds no undo step");
+@@ -159,7 +160,7 @@
+ 
+ /// The open gamma field: a number field, named by its label
+ fn gamma_field<'a>(harness: &'a Harness<'_, TextureCraftApp>) -> Option<egui_kittest::Node<'a>> {
+-    harness.query_by_role_and_label(Role::SpinButton, "Gamma")
++    harness.query_by_role_and_label(Role::SpinButton, tx("Gamma"))
+ }
+ 
+ #[test]
+@@ -168,7 +169,7 @@
+     let steps = undo_steps(&harness);
+ 
+     // A double click on the gamma thumb opens the fields with the focus in its own
+-    let at = harness.get_by_role_and_label(Role::Slider, "Input Levels, Gamma").rect().center();
++    let at = harness.get_by_role_and_label(Role::Slider, &format!("{}, {}", tx("Input Levels"), tx("Gamma"))).rect().center();
+     double_click(&mut harness, at);
+     assert!(gamma_field(&harness).is_some_and(|field| field.is_focused()), "the double click opened the fields, the focus in gamma's");
+ 
+@@ -328,7 +329,7 @@
+ fn draft_red_gamma(harness: &mut Harness<'_, TextureCraftApp>, text: &str) {
+     display_segment(harness, "R").unwrap().click();
+     harness.run_steps(SETTLE_FRAMES);
+-    harness.get_by_role_and_label(Role::Slider, "Input Levels, Gamma").focus();
++    harness.get_by_role_and_label(Role::Slider, &format!("{}, {}", tx("Input Levels"), tx("Gamma"))).focus();
+     harness.run_steps(SETTLE_FRAMES);
+     harness.key_press(egui::Key::Enter);
+     harness.run_steps(SETTLE_FRAMES);
+@@ -440,7 +441,7 @@
+     let configured = levels(&harness, effect);
+ 
+     let clamp = harness.get_by_role_and_label(Role::Switch, "Clamp").accesskit_node().locate();
+-    let auto = button(&harness, "Auto").accesskit_node().locate();
++    let auto = button(&harness, tx("Auto")).accesskit_node().locate();
+ 
+     // The harness normally runs a separate frame for each queued event
+     harness.input_mut().events.extend([clamp, auto].map(|(target_node, target_tree)| {

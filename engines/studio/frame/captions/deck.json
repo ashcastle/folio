@@ -1,0 +1,48 @@
+{
+  "app.rs": [
+    [".label(", "Ribbon", "리본", 1]
+  ],
+  "backstage/print.rs": [
+    ["Button::new(", "Create PDF", "PDF 만들기", 1],
+    ["Button::new(", "Create Handouts", "유인물 만들기", 1],
+    ["Button::new(", "Save As", "다른 이름으로 저장", 1]
+  ],
+  "dialogs/bullets.rs": [
+    ["Tab::new(\n                ", "Bulleted", "글머리 기호", 1],
+    ["Tab::new(\n                ", "Numbered", "번호 매기기", 1]
+  ],
+  "dialogs/photo_album.rs": [
+    ["Text::new(", "The picture list is invalid", "그림 목록을 읽을 수 없습니다.", 1],
+    [".tooltip(", "Pass pictures to insert.photoAlbum", "앨범에 넣을 그림을 선택하세요.", 1]
+  ],
+  "dialogs/theme_fonts.rs": [
+    ["Text::new(format!(", "Heading sample  {}", "제목 예시  {}", 1],
+    ["Text::new(format!(", "Body sample  {}", "본문 예시  {}", 1]
+  ],
+  "doc_window.rs": [
+    ["Text::new(format!(", "Slide {} of {n}", "슬라이드 {} / {n}", 1]
+  ],
+  "opening.rs": [
+    ["Text::new(format!(", "Reading the file: {secs:.0} s", "파일 읽는 중 · {secs:.0}초", 1]
+  ],
+  "panels/animation.rs": [
+    [".label(", "Seconds", "초", 1],
+    [".label(format!(", "Timing bar {}", "시간 막대 {}", 1],
+    [".label(", "Repeat", "반복", 1]
+  ],
+  "ribbon/insert.rs": [
+    ["Menu::new(", "Chart types", "차트 종류", 1],
+    ["Menu::new(", "Decorative Text styles", "장식 글자 스타일", 1]
+  ],
+  "ribbon/masters.rs": [
+    ["Button::new(format!(", "Slides Per Page: {}", "한 쪽에 넣을 슬라이드 수 · {}", 1],
+    ["Menu::new(", "Slides Per Page", "한 쪽에 넣을 슬라이드 수", 1]
+  ],
+  "ribbon/picture_format.rs": [
+    [".label(format!(", "Saturation {}%", "채도 {}%", 1]
+  ],
+  "ribbon/table.rs": [
+    ["Button::new(", "Cell Margins", "셀 여백", 1],
+    ["Menu::new(", "Cell Margins", "셀 여백", 1]
+  ]
+}

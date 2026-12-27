@@ -1,0 +1,32 @@
+{
+  "app/frame.rs": [
+    ["ui.heading(", "Rendering script", "스크립트 렌더링 중", 1],
+    ["ui.label(", "The script will continue when rendering finishes. Editing is paused to preserve its undo group.", "렌더링을 마치면 스크립트를 계속 실행합니다. 한 번에 실행 취소할 수 있도록 편집을 잠시 멈췄습니다.", 1],
+    ["ui.label(format!(", "{} / {} frames", "{} / {} 프레임", 1],
+    ["ui.button(", "Stop Render", "렌더링 중지", 1]
+  ],
+  "panels/essential.rs": [
+    ["ui.small_button(", "Revert", "되돌리기", 1],
+    ["ui.small_button(", "Push", "원본에 적용", 1]
+  ],
+  "panels/markers_ui.rs": [
+    ["ui.small_button(", "+ Parameter", "+ 매개변수", 1]
+  ],
+  "panels/precomp.rs": [
+    ["ui.radio_value(&mut d.leave, false, ", "Move all attributes into the new composition", "모든 속성을 새 컴포지션으로 이동", 1]
+  ],
+  "panels/project.rs": [
+    [".on_hover_text(format!(\n            ", "Proxy: {} ({})", "프록시 · {} ({})", 1]
+  ],
+  "panels/settings.rs": [
+    ["RichText::new(format!(", "By {by}", "제작 · {by}", 1]
+  ],
+  "panels/shortcut_editor.rs": [
+    ["RichText::new(format!(", "{} of {} commands", "명령 {} / {}개", 1],
+    ["ui.small_button(", "Remove", "제거", 1],
+    ["RichText::new(format!(", "Delete the preset “{name}”?", "‘{name}’ 사전 설정을 삭제하시겠습니까?", 1]
+  ],
+  "panels/templates.rs": [
+    ["RichText::new(format!(", "Delete the template “{name}”?", "‘{name}’ 서식을 삭제하시겠습니까?", 1]
+  ]
+}

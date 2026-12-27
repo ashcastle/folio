@@ -1,0 +1,458 @@
+--- a/crates/ui-egui/tests/snapshots/panel_comments.txt
++++ b/crates/ui-egui/tests/snapshots/panel_comments.txt
+@@ -1,14 +1,13 @@
+-Label = "Comments"
+-Label = "1"
+-Button "Close" [off]
+-Button "More options" [off]
+-Button "Filter comments" [off]
+-Button "Search comments" [off]
+-TextInput "Add a comment"
+-Button "Collapse" [off]
+-Label = "Page 1"
+-Label = "1"
+-Label = "Reviewer"
+-Label = "2026-01-01 12:00"
+-Label = "Check this heading"
+-Unknown "Note — click to show it on the page"
++TabPanel "Comments"
++  Button "Move tab group"
++  Label "Comments"
++  Label "1"
++  Button "Search comments" [off]
++  Button "Filter comments" [off]
++  Button "More options"
++  Button "Close Comments"
++  TextInput "Add a comment"
++  TextInput
++  Tree "Comments"
++    TreeItem "Page 1, 1"
++    TreeItem "Reviewer: Check this heading, Jan 1, 2026"
+--- a/crates/ui-egui/tests/snapshots/panel_bookmarks.txt
++++ b/crates/ui-egui/tests/snapshots/panel_bookmarks.txt
+@@ -1,9 +1,11 @@
+-Label = "Bookmarks"
+-Button "Close" [off]
+-Button "Bookmark options" [off]
+-Button "New bookmark (Ctrl+B)" [off]
+-Label = "Search"
+-TextInput "Search"
+-Button "Clear" [off]
+-Button "Introduction"
+-Button "Details"
++TabPanel "Bookmarks"
++  Button "Move tab group"
++  Button "Panel Menu"
++  Label "Bookmarks"
++  Button "New bookmark"
++  Button "Close Bookmarks"
++  TextInput "Search"
++  TextInput
++  List "Bookmarks"
++    TreeItem "Introduction"
++    TreeItem "Details"
+--- a/crates/ui-egui/tests/snapshots/panel_pages.txt
++++ b/crates/ui-egui/tests/snapshots/panel_pages.txt
+@@ -1,14 +1,13 @@
+-Label = "Pages"
+-Label = "2"
+-Button "Close" [off]
+-Button "Page tools" [off]
+-Label = "Thumbnail size"
+-Label = "100%"
+-Button "Smaller thumbnails" [off]
+-Slider "Thumbnail size"
+-Button "Larger thumbnails" [off]
+-Group "Pages"
+-Button "Page 1" [off]
+-Label = "1"
+-Button "Page 2" [off]
+-Label = "2"
++TabPanel "Page thumbnails"
++  Button "Move tab group"
++  Button "Panel Menu"
++  Label "Page thumbnails"
++  Label "2"
++  Button "Close Page thumbnails"
++  Group "Thumbnail size"
++    Button "Smaller Thumbnails"
++    Button "Larger Thumbnails"
++    Slider "Thumbnail size" = "1.00"
++  ListBox "Pages"
++    ListItem "Page 1"
++    ListItem "Page 2"
+--- a/crates/ui-egui/tests/snapshots/panel_fields.txt
++++ b/crates/ui-egui/tests/snapshots/panel_fields.txt
+@@ -1,6 +1,8 @@
+-Label = "Fields"
+-Label = "2"
+-Button "Close" [off]
+-Label = "Page 1"
+-Button "Name" [off]
+-Button "Approval" [off]
++TabPanel "Form fields"
++  Button "Move tab group"
++  Label "Form fields"
++  Button "Close Form fields"
++  List "Fields"
++    ListItem "Page 1"
++    ListItem "Name"
++    ListItem "Approval"
+--- a/crates/ui-egui/tests/snapshots/panel_layers.txt
++++ b/crates/ui-egui/tests/snapshots/panel_layers.txt
+@@ -1,5 +1,11 @@
+-Label = "Layers"
+-Label = "1"
+-Button "Close" [off]
+-Button "Layer options" [off]
+-CheckBox "Draft notes" [on]
++TabPanel "Layers"
++  Button "Move tab group"
++  Button "Panel Menu"
++  Label "Layers"
++  Label "1"
++  Button "Close Layers"
++  List "Layers"
++    TreeItem "Draft notes"
++      Cell "Draft notes"
++      Cell "Draft notes"
++        Switch "Visibility Draft notes" [on]
+--- a/crates/ui-egui/tests/snapshots/panel_attachments.txt
++++ b/crates/ui-egui/tests/snapshots/panel_attachments.txt
+@@ -1,9 +1,10 @@
+-Label = "Attachments"
+-Label = "1"
+-Button "Close" [off]
+-Button "Attach a file…"
+-Image
+-Label = "notes.txt"
+-Label = "5 bytes"
+-Button "Save attachment…" [off]
+-Button "Delete attachment" [off]
++TabPanel "Attachments"
++  Button "Move tab group"
++  Label "Attachments"
++  Label "1"
++  Button "Close Attachments"
++  Button "Attach a file…"
++  List "Attachments"
++    ListItem "notes.txt, 5 bytes"
++      Button "Save attachment…"
++      Button "Delete attachment"
+--- a/crates/ui-egui/tests/snapshots/panel_signatures.txt
++++ b/crates/ui-egui/tests/snapshots/panel_signatures.txt
+@@ -1,7 +1,9 @@
+-Label = "Signatures"
+-Label = "0"
+-Button "Close" [off]
+-Button "Validate all"
+-Button "Expand" [off]
+-Image
+-Label = "Unsigned signature field: Approval"
++TabPanel "Signatures"
++  Button "Move tab group"
++  Label "Signatures"
++  Label "0"
++  Button "Close Signatures"
++  Button "Validate all"
++  List "Signatures"
++    TreeItem "Unsigned signature field: Approval"
++      Button "Expand Unsigned signature field: Approval"
+--- a/crates/ui-egui/tests/snapshots/panel_accessibility.txt
++++ b/crates/ui-egui/tests/snapshots/panel_accessibility.txt
+@@ -1,85 +1,63 @@
+-Label = "Accessibility Checker"
+-Button "Close" [off]
+-Label = "7 issues"
+-Button "Check again"
+-Button "Report"
+-Label = "Needs manual check: 5"
+-Button "Collapse" [off]
+-Label = "Document (2 issues)"
+-Image
+-Label = "Accessibility permission flag - Passed"
+-Image
+-Label = "Image-only PDF - Passed"
+-Image
+-Label = "Tagged PDF - Passed"
+-Image
+-Label = "Logical Reading Order - Needs manual check"
+-Image
+-Label = "Primary language - Failed"
+-Image
+-Label = "Title - Failed"
+-Image
+-Label = "Bookmarks - Passed"
+-Image
+-Label = "Color contrast - Skipped"
+-Button "Collapse" [off]
+-Label = "Page Content (3 issues)"
+-Image
+-Label = "Tagged content - Failed"
+-Image
+-Label = "Tagged annotations - Failed"
+-Image
+-Label = "Tab order - Failed"
+-Image
+-Label = "Character encoding - Passed"
+-Image
+-Label = "Tagged multimedia - Passed"
+-Image
+-Label = "Screen flicker - Needs manual check"
+-Image
+-Label = "Scripts - Needs manual check"
+-Image
+-Label = "Timed responses - Needs manual check"
+-Image
+-Label = "Navigation links - Needs manual check"
+-Button "Collapse" [off]
+-Label = "Forms (2 issues)"
+-Image
+-Label = "Tagged form fields - Failed"
+-Image
+-Label = "Field descriptions - Failed"
+-Button "Collapse" [off]
+-Label = "Alternate Text"
+-Image
+-Label = "Figures alternate text - Passed"
+-Image
+-Label = "Nested alternate text - Passed"
+-Image
+-Label = "Associated with content - Passed"
+-Image
+-Label = "Hides annotation - Passed"
+-Image
+-Label = "Other elements alternate text - Passed"
+-Button "Collapse" [off]
+-Label = "Tables"
+-Image
+-Label = "Rows - Passed"
+-Image
+-Label = "TH and TD - Passed"
+-Image
+-Label = "Headers - Passed"
+-Image
+-Label = "Regularity - Passed"
+-Image
+-Label = "Summary - Passed"
+-Button "Collapse" [off]
+-Label = "Lists"
+-Image
+-Label = "List items - Passed"
+-Image
+-Label = "Lbl and LBody - Passed"
+-Button "Collapse" [off]
+-Label = "Headings"
+-Image
+-Label = "Appropriate nesting - Passed"
+-ScrollBar
++TabPanel "Accessibility Checker"
++  Button "Move tab group"
++  Label "Accessibility Checker"
++  Button "Close Accessibility Checker"
++  Group
++    Label "7 issues"
++    Button "Check again"
++    Button "Report"
++    Label "Needs manual check: 5"
++    List "Accessibility results"
++      TreeItem "Document (2 issues)"
++        Button "Collapse Document (2 issues)" [on]
++      TreeItem "Accessibility permission flag - Passed"
++      TreeItem "Image-only PDF - Passed"
++      TreeItem "Tagged PDF - Passed"
++      TreeItem "Logical Reading Order - Needs manual check"
++      TreeItem "Primary language - Failed"
++        Button "Expand Primary language - Failed"
++      TreeItem "Title - Failed"
++        Button "Expand Title - Failed"
++      TreeItem "Bookmarks - Passed"
++      TreeItem "Color contrast - Skipped"
++      TreeItem "Page Content (3 issues)"
++        Button "Collapse Page Content (3 issues)" [on]
++      TreeItem "Tagged content - Failed"
++        Button "Expand Tagged content - Failed"
++      TreeItem "Tagged annotations - Failed"
++        Button "Expand Tagged annotations - Failed"
++      TreeItem "Tab order - Failed"
++        Button "Expand Tab order - Failed"
++      TreeItem "Character encoding - Passed"
++      TreeItem "Tagged multimedia - Passed"
++      TreeItem "Screen flicker - Needs manual check"
++      TreeItem "Scripts - Needs manual check"
++      TreeItem "Timed responses - Needs manual check"
++      TreeItem "Navigation links - Needs manual check"
++      TreeItem "Forms (2 issues)"
++        Button "Collapse Forms (2 issues)" [on]
++      TreeItem "Tagged form fields - Failed"
++        Button "Expand Tagged form fields - Failed"
++      TreeItem "Field descriptions - Failed"
++        Button "Expand Field descriptions - Failed"
++      TreeItem "Alternate Text"
++        Button "Collapse Alternate Text" [on]
++      TreeItem "Figures alternate text - Passed"
++      TreeItem "Nested alternate text - Passed"
++      TreeItem "Associated with content - Passed"
++      TreeItem "Hides annotation - Passed"
++      TreeItem "Other elements alternate text - Passed"
++      TreeItem "Tables"
++        Button "Collapse Tables" [on]
++      TreeItem "Rows - Passed"
++      TreeItem "TH and TD - Passed"
++      TreeItem "Headers - Passed"
++      TreeItem "Regularity - Passed"
++      TreeItem "Summary - Passed"
++      TreeItem "Lists"
++        Button "Collapse Lists" [on]
++      TreeItem "List items - Passed"
++      TreeItem "Lbl and LBody - Passed"
++      TreeItem "Headings"
++        Button "Collapse Headings" [on]
++      TreeItem "Appropriate nesting - Passed"
+--- a/crates/ui-egui/tests/snapshots/panel_tags.txt
++++ b/crates/ui-egui/tests/snapshots/panel_tags.txt
+@@ -1,24 +1,41 @@
+-Label = "Tags"
+-Button "Close" [off]
+-Label = "Find a tag"
+-TextInput "Find a tag"
+-Label = "1 tags"
+-Button "P · 16" [on]
+-Label = "16 0 R"
+-Button "Go to page 1"
+-Label = "Tag type"
+-TextInput "Tag type" = "P"
+-Label = "Title"
+-TextInput "Title"
+-Label = "Actual text"
+-MultilineTextInput "Actual text"
+-Label = "Alternate text"
+-MultilineTextInput "Alternate text"
+-Label = "Language"
+-TextInput "Language"
+-Button "Save tag properties" [disabled]
+-Button "Revert changes" [disabled]
+-Button "Move tag earlier" [disabled]
+-Button "Move tag later" [disabled]
+-Button "Mark as artifact"
+-Button "MCID 0 · Go to page 1 · Panel sample"
++TabPanel "Tags"
++  Button "Move tab group"
++  Label "Tags"
++  Button "Close Tags"
++  Group
++    Label "Find a tag"
++    TextInput "Find a tag"
++    TextInput
++  Label "1 tags"
++  List "Tags"
++    TreeItem "P · 16" [selected]
++  Label "16 0 R"
++  Button "Go to page 1"
++  Group "Tag properties"
++    Group
++      Label "Tag type"
++      TextInput "Tag type" = "P"
++      TextInput = "P"
++    Group
++      Label "Title"
++      TextInput "Title"
++      TextInput
++    Group
++      Label "Actual text"
++      MultilineTextInput "Actual text"
++      MultilineTextInput
++    Group
++      Label "Alternate text"
++      MultilineTextInput "Alternate text"
++      MultilineTextInput
++    Group
++      Label "Language"
++      TextInput "Language"
++      TextInput
++  Button "Save tag properties" [disabled]
++  Button "Revert changes" [disabled]
++  Button "Move tag earlier" [disabled]
++  Button "Move tag later" [disabled]
++  Button "Mark as artifact"
++  List "Marked content"
++    ListItem "MCID 0 · Go to page 1 · Panel sample"
+--- a/crates/ui-egui/tests/snapshots/panel_search.txt
++++ b/crates/ui-egui/tests/snapshots/panel_search.txt
+@@ -1,11 +1,18 @@
+-Label = "Search"
+-Button "Close" [off]
+-Label = "What word or phrase would you like to search for?"
+-TextInput "What word or phrase would you like to search for?" = "sample"
+-CheckBox "Whole words only" [off]
+-CheckBox "Case-sensitive" [off]
+-Label = "2 instances"
+-Label = "Page 1"
+-Button "…Panel sample Draft notes…" [on]
+-Label = "Page 2"
+-Button "…Second page sample text…" [off]
++TabPanel "Search"
++  Button "Move tab group"
++  Label "Search"
++  Button "Close Search"
++  Label "What word or phrase would you like to search for?"
++  TextInput "Search" = "sample"
++    Button "Clear"
++  TextInput = "sample"
++  Label "Whole words only"
++  CheckBox "Whole words only" [off]
++  Label "Case-sensitive"
++  CheckBox "Case-sensitive" [off]
++  Label "2 instances"
++  List "Search results"
++    ListItem "Page 1"
++    ListItem "…Panel sample Draft notes…" [selected]
++    ListItem "Page 2"
++    ListItem "…Second page sample text…"
+--- a/crates/ui-egui/tests/snapshots/panel_compare.txt
++++ b/crates/ui-egui/tests/snapshots/panel_compare.txt
+@@ -1,19 +1,25 @@
+-Label = "Compare"
+-Label = "2"
+-Button "Close" [off]
+-Label = "2 Replaced"
+-Label = "0 Inserted"
+-Label = "0 Deleted"
+-Label = "1 Visual"
+-Label = "Show:"
+-CheckBox "Text" [on]
+-CheckBox "Visual" [on]
+-Button "Side by side"
+-Button "New file only"
+-Button "Mark as comments"
+-Button "Report…"
+-Button "Clear"
+-Label = "Replaced · page 1"
+-Button "\"five\" → \"three\"" [off]
+-Label = "Replaced · page 1"
+-Button "\"accepted.\" → \"accepted for a week.\"" [off]
++TabPanel "Compare"
++  Button "Move tab group"
++  Label "Compare"
++  Button "Close Compare"
++  ListItem "2 Replaced"
++  ListItem "0 Inserted"
++  ListItem "0 Deleted"
++  ListItem "1 Visual"
++  Label "Show:"
++  Label "Text"
++  CheckBox "Text" [on]
++  Label "Visual"
++  CheckBox "Visual" [on]
++  RadioGroup "Layout" [on]
++    RadioButton "Side by side" [on]
++    RadioButton "New file only" [off]
++  Button "Mark as comments"
++  Button "Report…"
++  Button "Clear"
++  List "Differences"
++    ListItem "\"five\" → \"three\", Replaced · page 1"
++    ListItem "\"accepted.\" → \"accepted for a week.\", Replaced · page 1"
++  Group "Page similarity"
++    Heading "Page similarity"
++      Button "Page similarity"

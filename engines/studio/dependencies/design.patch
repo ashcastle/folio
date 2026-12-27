@@ -1,0 +1,398 @@
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -271,7 +271,7 @@
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "76a5cf9d05ffa9c878c447b33b069605e890ebcd36d2761f86367873c2ecaa7f"
+ dependencies = [
+- "windows-sys 0.61.2",
++ "windows-sys 0.59.0",
+ ]
+ 
+ [[package]]
+@@ -282,7 +282,7 @@
+ dependencies = [
+  "anstyle",
+  "once_cell_polyfill",
+- "windows-sys 0.61.2",
++ "windows-sys 0.59.0",
+ ]
+ 
+ [[package]]
+@@ -307,7 +307,7 @@
+  "objc2-foundation 0.3.2",
+  "parking_lot",
+  "percent-encoding",
+- "windows-sys 0.61.2",
++ "windows-sys 0.52.0",
+  "wl-clipboard-rs",
+  "x11rb",
+ ]
+@@ -393,7 +393,7 @@
+  "futures-lite",
+  "parking",
+  "polling",
+- "rustix 1.1.6",
++ "rustix 1.1.7",
+  "slab",
+  "windows-sys 0.61.2",
+ ]
+@@ -424,7 +424,7 @@
+  "cfg-if",
+  "event-listener",
+  "futures-lite",
+- "rustix 1.1.6",
++ "rustix 1.1.7",
+ ]
+ 
+ [[package]]
+@@ -450,7 +450,7 @@
+  "cfg-if",
+  "futures-core",
+  "futures-io",
+- "rustix 1.1.6",
++ "rustix 1.1.7",
+  "signal-hook-registry",
+  "slab",
+  "windows-sys 0.61.2",
+@@ -811,7 +811,7 @@
+ dependencies = [
+  "bitflags 2.13.2",
+  "polling",
+- "rustix 1.1.6",
++ "rustix 1.1.7",
+  "tracing",
+ ]
+ 
+@@ -834,7 +834,7 @@
+ checksum = "138efcf0940a02ebf0cc8d1eff41a1682a46b431630f4c52450d6265876021fa"
+ dependencies = [
+  "calloop 0.14.5",
+- "rustix 1.1.6",
++ "rustix 1.1.7",
+  "wayland-backend",
+  "wayland-client",
+ ]
+@@ -1255,7 +1255,7 @@
+ version = "0.1.0"
+ source = "git+https://github.com/storytold/craft-libs?rev=48083dd36e06fd27bea8f64c15627e7e7fa20ffc#48083dd36e06fd27bea8f64c15627e7e7fa20ffc"
+ dependencies = [
+- "rustix 1.1.6",
++ "rustix 1.1.7",
+  "sha2 0.10.9",
+  "winapi-util",
+ ]
+@@ -2419,7 +2419,7 @@
+  "flate2",
+  "log",
+  "plist",
+- "rustix 1.1.6",
++ "rustix 1.1.7",
+  "semver",
+  "serde",
+  "serde_json",
+@@ -2440,7 +2440,7 @@
+ source = "git+https://github.com/storytold/craft-libs?rev=48083dd36e06fd27bea8f64c15627e7e7fa20ffc#48083dd36e06fd27bea8f64c15627e7e7fa20ffc"
+ dependencies = [
+  "raw-window-handle",
+- "rustix 1.1.6",
++ "rustix 1.1.7",
+  "wayland-backend",
+  "wayland-client",
+  "wayland-protocols",
+@@ -3173,7 +3173,7 @@
+  "libc",
+  "option-ext",
+  "redox_users",
+- "windows-sys 0.61.2",
++ "windows-sys 0.59.0",
+ ]
+ 
+ [[package]]
+@@ -3261,7 +3261,7 @@
+  "drm-ffi",
+  "drm-fourcc",
+  "libc",
+- "rustix 1.1.6",
++ "rustix 1.1.7",
+ ]
+ 
+ [[package]]
+@@ -3271,7 +3271,7 @@
+ checksum = "51a91c9b32ac4e8105dec255e849e0d66e27d7c34d184364fb93e469db08f690"
+ dependencies = [
+  "drm-sys",
+- "rustix 1.1.6",
++ "rustix 1.1.7",
+ ]
+ 
+ [[package]]
+@@ -3610,7 +3610,7 @@
+ checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
+ dependencies = [
+  "libc",
+- "windows-sys 0.61.2",
++ "windows-sys 0.52.0",
+ ]
+ 
+ [[package]]
+@@ -4029,7 +4029,7 @@
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "1bd49230192a3797a9a4d6abe9b3eed6f7fa4c8a8a4947977c6f80025f92cbd8"
+ dependencies = [
+- "rustix 1.1.6",
++ "rustix 1.1.7",
+  "windows-link",
+ ]
+ 
+@@ -5152,9 +5152,9 @@
+ 
+ [[package]]
+ name = "libc"
+-version = "0.2.191"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
++version = "0.2.192"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
+ 
+ [[package]]
+ name = "libloading"
+@@ -5196,7 +5196,7 @@
+  "libc",
+  "libspa-sys",
+  "nom 8.0.0",
+- "rustix 1.1.6",
++ "rustix 1.1.7",
+  "system-deps",
+ ]
+ 
+@@ -5223,7 +5223,7 @@
+  "image",
+  "khronos-egl",
+  "memmap2",
+- "rustix 1.1.6",
++ "rustix 1.1.7",
+  "thiserror 2.0.21",
+  "tracing",
+  "wayland-backend",
+@@ -5595,7 +5595,7 @@
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
+ dependencies = [
+- "windows-sys 0.61.2",
++ "windows-sys 0.59.0",
+ ]
+ 
+ [[package]]
+@@ -6217,7 +6217,7 @@
+ checksum = "7d8fae84b431384b68627d0f9b3b1245fcf9f46f6c0e3dc902e9dce64edd1967"
+ dependencies = [
+  "libc",
+- "windows-sys 0.61.2",
++ "windows-sys 0.52.0",
+ ]
+ 
+ [[package]]
+@@ -6491,9 +6491,9 @@
+ 
+ [[package]]
+ name = "pin-project-lite"
+-version = "0.2.17"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
++version = "0.2.19"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
+ 
+ [[package]]
+ name = "piper"
+@@ -6517,7 +6517,7 @@
+  "libspa",
+  "libspa-sys",
+  "pipewire-sys",
+- "rustix 1.1.6",
++ "rustix 1.1.7",
+ ]
+ 
+ [[package]]
+@@ -6602,7 +6602,7 @@
+  "concurrent-queue",
+  "hermit-abi",
+  "pin-project-lite",
+- "rustix 1.1.6",
++ "rustix 1.1.7",
+  "windows-sys 0.61.2",
+ ]
+ 
+@@ -7202,15 +7202,15 @@
+ 
+ [[package]]
+ name = "rustix"
+-version = "1.1.6"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
++version = "1.1.7"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "78fc28619c8989d5a51b5e9d2aa50debdfbb0ede0659b117f31a1bf800072f51"
+ dependencies = [
+  "bitflags 2.13.2",
+  "errno",
+  "libc",
+  "linux-raw-sys 0.12.1",
+- "windows-sys 0.61.2",
++ "windows-sys 0.52.0",
+ ]
+ 
+ [[package]]
+@@ -7267,7 +7267,7 @@
+  "security-framework",
+  "security-framework-sys",
+  "webpki-root-certs",
+- "windows-sys 0.61.2",
++ "windows-sys 0.52.0",
+ ]
+ 
+ [[package]]
+@@ -7417,9 +7417,9 @@
+ 
+ [[package]]
+ name = "serde"
+-version = "1.0.229"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
++version = "1.0.230"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
+ dependencies = [
+  "serde_core",
+  "serde_derive",
+@@ -7427,18 +7427,18 @@
+ 
+ [[package]]
+ name = "serde_core"
+-version = "1.0.229"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
++version = "1.0.230"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
+ dependencies = [
+  "serde_derive",
+ ]
+ 
+ [[package]]
+ name = "serde_derive"
+-version = "1.0.229"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
++version = "1.0.230"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
+ dependencies = [
+  "proc-macro2",
+  "quote",
+@@ -7447,9 +7447,9 @@
+ 
+ [[package]]
+ name = "serde_json"
+-version = "1.0.154"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
++version = "1.0.157"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
+ dependencies = [
+  "itoa",
+  "memchr",
+@@ -7679,7 +7679,7 @@
+  "libc",
+  "log",
+  "memmap2",
+- "rustix 1.1.6",
++ "rustix 1.1.7",
+  "thiserror 2.0.21",
+  "wayland-backend",
+  "wayland-client",
+@@ -7932,8 +7932,8 @@
+  "fastrand",
+  "getrandom 0.4.3",
+  "once_cell",
+- "rustix 1.1.6",
+- "windows-sys 0.61.2",
++ "rustix 1.1.7",
++ "windows-sys 0.52.0",
+ ]
+ 
+ [[package]]
+@@ -8728,7 +8728,7 @@
+ dependencies = [
+  "cc",
+  "downcast-rs",
+- "rustix 1.1.6",
++ "rustix 1.1.7",
+  "scoped-tls",
+  "smallvec",
+  "wayland-sys",
+@@ -8741,7 +8741,7 @@
+ checksum = "e3c36a0f861ad76d0901f2800b46321410d9f73f2ea88aac0650d86c32688073"
+ dependencies = [
+  "bitflags 2.13.2",
+- "rustix 1.1.6",
++ "rustix 1.1.7",
+  "wayland-backend",
+  "wayland-scanner",
+ ]
+@@ -8763,7 +8763,7 @@
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "4a52d18780be9b1314328a3de5f930b73d2200112e3849ca6cb11822793fb34d"
+ dependencies = [
+- "rustix 1.1.6",
++ "rustix 1.1.7",
+  "wayland-client",
+  "xcursor",
+ ]
+@@ -8838,7 +8838,7 @@
+ dependencies = [
+  "bitflags 2.13.2",
+  "downcast-rs",
+- "rustix 1.1.6",
++ "rustix 1.1.7",
+  "wayland-backend",
+  "wayland-scanner",
+ ]
+@@ -9119,7 +9119,7 @@
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
+ dependencies = [
+- "windows-sys 0.61.2",
++ "windows-sys 0.52.0",
+ ]
+ 
+ [[package]]
+@@ -9456,7 +9456,7 @@
+  "libc",
+  "log",
+  "os_pipe",
+- "rustix 1.1.6",
++ "rustix 1.1.7",
+  "thiserror 2.0.21",
+  "tree_magic_mini",
+  "wayland-backend",
+@@ -9515,7 +9515,7 @@
+  "libc",
+  "libloading",
+  "once_cell",
+- "rustix 1.1.6",
++ "rustix 1.1.7",
+  "x11rb-protocol",
+ ]
+ 
+@@ -9691,7 +9691,7 @@
+  "hex",
+  "libc",
+  "ordered-stream",
+- "rustix 1.1.6",
++ "rustix 1.1.7",
+  "serde",
+  "serde_repr",
+  "tracing",

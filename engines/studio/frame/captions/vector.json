@@ -1,0 +1,19 @@
+{
+  "canvas/selection.rs": [
+    [".label(", "Anchors", "고정점", 1],
+    [".label(", "Selection dots", "선택점", 1]
+  ],
+  "canvas/widgets.rs": [
+    [".label(", "Live Corners not picked", "선택하지 않은 라이브 모퉁이", 1],
+    [".description(", "Live Corners not picked", "선택하지 않은 라이브 모퉁이", 1],
+    [".label(", "Corner highlight", "모퉁이 강조", 1],
+    [".description(", "Corner highlight", "모퉁이 강조", 1]
+  ],
+  "original_editor.rs": [
+    ["Button::new(", "PhotoCraft", "사진 편집", 1]
+  ],
+  "panels/layers/cells.rs": [
+    [".label(", "Target", "대상", 1],
+    [".label(", "Select art", "개체 선택", 1]
+  ]
+}

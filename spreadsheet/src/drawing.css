@@ -1,0 +1,81 @@
+/* Floating objects are siblings of the grid canvas. Transparent pixels outside
+   objects must never intercept a cell press, menu, scroll bar or freeze handle. */
+.od-layer,.od-pane{position:absolute;overflow:hidden;pointer-events:none;user-select:none;-webkit-user-select:none}
+.od-layer{inset:0;isolation:isolate;z-index:9}
+.od-object{margin:0;position:absolute;cursor:move;pointer-events:auto;outline:none;box-sizing:border-box;touch-action:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+.od-content,.od-content *{pointer-events:none;-webkit-user-drag:none}
+.od-content{width:100%;height:100%;overflow:visible}
+.od-picking .od-object,.od-picking .od-grip{pointer-events:none}
+.od-picking{opacity:.22}
+.od-selected{outline:1px solid #1f497d;box-shadow:0 0 0 2px #ffffffde}
+.od-moving{opacity:.78}
+.od-cut{opacity:.64;outline:1px dashed #204a7e}
+.od-grip{display:none;position:absolute;width:13px;height:13px;transform:translate(-50%,-50%);align-items:center;justify-content:center;pointer-events:auto;touch-action:none}
+.od-selected .od-grip{display:flex}
+.od-grip:before{display:block;box-sizing:border-box;width:8px;height:8px;content:"";background:white;border:1px solid #174578;box-shadow:0 0 0 1px #ffffffb0}
+.od-grip:hover:before{background:#d8eaff;border-color:#063685}
+.od-grip[data-edge=nw]{left:0;top:0;cursor:nwse-resize}
+.od-grip[data-edge=n]{left:50%;top:0;cursor:ns-resize}
+.od-grip[data-edge=ne]{left:100%;top:0;cursor:nesw-resize}
+.od-grip[data-edge=e]{left:100%;top:50%;cursor:ew-resize}
+.od-grip[data-edge=se]{left:100%;top:100%;cursor:nwse-resize}
+.od-grip[data-edge=s]{left:50%;top:100%;cursor:ns-resize}
+.od-grip[data-edge=sw]{left:0;top:100%;cursor:nesw-resize}
+.od-grip[data-edge=w]{left:0;top:50%;cursor:ew-resize}
+.od-tools,.od-context,.od-dialog{background:#ece9d8;color:#111;font:12px Tahoma,"Apple SD Gothic Neo","굴림",sans-serif}
+.od-tools{display:flex;gap:3px;align-items:center;flex:none;height:26px;box-sizing:border-box;padding:1px 5px;overflow-x:auto;overflow-y:hidden;white-space:nowrap;border-top:1px solid #fff;border-bottom:1px solid #aca899;scrollbar-width:none}
+.od-tools::-webkit-scrollbar{display:none}
+.od-tools b{padding:0 8px;white-space:nowrap;flex:none;max-width:180px;font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.od-tools button,.od-dialog button,.od-context button{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;color:#111;white-space:nowrap;min-height:22px;padding:2px 8px;cursor:default;background:linear-gradient(#fff,#f0eee6);border:1px solid #7c827d;font:inherit;box-shadow:inset 0 0 0 1px #fff9}
+.od-tools button{font-size:11px;min-height:21px}
+.od-tools button:hover,.od-dialog button:hover{border-color:#467194;background:#faf9ec;box-shadow:inset 0 0 0 1px #ffdf83}
+.od-tools button:active,.od-dialog button:active{background:#dad8cb}
+.od-tools button[data-object-action=edit],.od-dialog button.od-primary{border-color:#265a98;box-shadow:inset 0 0 0 1px #88b3e5}
+.od-tools button[data-object-action=remove]{color:#922323}
+.od-context{position:fixed;z-index:20001;display:flex;flex-direction:column;width:145px;padding:2px;background:#fff!important;max-height:100%;overflow:auto;box-sizing:border-box}
+.od-context button{border:none;box-shadow:none;justify-content:flex-start;background:#fff;min-height:25px;padding:4px 10px}
+.od-context button:hover,.od-context button:focus{background:#316ac5;color:#fff}
+#sheet-formatting .od-list{flex:none;max-width:125px;margin-left:2px}
+.od-dialog{position:fixed;z-index:20000;box-sizing:border-box;padding:0;margin:auto;width:min(664px,calc(100vw - 12px));max-width:none;max-height:none;border:2px solid #1455bf;box-shadow:2px 4px 14px #0004}
+.od-dialog::backdrop{background:rgba(30,41,59,.14)}
+.od-dialog *{box-sizing:border-box}
+.od-dialog form{display:flex;flex-direction:column;max-height:calc(100dvh - 18px)}
+.od-caption{display:flex;align-items:center;justify-content:space-between;gap:6px;flex:none;color:#fff;background:linear-gradient(#3687eb,#1052bc);min-height:28px;padding:3px 5px 3px 9px}
+.od-caption strong{font-size:13px;text-shadow:1px 1px #24498d}
+.od-caption button{font-size:11px;padding:1px 6px;min-height:19px}
+.od-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;gap:12px;padding:12px;overflow:auto;min-height:0}
+.od-fields{display:grid;gap:10px;min-width:0}
+.od-dialog fieldset{min-width:0;margin:0;border:1px solid #aaa795;padding:9px 10px 11px;display:grid;gap:8px}
+.od-dialog legend{color:#154790;font-weight:600;padding:0 5px}
+.od-dialog label{display:flex;align-items:center;gap:6px;white-space:nowrap;min-width:0;line-height:20px}
+.od-dialog label>input:not([type=checkbox]):not([type=color]),.od-dialog select{min-width:0;width:100%;height:25px;flex:1;padding:2px 5px;background:#fff;border:1px solid #7f9db9;color:#111;font:inherit}
+.od-dialog select:disabled{background:#e0dfd6;color:#666}
+.od-dialog input[type=checkbox]{margin:0}
+.od-dialog input:focus,.od-dialog select:focus{outline:1px solid #2366bb}
+.od-flex{display:flex;gap:9px;align-items:center}
+.od-flex label{flex:1}
+.od-flex label:has(input[type=checkbox]){flex:none}
+.od-grid{display:grid;gap:7px 12px;grid-template-columns:1fr 1fr}
+.od-colors{display:flex;flex-wrap:wrap;max-height:76px;overflow:auto;gap:5px 10px}
+.od-colors:empty{display:none}
+.od-colors input{width:30px;height:22px;padding:1px;flex:none;border:1px solid #83837b}
+.od-colors label{max-width:100%}
+.od-colors span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.od-preview{min-width:0;height:180px;background:repeating-conic-gradient(#eee 0 25%,#fff 0 50%) 0/18px 18px;border:1px solid #a5a498;overflow:hidden;display:flex;justify-content:center;align-items:center}
+.od-preview>div{max-width:100%}
+.od-bottom{display:flex;align-items:center;gap:7px;padding:9px 12px;background:#ece9d8;border-top:1px solid #ccc8b5;flex:none}
+.od-bottom button{min-width:70px;min-height:26px}
+.od-bottom output{flex:1;line-height:1.4;color:#97200f;overflow-wrap:anywhere}
+.officer-mobile .od-tools{height:36px}
+.officer-mobile .od-tools button,.officer-mobile .od-dialog button,.officer-mobile .od-context button{min-height:30px;font-size:12px}
+.officer-mobile .od-grip{width:24px;height:24px}
+.officer-mobile .od-grip:before{width:11px;height:11px}
+@media(max-width:610px){
+  .od-body{display:flex;flex-direction:column;gap:9px;padding:9px}
+  .od-fields{display:contents}
+  .od-dialog fieldset,.od-preview{width:100%;flex:none}
+  .od-preview{order:-1;height:140px}
+  .od-preview>div{max-height:130px}
+  .od-bottom{padding:7px}
+  .od-bottom button{min-width:54px}
+}

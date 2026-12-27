@@ -1,0 +1,15 @@
+{
+  "app/frame.rs": [
+    ["self.status(format!(", "Refreshed {n} media item(s) changed on disk", "디스크에서 변경된 미디어 {n}개를 갱신했습니다.", 1]
+  ],
+  "panels/export_mode/settings.rs": [
+    [".label(", "Use the hardware encoder when available", "가능하면 하드웨어 인코더 사용", 1]
+  ],
+  "panels/mixer.rs": [
+    [".label(", "Show/Hide Effects and Sends", "효과 및 전송 표시 전환", 1],
+    [".label(", "Audio Track Mixer menu", "오디오 트랙 믹서 메뉴", 1],
+    ["Menu::new(", "Audio Track Mixer menu", "오디오 트랙 믹서 메뉴", 1],
+    ["Button::new(", "Solo Safe", "단독 재생 시 제외하지 않기", 1],
+    ["Button::new(", "Write keyframes", "키프레임 기록", 1]
+  ]
+}

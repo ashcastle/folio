@@ -1,0 +1,259 @@
+diff --git a/crates/edit/src/lib.rs b/crates/edit/src/lib.rs
+index f38795b..6c0aae0 100644
+--- a/crates/edit/src/lib.rs
++++ b/crates/edit/src/lib.rs
+@@ -1247,9 +1247,12 @@ pub fn rate_stretch(seq: &mut Sequence, clip: ClipId, edge: Edge, delta: Tick, c
+     rate_stretch_items(seq, &[clip], edge, delta, ctx)
+ }
+ 
+-/// Rate stretch a clip and its linked partners as one edit: the tightest neighbour on any member
+-/// clamps them all, so they keep one speed. A neighbour on the sound track cannot leave the picture
+-/// stretching further (and the pair still linked at different rates).
++/// Rate stretch a clip and its linked partners as one edit: they keep one speed, the first
++/// member's (the clip the drag starts from), the way `set_speed_group` does, so a split edit (a
++/// picture shorter or longer than its sound) does not leave the members at different speeds.
++/// Every member lasts its own source span over that speed, and the tightest neighbour or
++/// one-frame minimum on any member clamps the group. A neighbour on the sound track cannot leave
++/// the picture stretching further (and the pair still linked at different rates).
+ pub fn rate_stretch_items(seq: &mut Sequence, clips: &[ClipId], edge: Edge, delta: Tick, ctx: &mut EditCtx) -> Result<f64> {
+     // clips on locked tracks are left as they are; with every clip locked the edit is refused
+     let mut open = Vec::with_capacity(clips.len());
+@@ -1277,22 +1280,56 @@ pub fn rate_stretch_items(seq: &mut Sequence, clips: &[ClipId], edge: Edge, delt
+         // Recomputing from rounded source ticks can change the rate without moving either edge.
+         return seq.find_item(last).map(|(_, it)| it.speed.abs()).ok_or(EditError::NoItem(last));
+     }
+-    let mut speed = 1.0;
+-    for c in clips {
+-        let (_, it) = seq.find_item(*c).ok_or(EditError::NoItem(*c))?;
+-        let src_len = it.source_out() - it.source_in;
+-        let new_dur = match edge {
+-            Edge::Out => it.duration + d,
+-            Edge::In => it.duration - d,
++    // the group's speed, from the first member and `delta` ...
++    let (_, first) = seq.find_item(clips[0]).ok_or(EditError::NoItem(clips[0]))?;
++    let new_dur = match edge {
++        Edge::Out => first.duration.0.saturating_add(delta.0),
++        Edge::In => first.duration.0.saturating_sub(delta.0),
++    }.max(ctx.min_duration.0).max(1);
++    let asked = (first.source_out() - first.source_in).0 as f64 / new_dur as f64;
++    // ... clamped by every member: member i lasts src_len_i / speed, which each member's
++    // neighbour and the one-frame minimum bound from either side (in f64: with no next clip the
++    // room is `Tick::MAX`, and a duration plus it would not fit an i64)
++    let (mut slowest, mut fastest) = (0.0_f64, f64::INFINITY);
++    let cur = (first.source_out() - first.source_in).0 as f64 / first.duration.0 as f64;
++    for &c in clips {
++        let (tid, it) = seq.find_item(c).ok_or(EditError::NoItem(c))?;
++        let tr = seq.track(tid).ok_or(EditError::NoTrack(tid))?;
++        let (prev_end, next_start) = neighbours(tr, c);
++        let src_len = (it.source_out() - it.source_in).0 as f64;
++        let room = match edge {
++            Edge::Out => (next_start - it.end()).0,
++            Edge::In => (it.start - prev_end).0,
+         };
+-        speed = src_len.0 as f64 / new_dur.0 as f64;
+-        let (tid, it) = seq.find_item_mut(*c).ok_or(EditError::NoItem(*c))?;
++        let longest = (it.duration.0 as f64 + room as f64).max(ctx.min_duration.0 as f64);
++        if src_len > 0.0 {
++            slowest = slowest.max(src_len / longest);
++            fastest = fastest.min(src_len / ctx.min_duration.0 as f64);
++        }
++    }
++    let unchanged = seq.find_item(last).ok_or(EditError::NoItem(last))?.1.speed.abs();
++    if slowest > fastest || !asked.is_finite() || asked <= 0.0 {
++        return Ok(unchanged);
++    }
++    let speed = asked.clamp(slowest, fastest);
++    // the request cannot go its way at all (a neighbour already over the member): nothing changes,
++    // as a clamped-to-zero delta did before
++    if speed == cur || (speed - cur).signum() != (asked - cur).signum() {
++        return Ok(unchanged);
++    }
++    for &c in clips {
++        let (tid, it) = seq.find_item_mut(c).ok_or(EditError::NoItem(c))?;
++        let src_len = (it.source_out() - it.source_in).0 as f64;
++        // a member with no source span keeps its length: there is no speed it could share
++        if src_len == 0.0 { continue; }
++        let d = (src_len / speed).round();
++        let d = Tick(if d.is_finite() && d >= ctx.min_duration.0 as f64 { d as i64 } else { it.duration.0 });
+         if edge == Edge::In {
+-            it.start += d;
++            it.start = it.end() - d;
+         }
+-        it.duration = new_dur;
+-        it.speed = speed;
+-        fades_follow_edges(track_mut(seq, tid)?, *c);
++        it.duration = d;
++        it.speed = speed.copysign(it.speed);
++        fades_follow_edges(track_mut(seq, tid)?, c);
+     }
+     Ok(speed)
+ }
+diff --git a/crates/edit/src/tests.rs b/crates/edit/src/tests.rs
+index 6a467ba..137908f 100644
+--- a/crates/edit/src/tests.rs
++++ b/crates/edit/src/tests.rs
+@@ -1271,6 +1271,68 @@ fn zero_delta_rate_stretch_still_checks_missing_and_locked_clips() {
+     assert_eq!(next, fx.next);
+ }
+ 
++#[test]
++fn linked_rate_stretch_keeps_one_speed_on_a_split_edit() {
++    // a split edit: the picture is 90 frames, its sound 120. Stretching the pair 15 frames
++    // shorter gives both members the picture's 120%, so the sound lasts 120 / 1.2 = 100 frames,
++    // not 105 at a speed of its own (#4705).
++    let mut fx = Fx::new();
++    let (v1, a1) = (fx.v(0), fx.a(0));
++    let pic = fx.put(v1, 0, 90, 0);
++    let snd = fx.put(a1, 0, 120, 0);
++    for c in [pic, snd] {
++        fx.seq.find_item_mut(c).unwrap().1.link = Some(1);
++    }
++    let mut n = fx.next;
++    let speed = rate_stretch_items(&mut fx.seq, &[pic, snd], Edge::Out, f(-15), &mut Fx::ctx(&mut n)).unwrap();
++    assert!((speed - 1.2).abs() < 1e-9);
++    let (p, s) = (fx.seq.find_item(pic).unwrap().1, fx.seq.find_item(snd).unwrap().1);
++    assert_eq!((R.frame_at(p.duration), R.frame_at(s.duration)), (75, 100));
++    assert!((p.speed - s.speed).abs() < 1e-12);
++    fx.seq.check().unwrap();
++}
++
++#[test]
++fn linked_rate_stretch_from_the_in_edge_keeps_one_speed() {
++    // the same split edit stretched from the In edge: each member's end stays and its start
++    // moves by its own change (the picture 15 frames, the sound 20).
++    let mut fx = Fx::new();
++    let (v1, a1) = (fx.v(0), fx.a(0));
++    let pic = fx.put(v1, 20, 90, 0);
++    let snd = fx.put(a1, 20, 120, 0);
++    for c in [pic, snd] {
++        fx.seq.find_item_mut(c).unwrap().1.link = Some(1);
++    }
++    let mut n = fx.next;
++    let speed = rate_stretch_items(&mut fx.seq, &[pic, snd], Edge::In, f(15), &mut Fx::ctx(&mut n)).unwrap();
++    assert!((speed - 1.2).abs() < 1e-9);
++    assert_eq!((fx.spans(v1), fx.spans(a1)), (vec![(35, 75)], vec![(40, 100)]));
++    fx.seq.check().unwrap();
++}
++
++#[test]
++fn linked_rate_stretch_clamps_a_split_edit_by_the_sound_s_room() {
++    // the sound is twice the picture and a later clip on A1 leaves it 10 frames of room, so the
++    // pair cannot stretch as far as the picture asked: at the group speed the sound may reach
++    // 130 frames, which puts the picture at 65 of the 120 asked for.
++    let mut fx = Fx::new();
++    let (v1, a1) = (fx.v(0), fx.a(0));
++    let pic = fx.put(v1, 0, 60, 0);
++    let snd = fx.put(a1, 0, 120, 0);
++    fx.put(a1, 130, 10, 0);
++    for c in [pic, snd] {
++        fx.seq.find_item_mut(c).unwrap().1.link = Some(1);
++    }
++    let mut n = fx.next;
++    let speed = rate_stretch_items(&mut fx.seq, &[pic, snd], Edge::Out, f(60), &mut Fx::ctx(&mut n)).unwrap();
++    assert!((speed - 60.0 / 65.0).abs() < 1e-9);
++    let (p, s) = (fx.seq.find_item(pic).unwrap().1, fx.seq.find_item(snd).unwrap().1);
++    assert_eq!((R.frame_at(p.duration), R.frame_at(s.duration)), (65, 130));
++    assert!((p.speed - s.speed).abs() < 1e-12);
++    assert_eq!(fx.spans(a1), vec![(0, 130), (130, 10)]);
++    fx.seq.check().unwrap();
++}
++
+ #[test]
+ fn speed_on_a_linked_group_ripples_once() {
+     // V1: a [0,10), b [10,20). A1: a's sound [0,10), b's sound [10,20).
+diff --git a/crates/ui-egui/src/panels/timeline/clips.rs b/crates/ui-egui/src/panels/timeline/clips.rs
+index 7627e99..14d17ad 100644
+--- a/crates/ui-egui/src/panels/timeline/clips.rs
++++ b/crates/ui-egui/src/panels/timeline/clips.rs
+@@ -225,14 +225,25 @@ fn stripe_spans(ranges: &[TimeRange], offset: Tick, axis: &Axis, body: Rect, vis
+     spans.into_iter().map(|(x0, x1)| (x0.max(lo), x1.max(x0 + 1.0).min(hi))).filter(|(x0, x1)| x1 > x0).collect()
+ }
+ 
+-/// 45° hatching over `r` (the empty end of a nested sequence clip).
++/// 45° hatching over `r` (the empty end of a nested sequence clip). Only the lines that cross the painter's clip are
++/// drawn: `r` is as long as the nest runs on, which zoomed in is far wider than the view. The lines are counted, and
++/// placed in `f64`, because an `f32` that far left of the view no longer moves when a step is added to it.
+ pub(super) fn paint_hatch(p: &egui::Painter, r: Rect) {
+-    let cp = p.with_clip_rect(r.intersect(p.clip_rect()));
+-    let step = 4.0;
+-    let mut x = r.min.x - r.height();
+-    while x < r.max.x {
+-        cp.line_segment([pos2(x, r.max.y), pos2(x + r.height(), r.min.y)], Stroke::new(1.0, Color32::from_rgba_unmultiplied(0xd9, 0xd9, 0xd9, 110)));
+-        x += step;
++    const STEP: f64 = 4.0;
++    let seen = r.intersect(p.clip_rect());
++    if !seen.is_positive() || !seen.is_finite() {
++        return;
++    }
++    let cp = p.with_clip_rect(seen);
++    let height = r.height();
++    let first = f64::from(r.min.x) - f64::from(height);
++    let line_at = |x: f64| (x - first) / STEP;
++    // a line runs `height` to the right as it rises
++    let from = line_at(f64::from(seen.min.x) - f64::from(height)).floor() as i64;
++    let to = line_at(f64::from(seen.max.x)).ceil() as i64;
++    for n in from..to {
++        let x = (first + n as f64 * STEP) as f32;
++        cp.line_segment([pos2(x, r.max.y), pos2(x + height, r.min.y)], Stroke::new(1.0, Color32::from_rgba_unmultiplied(0xd9, 0xd9, 0xd9, 110)));
+     }
+ }
+ 
+diff --git a/crates/ui-egui/tests/it/timeline_scroll_ui.rs b/crates/ui-egui/tests/it/timeline_scroll_ui.rs
+index b346252..41014f7 100644
+--- a/crates/ui-egui/tests/it/timeline_scroll_ui.rs
++++ b/crates/ui-egui/tests/it/timeline_scroll_ui.rs
+@@ -182,3 +182,54 @@ fn shift_wheel_is_scoped_to_the_native_timeline_window() {
+     assert_eq!(d.app().ui.timeline.video_track_h, before + 12.);
+     assert_eq!(d.view(), view);
+ }
++
++/// The x range of each 45° line of the last frame, with the clip it was drawn under.
++fn hatch_lines(d: &Driver) -> Vec<(egui::Rangef, egui::Rect)> {
++    let slanted = |shape: &egui::Shape| match shape {
++        egui::Shape::LineSegment { points: [a, b], .. } if b.x > a.x && (b.x - a.x - (a.y - b.y)).abs() < 0.01 => Some(egui::Rangef::new(a.x, b.x)),
++        _ => None,
++    };
++    d.harness.output().shapes.iter().filter_map(|c| Some((slanted(&c.shape)?, c.clip_rect))).collect()
++}
++
++/// A nest that runs on past its sequence's contents is hatched there. Zoomed in, that part is far wider than the view:
++/// only the lines in view are drawn, wherever the view stands, and they cover all of it that shows.
++#[test]
++fn a_long_empty_end_of_a_nest_draws_only_the_hatch_lines_in_view() {
++    use filmcraft_project::{SequenceSettings, TrackKind};
++    use filmcraft_time::{Tick, TimeRange};
++    let zoom = 24_000.0;
++    // The nest is all empty, so its hatch starts where it does. The short one comes first: were lines drawn all along
++    // it, that shows as a count, while along three hours of it they would not end.
++    for seconds in [20.0, 3.0 * 3600.0] {
++        let mut session = demo_session();
++        let nest = {
++            let active = session.state.active_sequence.unwrap();
++            let project = std::sync::Arc::make_mut(&mut session.project);
++            let inner = project.new_sequence("Inner", SequenceSettings::default(), 1, 1, None);
++            let rate = project.sequence(active).unwrap().settings.frame_rate;
++            let source = TimeRange::new(Tick::ZERO, Tick::from_seconds_f64(seconds));
++            let nest = project.make_track_item(inner, TrackKind::Video, Tick::ZERO, source, rate).unwrap();
++            assert_eq!(project.nest_overhang(&nest), Some(nest.range()));
++            let track = &mut project.sequence_mut(active).unwrap().video_tracks[0];
++            track.transitions.clear();
++            track.items = vec![nest.clone()];
++            nest.id.0
++        };
++        let (harness, tx) = launch(session, builder());
++        let mut d = start(Driver { harness, tx });
++        for start in [0.0, seconds / 2.0, seconds - 0.03] {
++            d.ok("ui.set", json!({"timeline": {"pps": zoom, "scroll": start}}));
++            d.view();
++            let [x, _, width, _] = d.rect(&format!("timeline.clip.{nest}"));
++            let lines = hatch_lines(&d);
++            assert!(!lines.is_empty(), "{seconds} s nest at {start} s: no hatch");
++            let past = lines.iter().filter(|(line, clip)| !line.intersects(clip.x_range())).count();
++            assert!(past <= 2, "{seconds} s nest at {start} s: {past} of {} lines are out of view", lines.len());
++            let step = lines[1].0.min - lines[0].0.min;
++            assert!(step > 0.0 && lines.windows(2).all(|w| (w[1].0.min - w[0].0.min - step).abs() < 0.01), "{seconds} s nest at {start} s: uneven lines");
++            let (first, last) = (lines[0].0, lines[lines.len() - 1].0);
++            assert!(first.min <= x && last.max >= x + width - step, "{seconds} s nest at {start} s: {first:?} to {last:?} leaves a part of {x} + {width} bare");
++        }
++    }
++}

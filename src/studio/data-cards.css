@@ -1,0 +1,28 @@
+#studio #studio-cards{width:min(94vw,820px);overflow:auto}
+#studio-cards #cards-body,#studio-cards #cards-start{padding:14px;min-height:0}
+#studio-cards #cards-start button{margin:8px 8px 0 0}
+#studio-cards #cards-edit{display:grid;grid-template-columns:minmax(270px,1.1fr) minmax(240px,1fr);gap:16px}
+#studio-cards #cards-edit section{display:flex;flex-direction:column;align-items:stretch;gap:7px;min-width:0}
+#studio-cards #cards-edit p{margin:0;color:#405370}
+#studio-cards strong{line-height:25px;color:#163952;font-size:13px}
+#studio-cards #cards-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#studio-cards .cards-line,#studio-cards label{display:flex;align-items:center;gap:7px;min-width:0;flex-wrap:wrap}
+#studio-cards label{font-weight:400;font-size:12px}
+#studio-cards .cards-line strong{margin-right:auto}
+#studio-cards #cards-table{resize:vertical;white-space:pre;width:100%;overflow:auto;tab-size:13;min-height:130px;max-height:33vh;flex:1}
+#studio-cards #cards-summary{font-size:12px;color:#415573}
+#studio-cards #cards-fields{display:grid;align-content:start;gap:5px;max-height:29vh;overflow:auto;min-height:100px}
+#studio-cards #cards-fields label,#studio-cards #cards-example>div{display:grid;grid-template-columns:minmax(65px,32%) 1fr;align-items:center;gap:8px}
+#studio-cards #cards-fields span{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#studio-cards :is(#cards-name,#cards-format){max-width:165px}
+#studio-cards #cards-preview{display:flex;padding:9px 12px;background:white;border:1px solid #a4b1bc;gap:15px;margin-top:10px;max-height:24vh;overflow:auto}
+#studio-cards #cards-preview img{object-fit:contain;max-width:34%;height:min(170px,19vh);align-self:start}
+#studio-cards #cards-preview>div{flex:1;min-width:0}
+#studio-cards #cards-example{font-size:12px;line-height:1.65;overflow-wrap:anywhere;white-space:pre-wrap}
+#studio-cards #cards-example b{color:#45607d}
+#studio-cards #cards-settings{padding:12px 0 10px;gap:10px}
+#studio-cards #cards-progress{width:100%;margin:5px 0}
+#studio #studio-cards #cards-status{margin:0;border-top:1px solid #c0c0bc;padding:8px 14px;background:#f9f8f4;min-height:30px}
+#studio #studio-cards [hidden]{display:none}
+@media (max-width:680px){#studio-cards #cards-edit{grid-template-columns:1fr}}
+

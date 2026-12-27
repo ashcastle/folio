@@ -1,0 +1,20 @@
+# Preserve the exact reviewed bytes on every platform, including vendored
+# license evidence, patch inputs and checksum-locked runtime resources.
+* -text
+*.wasm binary
+*.crate binary
+*.jar binary
+*.gz binary
+*.docx binary
+*.pptx binary
+*.ttf binary
+*.woff2 binary
+*.icns binary
+*.ico binary
+*.png binary
+*.gif binary
+*.hdr binary
+vendor/** linguist-vendored
+public/third-party/** linguist-vendored
+public/studio/*.js linguist-generated
+engines/studio/*-notices.txt linguist-documentation

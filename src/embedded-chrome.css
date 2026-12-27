@@ -1,0 +1,88 @@
+/* Injected in the document's own realm. Neither scroll row can wrap into a second menu. */
+@media screen{
+  .folio-file-source,.folio-ribbon>.tab-row,:root[data-folio-tools] #toolbox-basic-toggle,
+  :root[data-folio-tools]:not([data-folio-tools="basic"]) #icon-toolbar,
+  :root[data-folio-tools]:not([data-folio-tools="format"]) #style-bar,
+  :root[data-folio-tools]:not([data-folio-tools="table"]) #officer-table-toolbar{display:none!important}
+  .folio-commands{display:flex;align-items:center;flex:none;gap:3px;padding:0 5px;white-space:nowrap}
+  #menu-bar .folio-commands{margin-left:auto}
+  .folio-file,.folio-commands .folio-quick{
+    font:12px Tahoma,system-ui,sans-serif;color:#111;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;
+    height:23px;padding:0 7px;margin:0;flex:none;background:transparent;border-radius:0;border:1px solid transparent;box-shadow:none;
+  }
+  .folio-commands .folio-quick{min-width:23px;padding-inline:2px}
+  .folio-commands .folio-quick svg{height:16px;width:16px}
+  .folio-commands .folio-quick[hidden],.folio-tools[hidden]{display:none}
+  .folio-commands .folio-comments{padding-inline:5px}
+  .folio-tools{width:auto;min-width:64px;height:22px;max-width:128px;background-color:white;color:#142032;font:12px Tahoma,system-ui,sans-serif;border:1px solid #7f9db9;border-radius:0;padding:0 4px}
+  .folio-file:is(:hover,[aria-expanded=true]),.folio-quick:is(:enabled:hover,[aria-pressed=true]){background:#c1d2ee;border:1px solid #316ac5}
+  :root[data-folio-tools] #menu-bar,.topbar.compact:has(.folio-commands){min-height:27px;height:auto;box-sizing:border-box;display:flex;align-items:center;flex-wrap:nowrap;white-space:nowrap}
+  :root[data-folio-tools] #menu-bar>.menu-item{flex:none}
+  :root[data-folio-tools] #menu-bar .menu-item.open :is(.menu-dropdown,.md-sub-panel){
+    position:fixed;max-width:100vw;max-height:100dvh;overflow:auto;overscroll-behavior:contain
+  }
+  :root[data-folio-tools] #menu-bar .menu-title{padding-inline:10px}
+  .topbar.compact:has(.folio-commands){padding:1px 4px;gap:5px;background:#ece9d8;color:#111;border-bottom:1px solid #aca899}
+  .topbar.compact .menubar:has(.folio-file){display:flex;gap:0;align-items:center;flex-wrap:nowrap;flex:none}
+  .topbar.compact:has(.folio-commands) .menubar button.title{color:#111;font-size:12px;border:1px solid transparent;border-radius:0;padding:2px 7px;height:23px}
+  .topbar.compact:has(.folio-commands) .menubar button.title:is(:hover,[aria-expanded=true]){background:#c1d2ee;border-color:#316ac5}
+  .topbar.compact:has(.folio-commands) .right{flex:none}
+  .topbar.compact .folio-comments svg{display:none}
+  .folio-ribbon{background:#ece9d8;border:0}
+  .folio-ribbon #ribbon-panel{background:#ece9d8;color:#111;border-top:1px solid white;border-bottom:1px solid #aca899}
+  /* On Mac a disappearing horizontal scrollbar changed the fitted slide
+     scale on selection. Fit the three clipboard tools into the 72px row. */
+  :host(:not([data-officer-mobile])) .folio-ribbon #ribbon-panel:has(>.home){
+    box-sizing:border-box;height:80px;overflow-y:hidden;scrollbar-width:none
+  }
+  :host(:not([data-officer-mobile])) .folio-ribbon #ribbon-panel:has(>.home)::-webkit-scrollbar{display:none}
+  :host(:not([data-officer-mobile])) .folio-ribbon .home .stack.small{gap:0}
+  :host(:not([data-officer-mobile])) .folio-ribbon .home .stack.small>.tool{height:24px}
+  :host(:not([data-officer-mobile])) .folio-ribbon .home .split>.big>span{max-width:55px;word-break:keep-all}
+  .folio-ribbon:not(:has(#ribbon-panel)){height:0;min-height:0;box-shadow:none;border:0;padding:0}
+  @media(max-width:1080px){
+    .topbar.compact:has(.folio-commands),:root[data-folio-tools] #menu-bar{overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+    .topbar.compact:has(.folio-commands)>*{flex-shrink:0}
+    .topbar.compact:has(.folio-commands) .menubar button.title{padding-inline:5px}
+    :root[data-folio-tools] #menu-bar .menu-title{padding-inline:7px}
+    .topbar.compact:has(.folio-commands) .more-menu{position:fixed;max-height:calc(100dvh - 50px);overflow:auto}
+  }
+  @media(max-width:900px){
+    /* Keep the search icon within the menu row at tablet widths. The
+       localized accessible name and tooltip are provided by the adapter. */
+    .topbar.compact:has(.folio-commands) .right .palette-btn{
+      font-size:0;gap:0;display:inline-grid;place-items:center;padding:0;width:30px;height:23px
+    }
+    :host([data-officer-mobile]) .topbar.compact:has(.folio-commands) .right .palette-btn{width:32px;height:32px}
+  }
+  /* Let just the slide menu titles scroll when the ribbon gains contextual
+     tools. Keep the language picker and command search in the same row. */
+  @media(min-width:500px){
+    :host(:not([data-officer-mobile])) .topbar.compact:has(.folio-commands){overflow:visible}
+    :host(:not([data-officer-mobile])) .topbar.compact .menubar:has(.folio-file){
+      flex:0 1 auto;min-width:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none
+    }
+    :host(:not([data-officer-mobile])) .topbar.compact .menubar:has(.folio-file)>.top{flex:none}
+    :host(:not([data-officer-mobile])) .topbar.compact:has(.folio-commands) .more-menu{
+      position:absolute;left:auto;right:0;max-height:calc(100dvh - 60px);overflow:auto
+    }
+  }
+  @media(max-width:1080px){
+    :host(:not([data-officer-mobile])) .topbar.compact:has(.folio-commands){gap:2px;padding-inline:3px}
+    :host(:not([data-officer-mobile])) .topbar.compact .quick{gap:0}
+    :host(:not([data-officer-mobile])) .topbar.compact .quick .qat{
+      box-sizing:border-box;width:24px;height:23px;padding:0;justify-content:center
+    }
+    :host(:not([data-officer-mobile])) .topbar.compact .folio-commands{gap:1px;padding:0}
+    :host(:not([data-officer-mobile])) .topbar.compact .right{gap:3px}
+  }
+  @media(max-width:860px){
+    :host(:not([data-officer-mobile])) .topbar.compact:has(.folio-commands) .menubar :is(.folio-file,button.title){padding-inline:3px}
+    :host(:not([data-officer-mobile])) .topbar.compact .folio-comments{padding:0;width:23px}
+    :host(:not([data-officer-mobile])) .topbar.compact .folio-comments span{display:none}
+    :host(:not([data-officer-mobile])) .topbar.compact .folio-comments svg{display:block}
+  }
+  :root.officer-mobile[data-folio-tools] #menu-bar,.folio-commands:where(:has(select)){flex-wrap:nowrap}
+  :root.officer-mobile[data-folio-tools] #menu-bar,:host([data-officer-mobile]) .topbar.compact:has(.folio-commands){min-height:36px}
+  :root.officer-mobile #menu-bar :is(.folio-file,.folio-tools,.folio-quick),:host([data-officer-mobile]) :is(.folio-file,.folio-tools,.folio-quick){min-height:32px;min-width:32px}
+}

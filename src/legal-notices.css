@@ -1,0 +1,11 @@
+#officer-legal-button { margin-left: auto; white-space: nowrap; font-size: 11px; }
+#officer-legal-dialog { width: min(680px, calc(100vw - 32px)); max-height: 85vh; overflow: auto; padding: 20px; color: #243c3c; background: #f5f0e5; }
+#officer-legal-dialog p { line-height: 1.65; margin: 12px 0; }
+#officer-legal-dialog pre { max-height: 35vh; overflow: auto; padding: 12px; background: #fff; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+.officer-legal-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+#officer-legal-dialog form { display: flex; justify-content: flex-end; }
+@media(max-width:900px){
+  html:lang(en) .window>.menubar .menubar-right{min-width:0;flex-shrink:0;padding-right:2px}
+  html:lang(en) .window>.menubar .menubar-right #officer-legal-button{font-size:0;padding:0 4px}
+  html:lang(en) .window>.menubar .menubar-right #officer-legal-button::after{content:"About";font-size:11px}
+}

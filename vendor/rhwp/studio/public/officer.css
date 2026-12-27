@@ -1,0 +1,42 @@
+:root,:root[data-theme-effective=dark]{color-scheme:light;--ui-bg:#ece9d8;--ui-bg-light:#ece9d8;--ui-surface:#fff;--ui-surface-raised:#ece9d8;--ui-surface-muted:#d4d0c8;--ui-border:#808080;--ui-border-light:#fff;--ui-text:#000;--ui-text-secondary:#333;--ui-text-muted:#555;--ui-toolbar-bg-start:#f5f2e5;--ui-toolbar-bg-end:#ece9d8;--ui-menu-open:#316ac5;--ui-selected:#c1d2ee;--ui-hover:#d8e3f6;--ui-active:#c1d2ee;--doc-workspace:#808080;--ruler-bg:#ece9d8}
+body,#studio-root,button,input,select,textarea{font-family:Tahoma,'Gulim','굴림','Dotum','돋움','AppleGothic',sans-serif!important;font-size:11px!important}
+/* The subset maps legacy HWP private-use syllables only. Keep normal text in the UI font. */
+@font-face{font-family:'RHWP Find Old Hangul';src:url('./fonts/RHWPFindOldHangul-Regular.woff2') format('woff2');unicode-range:U+E0BC-EFFF,U+F100-F66E,U+F784-F800,U+F806-F864,U+F86B-F8F7;font-display:swap}
+input.find-dialog-input{font-family:'RHWP Find Old Hangul',Tahoma,'Gulim','굴림','Dotum','돋움','AppleGothic',sans-serif!important}
+#studio-header,#menu-bar,#icon-toolbar,#style-bar,#status-bar{background:#ece9d8!important;color:#000!important;border-radius:0!important;box-shadow:none!important}
+#studio-header{border-bottom:2px groove #fff}button,input,select,.dialog,.menu-dropdown,.context-menu{border-radius:0!important}.menu-dropdown,.context-menu{border:2px outset #fff!important;box-shadow:2px 2px #555!important}button{min-height:21px}button:hover{outline:1px solid #316ac5}input,select{background:#fff;color:#000;border:2px inset #eee!important}.dialog{border:2px outset #fff!important;background:#ece9d8!important}.dialog-title,.dialog-header{background:linear-gradient(#0997ff,#0053e0)!important;color:#fff!important}#style-bar{padding-top:2px!important;padding-bottom:2px!important}#status-bar{border-top:2px groove #fff!important}.tb-group{border-right:2px groove #fff!important}
+@font-face{font-family:'Noto Sans KR';font-weight:400;src:url('./fonts/NotoSansKR-Regular.woff2') format('woff2')}@font-face{font-family:'Noto Sans KR';font-weight:700;src:url('./fonts/NotoSansKR-Bold.woff2') format('woff2')}@font-face{font-family:'Noto Serif KR';font-weight:400;src:url('./fonts/NotoSerifKR-Regular.woff2') format('woff2')}@font-face{font-family:'Noto Serif KR';font-weight:700;src:url('./fonts/NotoSerifKR-Bold.woff2') format('woff2')}
+#officer-table-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:3px;padding:3px 6px;background:#ece9d8;border-top:1px solid #fff;border-bottom:1px solid #808080;flex-shrink:0}
+#officer-table-toolbar[hidden]{display:none!important}.officer-table-status{min-width:80px;padding:0 4px}.officer-table-group{display:flex;gap:2px;padding-right:4px;border-right:2px groove #fff}
+#officer-table-toolbar button{padding:2px 5px;background:#ece9d8;color:#000;border:2px outset #fff;line-height:15px}#officer-table-toolbar button:active{border-style:inset}#officer-table-toolbar button:disabled{color:#808080;text-shadow:1px 1px #fff;outline:0}#officer-table-toolbar label{display:flex;align-items:center;gap:3px;white-space:nowrap}#officer-table-toolbar input{width:13px;height:13px;margin:2px}
+.context-menu{max-height:calc(100vh - 8px);overflow-y:auto}.context-menu .md-item{padding-top:4px;padding-bottom:4px}
+
+/* Keep all commands available without growing the header into extra rows. */
+:root #style-bar{display:flex;flex-wrap:nowrap;align-items:center;gap:6px;width:100%;min-width:0;box-sizing:border-box;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:thin}
+:root #style-bar>.sb-field-ribbon-group{flex:0 0 476px;width:476px;max-width:none}
+:root #style-bar .sb-field-grid{width:476px;max-width:none;grid-template-columns:88px 64px 136px 86px 86px}
+:root:lang(en) #style-bar>.sb-field-ribbon-group{flex-basis:500px;width:500px}
+:root:lang(en) #style-bar .sb-field-grid{width:500px;grid-template-columns:88px 88px 136px 86px 86px}
+:root #style-bar .sb-command-track,:root #style-bar .sb-command-band{flex:0 0 auto;flex-wrap:nowrap;max-width:none;width:max-content}
+:root #style-bar .sb-ribbon-group{flex:0 0 auto;flex-direction:row;align-items:center}
+:root #style-bar .sb-field-ribbon-group{display:block}
+:root #style-bar .sb-field-label,:root #style-bar .sb-ribbon-label,:root #btn-style-overflow{display:none!important}
+:root #style-bar .sb-overflow-host,:root #style-bar .sb-overflow-panel{display:contents!important}
+:root #style-bar .sb-dropdown-menu,:root #style-bar .sb-hl-palette{position:fixed;max-height:calc(100dvh - 8px);max-width:calc(100vw - 8px);overflow:auto;z-index:1000}
+#officer-table-toolbar{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;white-space:nowrap;overscroll-behavior-x:contain;scrollbar-width:thin}
+#officer-table-toolbar>*{flex-shrink:0}
+
+/* Android keeps a short menu row and compact, independently swipeable tools. */
+:root.officer-mobile #menu-bar{height:34px;min-height:34px;display:flex;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+:root.officer-mobile #menu-bar>.menu-item{flex-shrink:0}
+:root.officer-mobile .menu-title{min-height:32px}
+:root.officer-mobile .menu-item.open>.menu-dropdown{position:fixed;top:34px;max-height:calc(100dvh - 42px);overflow-y:auto}
+:root.officer-mobile #icon-toolbar{height:38px;min-height:38px;padding-top:1px;padding-bottom:1px}
+:root.officer-mobile #icon-toolbar .tb-label{display:none}
+:root.officer-mobile #icon-toolbar .tb-btn{height:34px;min-height:34px;min-width:34px;padding:3px;justify-content:center}
+:root.officer-mobile #icon-toolbar .tb-scroll-viewport{overflow-x:auto}
+:root.officer-mobile #style-bar{min-height:38px;gap:6px;scrollbar-width:none}
+:root.officer-mobile #style-bar .sb-btn{min-width:32px;min-height:32px}
+:root.officer-mobile #style-bar input,:root.officer-mobile #style-bar select,:root.officer-mobile #style-bar .sb-combo{min-height:30px}
+:root.officer-mobile #officer-table-toolbar{height:38px;box-sizing:border-box;scrollbar-width:none}
+:root.officer-mobile #officer-table-toolbar button{min-height:30px}

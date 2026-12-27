@@ -1,0 +1,61 @@
+:root{font-family:Tahoma,"굴림",Gulim,"돋움",Dotum,"AppleGothic",sans-serif;font-size:11px;color:#000;background:#ece9d8;color-scheme:light}
+html,body{margin:0;width:100%;height:100%;overflow:hidden}
+#sheet-shell{height:100%;display:flex;flex-direction:column}
+#sheet-app{flex:1;min-height:0;position:relative;border-top:1px solid #808080}
+/* Keep WebKit's native image selection separate from Univer's cell selection. */
+#sheet-app canvas[data-u-comp="render-canvas"]{-webkit-user-select:none;user-select:none;-webkit-user-drag:none}
+.officer-mobile #sheet-app canvas[data-u-comp="render-canvas"]{touch-action:none;-webkit-touch-callout:none}
+/* Android WebView drops IME text when Univer's empty typing surface has
+   zero area. Keep a real caret box inside its existing 1px clipping parent. */
+.officer-mobile [data-u-comp="editor"][contenteditable="true"]{min-width:1px;min-height:1px;background:transparent!important}
+[hidden]{display:none!important}
+/* Folio owns the classic formatting row. Univer's ribbon is disabled by its UI options. */
+#sheet-formatting{display:flex;flex:none;align-items:center;justify-content:flex-start;gap:2px;height:26px;box-sizing:border-box;padding:2px 3px;overflow-x:auto;overflow-y:hidden;white-space:nowrap;background:#ece9d8;border-top:1px solid #fff;border-bottom:1px solid #aca899;scrollbar-width:none}
+#sheet-formatting::-webkit-scrollbar{display:none}
+#sheet-formatting{flex-wrap:nowrap;overscroll-behavior-x:contain}
+.officer-mobile #sheet-formatting{height:36px;min-height:36px;gap:3px}
+.officer-mobile #sheet-formatting button,.officer-mobile #sheet-formatting .color-tool{width:30px;height:30px;min-width:30px}
+.officer-mobile #sheet-formatting select,.officer-mobile #sheet-formatting input[type="number"]{height:30px;min-height:30px}
+#sheet-formatting button{flex:none;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:22px;height:22px;padding:2px;margin:0;background:transparent;color:#000;border:1px solid transparent;border-radius:0;font:11px Tahoma,"굴림",sans-serif;box-shadow:none}
+#sheet-formatting button:hover{background:#f7f4e8;border-color:#fff #808080 #808080 #fff}
+#sheet-formatting button:active,#sheet-formatting button[aria-pressed="true"]{background:#d4d0c8;border-color:#808080 #fff #fff #808080}
+#sheet-formatting button:focus-visible{outline:1px dotted #000;outline-offset:-4px}
+#sheet-formatting svg{width:16px;height:16px;flex:none;image-rendering:pixelated}
+#sheet-formatting select,#sheet-formatting input[type="number"]{height:20px;min-height:20px;box-sizing:border-box;border:1px solid #7f9db9;border-radius:0;background:#fff;color:#000;font:11px Tahoma,"굴림",Gulim,"AppleGothic",sans-serif;padding:0 2px;margin:0;box-shadow:inset 1px 1px #ece9d8}
+#sheet-formatting select{width:136px;flex:none}#sheet-formatting input[type="number"]{width:44px;flex:none}
+.toolbar-grip{flex:none;width:3px;height:17px;margin:0 3px 0 0;border-left:1px solid #fff;border-right:1px solid #aca899}
+.format-divider{flex:none;width:0;height:18px;border-left:1px solid #aca899;border-right:1px solid #fff;margin:0 3px}
+.merge-symbol{font:bold 18px "Times New Roman",serif;line-height:16px;border-top:1px solid #707070;border-bottom:1px solid #707070}
+.color-tool{position:relative;display:inline-flex;flex:none;align-items:center;justify-content:center;width:23px;height:22px;box-sizing:border-box;border:1px solid transparent;cursor:default}
+.color-tool:hover{border-color:#fff #808080 #808080 #fff;background:#f7f4e8}.color-tool input{position:absolute;inset:0;opacity:0;width:100%;height:100%;padding:0;cursor:default}
+.font-symbol{font:bold 15px "Times New Roman",serif;height:16px;line-height:14px;border-bottom:3px solid #cc0000}.fill-symbol{font:bold 18px Tahoma;height:16px;line-height:14px;border-bottom:3px solid #ffff00}
+#sheet-app,[data-u-comp]{font-family:Tahoma,"굴림",Gulim,"AppleGothic",sans-serif!important}
+/* Stable data-u-comp attributes are supplied by Univer's FormulaBar and SheetBar. */
+[data-u-comp="formula-bar"]{height:23px!important;min-height:23px;background:#ece9d8!important;border:0!important;border-bottom:1px solid #808080!important;transition:none!important;font-size:11px!important}
+[data-u-comp="formula-bar"].univer-h-20{height:80px!important}
+[data-u-comp="formula-bar"]>div:first-child{width:90px!important;margin-right:2px;background:#fff;border:1px solid #7f9db9;box-sizing:border-box}
+[data-u-comp="defined-name"]{height:100%!important;font:11px Tahoma,"굴림",sans-serif!important;padding:0 3px!important}
+[data-u-comp="defined-name"] input{font:11px Tahoma,"굴림",sans-serif!important;height:20px!important}
+[data-u-comp="formula-bar-actions"]{width:66px!important;border-right:1px solid #808080!important}
+[data-u-comp="formula-bar-actions"]>span{padding:2px!important;font-size:14px!important;border-radius:0!important}
+[data-u-comp="formula-bar-actions"]>span:first-child{color:#a40000!important}
+[data-u-comp="formula-bar-actions"]>span:nth-child(2){color:#008000!important}
+[data-u-comp="formula-bar"]>div:nth-child(2)>div:first-child{padding:1px 0!important}
+[data-u-comp="formula-bar"]>div:nth-child(2)>div:nth-child(2){padding-left:2px!important;border:1px solid #7f9db9;background:#fff}
+#sheet-app footer:has([data-u-comp="slide-tab-bar"]){background:#ece9d8!important;border-top:1px solid #808080!important;min-height:23px!important;height:23px!important;font-size:11px!important}
+#sheet-app footer:has([data-u-comp="slide-tab-bar"])>section[data-range-selector]{height:23px!important;min-height:0!important;background:#ece9d8!important;padding:0 3px!important}
+[data-u-comp="slide-tab-bar"]{padding:0 8px 2px 4px!important;height:21px;box-sizing:border-box;align-items:flex-start!important;box-shadow:none!important;gap:0!important}
+[data-u-comp="slide-tab-item"]{position:relative;isolation:isolate;flex-grow:0!important;height:20px!important;margin:0 2px!important;padding:0 7px!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;color:#000!important;transition:none!important;font:11px Tahoma,"굴림",Gulim,"AppleGothic",sans-serif!important}
+[data-u-comp="slide-tab-item"]::before{position:absolute;content:"";inset:0 -2px;z-index:-1;background:#d4d0c8;border:1px solid #808080;border-top:0;transform:skewX(-18deg);transform-origin:top}
+[data-u-comp="slide-tab-item"][aria-selected="true"]{font-weight:bold!important}
+[data-u-comp="slide-tab-item"][aria-selected="true"]::before{background:#fff;border-bottom-color:#000}
+[data-u-comp="slide-tab-item"]>div{padding:1px 5px!important;border:0!important;border-radius:0!important;line-height:17px!important}
+[data-u-comp="sheet-bar-scroll-buttons"]{padding:0 2px!important}
+#sheet-app footer button{border-radius:0!important;height:20px!important;width:20px!important;padding:1px!important;color:#000!important}
+#sheet-app footer svg{width:12px!important;height:12px!important}
+[data-u-comp="status-bar-statistic-menu"],[data-u-comp="status-bar-statistic-picker"]{font-size:11px!important;height:20px!important;border-radius:0!important}
+[role="menu"],[role="dialog"],[role="listbox"]{border-radius:0!important;background:#ece9d8!important;border:1px solid #808080!important;box-shadow:2px 2px 0 #0004!important;font:11px Tahoma,"굴림",Gulim,"AppleGothic",sans-serif!important}
+[role="menuitem"]{border-radius:0!important;font-size:11px!important;min-height:22px!important}
+button,input,select,textarea{font-family:Tahoma,"굴림",Gulim,"AppleGothic",sans-serif}button{border-radius:0!important}
+#sheet-app .univer-rounded-lg,#sheet-app .univer-rounded-xl,#sheet-app .univer-rounded-2xl{border-radius:0!important}
+::-webkit-scrollbar{width:16px;height:16px;background:#f1efe2}::-webkit-scrollbar-thumb{background:#d4d0c8;border:1px solid #808080;border-radius:0;box-shadow:inset 1px 1px #fff,inset -1px -1px #aaa}::-webkit-scrollbar-corner{background:#ece9d8}

@@ -1,0 +1,75 @@
+/* Android chrome stays touchable while document pages keep their print geometry. */
+.android .window{height:var(--viewport-height,100dvh);border:0;border-radius:0}
+.android .window-buttons{display:none}
+.android .titlebar{height:30px}
+.android :is(.hwp-mode,.pptx-mode) .titlebar{height:36px;min-height:36px}
+.android .embedded-document-actions button{height:32px;min-height:32px;min-width:32px}
+.android .menubar{height:36px;overflow-x:auto;flex-shrink:0}
+.android .menubar>button{min-height:34px;flex-shrink:0}
+.android .menubar-right{display:none}
+.android .toolbar{height:38px;min-height:38px;overflow-x:auto;flex-wrap:nowrap;overscroll-behavior-x:contain}
+.android .toolbar>*{flex-shrink:0}
+.android .tool-group{height:36px}
+.android .toolbar .tool-group button,.android .toolbar-end button{width:36px;min-width:36px;height:36px;min-height:36px}
+.android .toolbar input,.android .toolbar select{min-height:32px}
+.android .workspace{position:relative;grid-template-columns:minmax(0,1fr)!important}
+.android .inspector{position:absolute;z-index:30;inset:0 0 0 auto;width:min(340px,92vw);box-shadow:-3px 0 10px #0004}
+.android .workspace.hide-sidebar .inspector{display:none}
+.android dialog{max-width:96vw;max-height:90dvh;overflow:auto}
+.android .menu-popup{max-height:65dvh;overflow:auto;max-width:96vw}
+.android .menu-popup button{min-height:36px}
+.android .startup-main{padding:16px;overflow:auto}
+.android .startup-open{flex-wrap:wrap}
+.android .startup-choices{grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}
+.android .startup-open kbd{display:none}
+.android .startup-main button{min-height:44px}
+.android .canvas{padding:12px;justify-content:flex-start}
+.android .statusbar{min-height:24px}
+.android .pdf-toolbar{height:38px;min-height:38px;padding:3px 5px;overflow-x:auto;overflow-y:hidden;flex-wrap:nowrap;overscroll-behavior-x:contain;scrollbar-width:none}
+.android .pdf-toolbar>*{flex-shrink:0}
+.android .pdf-toolbar button{height:30px;min-height:30px;min-width:30px}
+.android .pdf-toolbar input{height:30px;min-height:30px}
+.android .pdf-find{height:38px;padding:3px 5px;overflow-x:auto;overflow-y:hidden;white-space:nowrap;scrollbar-width:none}
+.android .pdf-find>*{flex-shrink:0}
+.android .pdf-find input,.android .pdf-find button{height:30px;min-height:30px}
+.android .pdf-notice{padding:3px 7px;white-space:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+/* File/edit/view menus keep every command available without a second action row. */
+.android :is(.spreadsheet-mode,.pdf-mode)>.toolbar{display:none!important}
+.android :is(.spreadsheet-mode,.pdf-mode) .titlebar{height:36px;min-height:36px}
+.android :is(.spreadsheet-mode,.pdf-mode) .embedded-document-actions{display:flex}
+.android :is(.spreadsheet-mode,.pdf-mode) .embedded-document-actions [data-menu]{display:none}
+.android .pdf-mode .embedded-ai-toggle{display:none}
+.android :is(.spreadsheet-mode,.pdf-mode)>.menubar{height:34px;min-height:34px;flex-wrap:nowrap;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:none}
+.android :is(.spreadsheet-mode,.pdf-mode)>.menubar>button{height:32px;min-height:32px}
+.android .md-outline{width:120px}
+@media(max-width:600px){.android #markdown-host[data-view=split] .md-panes{flex-direction:column}.android #markdown-host[data-view=split] .md-source{width:100%;min-height:140px}.android .md-preview{padding:16px}.android .md-source{padding:12px}.android .md-body{position:relative}.android .md-outline{position:absolute;inset:0 auto 0 0;z-index:3;width:min(78vw,260px);box-shadow:3px 0 10px #0002}.android .md-outline button{min-height:38px}}
+
+.android .pdf-resize{width:26px;height:26px;right:-13px;bottom:-13px}
+
+/* Word keeps one formatting row; file actions remain in the menus/title bar. */
+.android .docx-mode>.toolbar:not(.format-toolbar){display:none}
+.android .docx-mode .titlebar{height:36px;min-height:36px}
+.android .docx-mode .embedded-document-actions{display:flex}
+.android .docx-mode .embedded-document-actions [data-menu]{display:none}
+.android .docx-mode>.menubar{height:34px;min-height:34px;flex-wrap:nowrap;overflow-y:hidden;scrollbar-width:none}
+.android .docx-mode>.menubar>button{height:32px;min-height:32px}
+.android .docx-mode>.format-toolbar{height:38px;min-height:38px;overflow-y:hidden;scrollbar-width:none}
+.android .docx-mode .format-toolbar .tool-group{height:32px}
+.android .docx-mode .format-toolbar button{height:32px;min-height:32px;width:32px;min-width:32px}
+.android .pptx-editor,.android .pptx-editor-stage{min-height:0}
+
+/* Mobile title bars are labels only; actions live in the document menu row. */
+.android .window .titlebar{height:30px;min-height:30px}
+.android .window>.menubar>.embedded-document-actions{margin:0 4px 0 0}
+.android .embedded-document-actions button{color:#000;background:transparent;border-color:transparent}
+.android .embedded-document-actions button:hover{background:#d8e3f6;border-color:#316ac5}
+.android .window>.menubar>.toolbar{display:none}
+
+/* Markdown shares the compact document menu and scrolls its view tools in a single row. */
+.android .markdown-mode>.toolbar{display:none}
+.android .markdown-mode .embedded-document-actions{display:flex}
+.android .markdown-mode .embedded-document-actions [data-menu]{display:none}
+.android .markdown-mode .md-toolbar{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;padding:3px 5px;min-height:38px}
+.android .markdown-mode .md-toolbar>*{flex-shrink:0}
+.android .markdown-mode .md-finder{flex:none;min-width:max-content}.android .markdown-mode .md-finder button{min-width:34px}
+.android .markdown-mode .md-toolbar .md-search{flex:none;width:140px;min-height:30px}

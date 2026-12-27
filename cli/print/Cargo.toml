@@ -1,0 +1,22 @@
+[package]
+name = "officer-page"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "AGPL-3.0-only"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+brotli-decompressor = "=6.0.1"
+# Same SVG compatibility stack as the bundled RHWP core's native PDF renderer.
+svg2pdf = { version = "=0.13.0", default-features = false, features = ["text","image"] }
+image = { version = "0.25", default-features = false, features = ["jpeg","png","gif"] }
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 4
+strip = "debuginfo"

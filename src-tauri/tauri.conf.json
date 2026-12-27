@@ -1,0 +1,192 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Folio",
+  "version": "0.1.0",
+  "identifier": "com.estimate.editor",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Folio",
+        "width": 1280,
+        "height": 900,
+        "minWidth": 960,
+        "minHeight": 640,
+        "decorations": false,
+        "resizable": true,
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "capabilities": [
+        "main"
+      ],
+      "csp": "default-src 'self'; script-src 'self' tauri://localhost 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob: data:; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; frame-src 'self'; base-uri 'self'; worker-src 'self' blob:",
+      "devCsp": "default-src 'self'; script-src 'self' tauri://localhost 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob: data:; connect-src 'self' ipc: http://ipc.localhost http://localhost:1420 ws://localhost:1420; object-src 'none'; frame-src 'self'; base-uri 'self'; worker-src 'self' blob:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "macOS": {
+      "minimumSystemVersion": "11.0",
+      "bundleVersion": "20261226.1",
+      "signingIdentity": "-"
+    },
+    "targets": [
+      "app"
+    ],
+    "category": "Productivity",
+    "resources": { "../vendor/studio/": "studio/" },
+    "shortDescription": "문서 · Excel 스프레드시트 · PowerPoint 프레젠테이션 편집기",
+    "fileAssociations": [
+      {
+        "ext": [
+          "docx"
+        ],
+        "name": "Word 문서",
+        "description": "Word 문서 (DOCX)",
+        "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "hwp"
+        ],
+        "name": "한글 문서",
+        "description": "한글 문서 (HWP)",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "hwpx"
+        ],
+        "name": "한글 표준 문서",
+        "description": "한글 표준 문서 (HWPX)",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "xlsx"
+        ],
+        "name": "Excel 통합 문서",
+        "description": "Excel 통합 문서",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "xls"
+        ],
+        "name": "Excel 이전 통합 문서",
+        "description": "Excel 이전 통합 문서",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "csv"
+        ],
+        "name": "쉼표로 구분된 값",
+        "description": "쉼표로 구분된 값",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "ods"
+        ],
+        "name": "OpenDocument 스프레드시트",
+        "description": "ODS를 XLSX 사본으로 편집",
+        "mimeType": "application/vnd.oasis.opendocument.spreadsheet",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "tsv"
+        ],
+        "name": "탭으로 구분된 값",
+        "description": "TSV를 XLSX 사본으로 편집",
+        "mimeType": "text/tab-separated-values",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "doc",
+          "rtf",
+          "odt"
+        ],
+        "name": "변환하여 편집할 문서",
+        "description": "DOC · RTF · ODT를 DOCX 사본으로 편집",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "txt"
+        ],
+        "name": "텍스트 문서",
+        "description": "텍스트를 DOCX 사본으로 편집",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "pdf"
+        ],
+        "name": "PDF 문서",
+        "description": "PDF 글자·강조 표시 편집",
+        "mimeType": "application/pdf",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "pptx"
+        ],
+        "name": "PowerPoint 프레젠테이션",
+        "description": "PowerPoint 프레젠테이션 (PPTX)",
+        "mimeType": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "ppt",
+          "odp"
+        ],
+        "name": "가져올 프레젠테이션",
+        "description": "PPT · ODP를 PPTX 사본으로 편집",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "md"
+        ],
+        "name": "Markdown 문서",
+        "description": "Markdown 읽기·편집",
+        "mimeType": "text/markdown",
+        "role": "Editor",
+        "rank": "Alternate"
+      }
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  }
+}

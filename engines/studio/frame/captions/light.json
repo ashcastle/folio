@@ -1,0 +1,35 @@
+{
+  "auto_settings.rs": [
+    ["app.toast(ctx, format!(", "{}: {skipped} photo(s) could not be read", "{} · 사진 {skipped}장을 읽을 수 없습니다.", 1]
+  ],
+  "dialogs/settings/performance.rs": [
+    ["RichText::new(", "(library default)", "(보관함 기본값)", 1]
+  ],
+  "dialogs/updates_ui.rs": [
+    ["Text::new(", "Update error", "업데이트 오류", 1]
+  ],
+  "frame_rate.rs": [
+    ["RichText::new(", "bars: blue = UI CPU, orange/red = waiting · ticks = a render arrived · line = 60 fps", "파랑은 화면 처리 시간, 주황·빨강은 대기 시간입니다. 눈금은 새 화면이 도착한 시점, 선은 60 fps를 뜻합니다.", 1]
+  ],
+  "panels/aidefringe.rs": [
+    ["Button::new(", "Remove", "제거", 1],
+    ["Button::new(", "Install from file…", "파일에서 설치…", 1],
+    ["Button::new(", "Accept and Install", "동의하고 설치", 1],
+    ["Button::new(", "Cancel", "취소", 1],
+    ["Button::new(", "Copy JSON example", "JSON 예시 복사", 1]
+  ],
+  "panels/denoise.rs": [
+    ["Button::new(", "Copy JSON example", "JSON 예시 복사", 1]
+  ],
+  "panels/edit.rs": [
+    ["Button::new(", "Auto Fix", "자동 보정", 1],
+    [".tooltip(", "Correct light and colour cast in one step", "밝기와 색조를 한 번에 보정합니다.", 1]
+  ],
+  "panels/person.rs": [
+    [".text(heading, Align2::LEFT_CENTER, ", "More", "더 보기", 1]
+  ],
+  "panels/unnamed.rs": [
+    [".text(at, Align2::LEFT_CENTER, ", "Unnamed faces", "이름 없는 얼굴", 1],
+    [".tooltip(format!(", "Name this face {who}", "이 얼굴에 {who} 이름 지정", 1]
+  ]
+}

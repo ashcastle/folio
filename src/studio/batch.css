@@ -1,0 +1,28 @@
+#studio #studio-batch{width:min(92vw,840px);min-width:0;overflow:auto}
+#studio #studio-batch[open]{display:flex;flex-direction:column}
+#batch-body{display:grid;grid-template-columns:minmax(0,1.18fr) minmax(245px,1fr);min-height:0;overflow:auto;gap:16px;padding:14px;flex:1}
+#batch-options{display:flex;flex-direction:column;gap:11px;min-width:0}
+#studio #batch-options :is(label,select,input:not([type=checkbox])){width:100%}
+#studio #batch-options label{display:flex;align-items:stretch;flex-direction:column;gap:4px;font-size:12px;min-width:0;color:#143558;font-weight:bold}
+#studio #batch-options :is(#batch-private,#batch-speed){flex-direction:row;align-items:center;font-weight:400}
+#studio #batch-options :is(input,select){font-weight:normal}
+#studio #batch-options small{white-space:normal;line-height:1.5}
+#studio #batch-options select{height:30px}
+#batch-body [inert]{opacity:.7}
+#batch-body .batch-files{display:flex;flex-direction:column;gap:9px;min-width:0}
+#batch-list{overflow:auto;flex:1;height:100%;min-height:185px;max-height:min(53vh,457px);background:white;border:1px solid #8299b7;scrollbar-width:thin}
+#batch-list.batch-locked button{display:none}
+#batch-progress{width:100%;height:10px;accent-color:#2265a6}
+#studio-batch .batch-line,.batch-file{display:flex;align-items:center;gap:6px;min-width:0}
+.batch-file{font-size:12px;padding:6px 8px;border-bottom:1px solid #e3e8ee}
+#studio #batch-list .batch-file button{min-height:22px;padding:1px 6px}
+.batch-file span,.batch-file small,#batch-count,#batch-status{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#batch-count,.batch-file small{margin-left:auto;text-align:right}
+.batch-file small{max-width:61%}
+#studio #batch-list .warning,#studio #batch-status.warning{color:#9c2d12}
+#studio-batch .batch-footer{border-top:1px solid #bab8ab;padding:10px 14px;background:#efeddf}
+#batch-status{margin-right:auto;color:#183f6a}
+#studio #batch-suggestions{flex-wrap:wrap}
+#studio #batch-suggestions button{padding:2px 8px;font-size:12px;min-height:24px}
+#studio #batch-options #batch-suggestions+small{margin-top:-4px}
+@media(max-width:685px){#batch-body{grid-template-columns:1fr}#batch-list{max-height:190px}#batch-options .batch-line{flex-wrap:wrap}}

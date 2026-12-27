@@ -1,0 +1,32 @@
+{
+  "family": "Folio Sans",
+  "license": "NotoSans-OFL.txt",
+  "output": "FolioSans-Regular.ttf",
+  "output_sha256": "0a97915f69d277e020b566c4ed569350b51e934e84fb2b70745bcf2ad55525ae",
+  "converter": "fonttools 4.68.0, brotli 1.2.1",
+  "rebuild": "python3 scripts/build-folio-font.py <solid-source> <effect-source> <notosansgeorgian-folder> public/pdfjs/fonts/FolioSans-Regular.ttf",
+  "operation": "Keep the original Korean glyph IDs, shapes, hints and advances. Append missing BMP glyphs from the KR face, then missing unified ideographs from SC. Convert added CFF outlines to quadratics, preserve horizontal and vertical metrics and align glyf offsets for fontkit PDF subsets. Include selected BMP symbols and Georgian letters from the regular masters.",
+  "sources": [
+    {
+      "source": "vendor/rhwp/studio/public/fonts/NotoSansKR-Regular.woff2",
+      "sha256": "d1bf8649914a4fe9477a8735bf056383e44e466141fb3d61897252e06d900c1a"
+    },
+    {
+      "source": "https://github.com/tangency-labs/solidcraft/blob/b294063f26b7ab30f7e0ca9e6365f7a8d9397359/assets/fonts/noto-sans-kr/NotoSansKR-Regular.otf",
+      "sha256": "69975a0ac8472717870aefeab0a4d52739308d90856b9955313b2ad5e0148d68"
+    },
+    {
+      "source": "https://github.com/tangency-labs/solidcraft/blob/b294063f26b7ab30f7e0ca9e6365f7a8d9397359/assets/fonts/noto-sans-sc/NotoSansSC-Regular.otf",
+      "sha256": "faa6c9df652116dde789d351359f3d7e5d2285a2b2a1f04a2d7244df706d5ea9"
+    },
+    {
+      "source": "https://github.com/storytold/effectcraft/blob/dfa38e9280a9ca421931f1f651d6f3b1c2763ef2/assets/fonts/NotoSansSymbols2-Regular.ttf",
+      "sha256": "7d5fb73b7ca67a6798101741f5d280a3d016a56a197afcd4199dbb57b4b82a21"
+    },
+    {
+      "source": "https://github.com/google/fonts/blob/8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5/ofl/notosansgeorgian/NotoSansGeorgian%5Bwdth%2Cwght%5D.ttf",
+      "sha256": "dc591156f36842d38996c4a7a17fee9bb58e45da3e2cac7a31b7d33de700adb9"
+    }
+  ],
+  "notice": "FolioSans-NOTICE.txt"
+}

@@ -1,0 +1,139 @@
+diff --git a/crates/engine/src/cmd/mask.rs b/crates/engine/src/cmd/mask.rs
+index 8f2b9675b..ea3562df6 100644
+--- a/crates/engine/src/cmd/mask.rs
++++ b/crates/engine/src/cmd/mask.rs
+@@ -219,12 +219,24 @@ fn set_vertex(s: &mut Session, p: &Value) -> Result<Value> {
+     Ok(Value::Null)
+ }
+ 
++/// Keep feather points on the closing segment so reclosing restores them in place.
++pub(super) fn set_path_closed(path: &mut ShapePath, closed: bool) -> bool {
++    let previous_segments = path.segment_count();
++    path.closed = closed;
++    let removed = path.segment_count()..previous_segments;
++    path.feather.iter().any(|point| removed.contains(&point.segment))
++}
++
++pub(super) fn report_hidden_feather_points(s: &mut Session, hidden: bool) {
++    if hidden {
++        s.events.push(crate::Event::Toast { message: "Feather points on the closing segment will reappear when the path is closed.".into(), error: false });
++    }
++}
++
+ fn set_closed(s: &mut Session, p: &Value) -> Result<Value> {
+     let c = b_p(p, "closed").unwrap_or(true);
+-    edit_path(s, p, "mask.setClosed", |sp| {
+-        sp.closed = c;
+-        Ok(())
+-    })?;
++    let (_, hidden) = edit_path(s, p, "mask.setClosed", |sp| Ok(set_path_closed(sp, c)))?;
++    report_hidden_feather_points(s, hidden);
+     Ok(json!(c))
+ }
+ 
+@@ -724,9 +736,13 @@ fn feather_list(s: &mut Session, p: &Value) -> Result<Value> {
+     let lt = s.project.comp(cid).and_then(|cc| cc.layer(lid)).map(|l| l.layer_time(t)).unwrap_or(t);
+     let g = path_group(&mut props, &key).ok_or_else(|| bad(c, format!("no such mask {key}")))?;
+     let Some(KV::Path(sp)) = g.get("path").map(|pr| pr.value_at(lt)) else { return Err(bad(c, "mask has no path")) };
+-    Ok(
+-        json!({"points": sp.feather.iter().map(|f| json!({"segment": f.segment, "t": f.t, "radius": f.radius, "tension": f.tension * 100.0})).collect::<Vec<_>>()}),
+-    )
++    let segments = sp.segment_count();
++    let points: Vec<_> = sp
++        .feather
++        .iter()
++        .map(|f| json!({"segment": f.segment, "t": f.t, "radius": f.radius, "tension": f.tension * 100.0, "onPath": f.segment < segments}))
++        .collect();
++    Ok(json!({"points": points}))
+ }
+ 
+ /// Add Vertex tool: insert a vertex on segment `segment` at parameter `t` (default 0.5).
+diff --git a/crates/engine/src/cmd/paths/closed.rs b/crates/engine/src/cmd/paths/closed.rs
+index 90ff7e737..d2693d5a0 100644
+--- a/crates/engine/src/cmd/paths/closed.rs
++++ b/crates/engine/src/cmd/paths/closed.rs
+@@ -105,7 +105,8 @@ pub(super) fn toggle_closed(s: &mut Session, _: &Value) -> Result<Value> {
+     let closed = !targets.iter().all(|target| target.closed);
+     let cid = s.active_comp_id().ok_or(EngineError::NoComp)?;
+     let time = s.time();
+-    s.edit("Closed", None, |project, _| {
++    let hidden = s.edit("Closed", None, |project, _| {
++        let mut hidden = false;
+         for target in &targets {
+             let layer = layer_mut(project, cid, target.layer)?;
+             let time = layer.layer_time(time);
+@@ -118,13 +119,14 @@ pub(super) fn toggle_closed(s: &mut Session, _: &Value) -> Result<Value> {
+             }
+             // As `mask.setClosed`: a path read from a file may have fewer tangents than vertices (#1250).
+             path.fit_tangents();
+-            path.closed = closed;
++            hidden |= super::super::mask::set_path_closed(&mut path, closed);
+             if roto {
+                 super::roto_smooth(&mut path);
+             }
+             prop.set_value_at(time, KV::Path(path));
+         }
+-        Ok(())
++        Ok(hidden)
+     })?;
++    super::super::mask::report_hidden_feather_points(s, hidden);
+     Ok(json!({"paths": targets.len(), "closed": closed}))
+ }
+diff --git a/crates/engine/src/tests/viewer.rs b/crates/engine/src/tests/viewer.rs
+index f1b8c3c1c..274d4c9ab 100644
+--- a/crates/engine/src/tests/viewer.rs
++++ b/crates/engine/src/tests/viewer.rs
+@@ -599,6 +599,40 @@ fn toggle_closed_falls_back_from_stale_selection_and_rejects_locked_or_pathless_
+     assert!(s.execute("path.toggleClosed", json!({})).is_err());
+ }
+ 
++#[test]
++fn closing_segment_feather_points_are_reported_and_restored() {
++    let mut s = comp_640x360();
++    let lid = s.execute("layer.newSolid", json!({})).unwrap()["layer"].as_u64().unwrap();
++    let uid = s.execute("mask.new", json!({"layer": lid, "vertices": [[0, 0], [100, 0], [100, 100]], "closed": true})).unwrap()["mask"].as_u64().unwrap();
++    s.state.selected_props = vec![(LayerId(lid), uid)];
++    for segment in [0, 2] {
++        s.execute("mask.featherPoint.add", json!({"layer": lid, "mask": uid, "segment": segment, "t": 0.25, "radius": 12, "tension": 25})).unwrap();
++    }
++    let list = |s: &mut Session| s.execute("mask.featherPoint.list", json!({"layer": lid, "mask": uid})).unwrap();
++    let original = list(&mut s);
++    for (open, args, close, close_args) in [
++        ("mask.setClosed", json!({"layer": lid, "mask": uid, "closed": false}), "path.toggleClosed", json!({})),
++        ("path.toggleClosed", json!({}), "mask.setClosed", json!({"layer": lid, "mask": uid, "closed": true})),
++    ] {
++        s.drain_events();
++        s.execute(open, args).unwrap();
++        assert!(
++            s.drain_events().iter().any(|event| matches!(event, crate::Event::Toast { message, error: false } if message.contains("closing segment"))),
++            "{open} did not report the hidden feather points"
++        );
++        let opened = list(&mut s);
++        assert_eq!(opened["points"][0]["onPath"], true);
++        assert_eq!(opened["points"][1]["onPath"], false);
++        let mut expected = original.clone();
++        expected["points"][1]["onPath"] = json!(false);
++        assert_eq!(opened, expected, "opening keeps the segment, position, radius and tension");
++        s.execute(close, close_args).unwrap();
++        let reclosed = list(&mut s);
++        assert_eq!(reclosed["points"][1]["onPath"], true);
++        assert_eq!(reclosed, original, "closing restores the point on its original segment");
++    }
++}
++
+ #[test]
+ fn toggle_closed_handles_masks_and_preserves_explicit_set_closed() {
+     let mut s = comp_640x360();
+diff --git a/crates/ui-egui/src/app/frame.rs b/crates/ui-egui/src/app/frame.rs
+index 74f551986..a45f027f5 100644
+--- a/crates/ui-egui/src/app/frame.rs
++++ b/crates/ui-egui/src/app/frame.rs
+@@ -228,7 +228,7 @@ impl EffectcraftApp {
+                         let message = crate::i18n::catalog_unavailable_message(self, &message).unwrap_or(message);
+                         self.push_error_toast(crate::ErrorToast::new([message.as_str()], None));
+                     } else {
+-                        self.toast = Some((message, self.now));
++                        self.toast = Some((crate::i18n::tr(&message).to_owned(), self.now));
+                     }
+                 }
+                 effectcraft_engine::Event::OpenUrl(url) => ctx.open_url(egui::OpenUrl::new_tab(url)),

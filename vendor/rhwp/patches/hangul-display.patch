@@ -1,0 +1,327 @@
+diff --git a/src/document_core/queries/search_query.rs b/src/document_core/queries/search_query.rs
+index 01e3445..9079810 100644
+--- a/src/document_core/queries/search_query.rs
++++ b/src/document_core/queries/search_query.rs
+@@ -85,6 +85,7 @@ pub(crate) struct SearchPattern {
+ struct SearchChar {
+     ch: char,
+     offset: usize,
++    end: usize,
+     can_start: bool,
+     can_end: bool,
+ }
+@@ -95,13 +96,17 @@ fn project_text(
+     expand_pua: bool,
+     mut emit: impl FnMut(SearchChar),
+ ) {
+-    for (offset, ch) in text.chars().enumerate() {
++    let mut end = 0;
++    for (_, ch, count) in crate::renderer::conjoining_jamo::syllables(text) {
++        let offset = end;
++        end += count;
+         if expand_pua && ('\u{e000}'..='\u{f8ff}').contains(&ch) {
+             if let Some(jamo) = crate::renderer::pua_oldhangul::map_pua_old_hangul(ch) {
+                 for (index, &ch) in jamo.iter().enumerate() {
+                     emit(SearchChar {
+                         ch,
+                         offset,
++                        end,
+                         can_start: index == 0,
+                         can_end: index + 1 == jamo.len(),
+                     });
+@@ -114,6 +119,7 @@ fn project_text(
+             emit(SearchChar {
+                 ch,
+                 offset,
++                end,
+                 can_start: true,
+                 can_end: true,
+             })
+@@ -150,7 +156,8 @@ impl SearchPattern {
+         }
+         let mut results = vec![];
+         let mut match_end = 0;
+-        if self.case_sensitive && !self.has_jamo {
++        // Mixed or decomposed Hangul can span multiple source characters.
++        if self.case_sensitive && !self.has_jamo && !text.as_bytes().contains(&0xe1) {
+             let chars: Vec<char> = text.chars().collect();
+             for (offset, window) in chars.windows(len).enumerate() {
+                 if offset >= match_end && window == self.chars {
+@@ -179,7 +186,7 @@ impl SearchPattern {
+                 .map(|unit| unit.ch)
+                 .eq(self.chars.iter().copied())
+             {
+-                match_end = last.offset + 1;
++                match_end = last.end;
+                 results.push((start.offset, match_end - start.offset));
+                 if results.len() == limit {
+                     break;
+diff --git a/src/renderer/composer/line_breaking.rs b/src/renderer/composer/line_breaking.rs
+index 4e82167..90f17e7 100644
+--- a/src/renderer/composer/line_breaking.rs
++++ b/src/renderer/composer/line_breaking.rs
+@@ -1305,6 +1305,11 @@ fn try_measure_token_chars<S: crate::renderer::style_resolver::storage::Storage>
+ /// 한자 뒤의 이체자 선택자(IVS)도 기저 한자와 한 묶음으로 잰다. 따로 재면 IVS가
+ /// 기저 한자 없는 홀로 놓인 IVS(1em)로 측정되어 배치(0.5em)와 어긋난다.
+ fn hangul_jamo_cluster_end(chars: &[char], start: usize) -> usize {
++    if let Some(rest) = chars.get(start..) {
++        if crate::renderer::conjoining_jamo::syllable_len(rest) == 2 {
++            return start + 2;
++        }
++    }
+     if crate::renderer::layout::is_ideographic_variation_pair(chars, start) {
+         return start + 2;
+     }
+diff --git a/src/renderer/composer/stored_lines_runs.inc.rs b/src/renderer/composer/stored_lines_runs.inc.rs
+index 07d0acc..cc1a3b1 100644
+--- a/src/renderer/composer/stored_lines_runs.inc.rs
++++ b/src/renderer/composer/stored_lines_runs.inc.rs
+@@ -494,6 +494,22 @@ fn try_split_by_char_shapes<S: crate::storage::Storage>(
+ 
+     // TextRun 생성
+     let chars: Vec<char> = storage.collect(line_text.chars())?;
++    // Do not divide an input syllable at a formatting boundary.
++    // Character offsets and serialized shape indices stay untouched.
++    if line_text.as_bytes().contains(&0xe1) {
++        for (boundary, _) in &mut segments {
++            let at = *boundary;
++            if at > 0 && at < chars.len() {
++                for from in at.saturating_sub(2)..at {
++                    let end = from + crate::renderer::conjoining_jamo::syllable_len(&chars[from..]);
++                    if end > at {
++                        *boundary = end;
++                        break;
++                    }
++                }
++            }
++        }
++    }
+     // 글자 모양 경계가 한자와 IVS 사이에 있어도 줄 나눔과 같은 묶음으로 잰다.
+     // 저장된 CharShapeRef는 보존하고, 표시 run만 선택자 다음에서 바꾼다.
+     for (start, _) in &mut segments {
+diff --git a/src/renderer/conjoining_jamo.rs b/src/renderer/conjoining_jamo.rs
+index 18af371..b2ece92 100644
+--- a/src/renderer/conjoining_jamo.rs
++++ b/src/renderer/conjoining_jamo.rs
+@@ -17,6 +17,93 @@ pub enum IsolatedJamoFont {
+ ///
+ /// 한글 자모 조합(초+중+종)을 1개 클러스터로 묶는다.
+ /// cluster_len[i] > 0: 클러스터 시작 (길이), 0: 클러스터 내부 (이전 문자와 동일 위치)
++// Compose the display only. Preserve the HWP scalar indexes for selection,
++// undo and serialization. Leave extended Jamo and old Hangul fonts alone.
++pub(crate) fn modern_syllable(cluster: &[char]) -> Option<char> {
++    let (open, tail) = match cluster {
++        [l, v, rest @ ..] if ('\u{1100}'..='\u{1112}').contains(l)
++            && ('\u{1161}'..='\u{1175}').contains(v) =>
++        {
++            (0xac00 + ((*l as u32 - 0x1100) * 21 + *v as u32 - 0x1161) * 28, rest)
++        }
++        [lv, rest @ ..] if ('가'..='힣').contains(lv)
++            && (*lv as u32 - 0xac00) % 28 == 0 && rest.len() == 1 =>
++        {
++            (*lv as u32, rest)
++        }
++        _ => return None,
++    };
++    char::from_u32(open + match tail {
++        [] => 0,
++        [t] if ('\u{11a8}'..='\u{11c2}').contains(t) => *t as u32 - 0x11a7,
++        _ => return None,
++    })
++}
++
++/// Source length of one modern syllable. An isolated or archaic jamo
++/// stays in the original shaping path. No changes to UTF-16 offsets.
++pub(crate) fn syllable_len(chars: &[char]) -> usize {
++    match chars {
++        ['\u{1100}'..='\u{1112}', '\u{1161}'..='\u{1175}', tail @ ..] =>
++            match tail.first().copied() {
++                Some('\u{11a8}'..='\u{11c2}') => 3,
++                Some(t) if is_hangul_jongseong(t) => 1,
++                _ => 2,
++            },
++        ['가'..='힣', '\u{11a8}'..='\u{11c2}', ..] if (chars[0] as u32 - 0xac00) % 28 == 0 => 2,
++        _ => 1,
++    }
++}
++
++pub(crate) fn syllables(mut text: &str) -> impl Iterator<Item = (&str, char, usize)> {
++    std::iter::from_fn(move || {
++        let mut chars = text.chars();
++        let first = chars.next()?;
++        let count = match first {
++            '\u{1100}'..='\u{1112}' | '가'..='힣' => {
++                let next = chars.next().unwrap_or_default();
++                syllable_len(&[first, next, chars.next().unwrap_or_default()])
++            }
++            _ => 1,
++        };
++        // Every scalar in a multi-scalar modern Hangul syllable is 3 bytes.
++        let (source, rest) = text.split_at(first.len_utf8() * count);
++        text = rest;
++        let ch = if count > 1 {
++            let mut it = source.chars();
++            let chars = [it.next().unwrap(), it.next().unwrap(), it.next().unwrap_or_default()];
++            modern_syllable(&chars[..count]).unwrap_or(first)
++        } else { first };
++        Some((source, ch, count))
++    })
++}
++
++/// Justification and distribution assign space to displayed syllables.
++/// Keep field placeholders and offsets in the model's spacing plan intact.
++pub(crate) fn display_slots(mut slots: Vec<(char, bool)>) -> Vec<(char, bool)> {
++    let Some(mut read) = slots.iter().position(|s| matches!(s.0, '\u{1100}'..='\u{1112}' | '\u{11a8}'..='\u{11c2}')) else {
++        return slots;
++    };
++    read = read.saturating_sub(1); // a composed LV can precede a final jamo
++    let mut write = read;
++    while read < slots.len() {
++        let (first, field) = slots[read];
++        let mut n = 1;
++        slots[write] = (first, field);
++        if !field && read + 1 < slots.len() {
++            let chars = [first, slots[read + 1].0, slots.get(read + 2).map_or('\0', |s| s.0)];
++            n = syllable_len(&chars);
++            if n > 1 {
++                slots[write].0 = modern_syllable(&chars[..n]).unwrap_or(first);
++            }
++        }
++        read += n;
++        write += 1;
++    }
++    slots.truncate(write);
++    slots
++}
++
+ pub(crate) fn cluster_lengths(chars: &[char]) -> Vec<u8> {
+     match cluster_lengths_with_storage(chars, &crate::storage::Unbounded) {
+         Ok(value) => value,
+@@ -41,6 +128,9 @@ pub(crate) fn cluster_lengths_with_storage<S: crate::storage::Storage>(
+                 }
+             }
+             cluster_len[start] = (ci - start) as u8;
++        } else if syllable_len(&chars[ci..]) == 2 {
++            cluster_len[ci] = 2;
++            ci += 2;
+         } else {
+             cluster_len[ci] = 1;
+             ci += 1;
+diff --git a/src/renderer/layout/paragraph_layout.rs b/src/renderer/layout/paragraph_layout.rs
+index 3bdb335..8a65472 100644
+--- a/src/renderer/layout/paragraph_layout.rs
++++ b/src/renderer/layout/paragraph_layout.rs
+@@ -3020,7 +3020,7 @@ fn compute_line_extra_spacing_with_dash_plan(
+         // 표시 텍스트의 공백 76개 전부에 붙어 쪽번호가 종이 밖 x≈20,163px 로
+         // 밀려났다. 폭(`total_text_width`)·글자수(`total_char_count`)는 이미 표시
+         // 텍스트 기준이라 여기만 축이 달랐다.
+-        let mut spacing_chars = leading_space_plan.spacing_chars();
++        let mut spacing_chars = crate::renderer::conjoining_jamo::display_slots(leading_space_plan.spacing_chars());
+         // 텍스트 뒤 주석도 같은 물리 줄의 한 칸이다. 자연 폭은 공통 주석 측정에서
+         // 이미 포함했으며, 여기서는 마지막 본문 글자와의 배분 경계만 추가한다.
+         spacing_chars.extend(std::iter::repeat_n(
+@@ -3271,6 +3271,7 @@ fn compute_line_extra_spacing_with_dash_plan(
+                 .flat_map(|run| run.text.chars().map(|ch| (ch, false)))
+                 .collect()
+         };
++        let spacing_chars = crate::renderer::conjoining_jamo::display_slots(spacing_chars);
+         let trailing_spaces = spacing_chars
+             .iter()
+             .rev()
+@@ -8943,10 +8944,14 @@ impl LayoutEngine {
+                 .runs
+                 .iter()
+                 .map(|r| {
+-                    effective_text_for_metrics(r)
+-                        .chars()
+-                        .filter(|c| *c != '\t')
+-                        .count()
++                    let text = effective_text_for_metrics(r);
++                    // Tracking applies once per visible syllable, not per scalar.
++                    // U+11xx always starts with 0xe1 in UTF-8.
++                    if text.as_bytes().contains(&0xe1) {
++                        crate::renderer::conjoining_jamo::syllables(text).filter(|(_, c, _)| *c != '\t').count()
++                    } else {
++                        text.chars().filter(|c| *c != '\t').count()
++                    }
+                 })
+                 .sum();
+             // [Issue #6196] 저장 사다리가 이 셀 문단을 **한 줄**로, 그것도 **셀 안쪽 폭
+diff --git a/src/renderer/layout/paragraph_layout/leading_justification.rs b/src/renderer/layout/paragraph_layout/leading_justification.rs
+index 8576587..7fac4b7 100644
+--- a/src/renderer/layout/paragraph_layout/leading_justification.rs
++++ b/src/renderer/layout/paragraph_layout/leading_justification.rs
+@@ -166,7 +166,7 @@ impl<'a> LeadingSpacePlan<'a> {
+             .iter()
+             .enumerate()
+             .filter(|(index, _)| self.is_field_run(*index))
+-            .map(|(_, run)| effective_text_for_metrics(run).chars().count())
++            .map(|(_, run)| crate::renderer::conjoining_jamo::syllables(effective_text_for_metrics(run)).count())
+             .sum()
+     }
+ 
+diff --git a/src/renderer/layout/text_measurement.rs b/src/renderer/layout/text_measurement.rs
+index 8f38fe7..1cdb006 100644
+--- a/src/renderer/layout/text_measurement.rs
++++ b/src/renderer/layout/text_measurement.rs
+@@ -2227,6 +2227,12 @@ fn measure_scalar_advance<'a>(
+     purpose: AdvancePurpose,
+     contextual_advance: Option<f64>,
+ ) -> CharWidthDecision<'a> {
++    let len = usize::from(cluster_len[i]);
++    if len > 1 {
++        if let Some(ch) = crate::renderer::conjoining_jamo::modern_syllable(&chars[i..i + len]) {
++            return measure_scalar_advance(&[ch], &[1], 0, style, allow_supplemental, purpose, contextual_advance);
++        }
++    }
+     let (font_size, ratio, _) = style_params(style);
+     // 줄 채움의 원문 스칼라와 paint의 확정 표시 기호는 같은 advance를 쓴다.
+     // 원문 오프셋과 클러스터 소속은 그대로 유지한다.
+@@ -4161,7 +4167,24 @@ fn is_fullwidth_symbol(c: char) -> bool {
+ /// 반환값: Vec<(시작_문자_인덱스, 클러스터_문자열)>
+ pub fn split_into_clusters(text: &str) -> Vec<(usize, String)> {
+     borrowed_clusters(text)
+-        .map(|(index, cluster)| (index, cluster.to_owned()))
++        .map(|(index, cluster)| {
++            // Only display a composed glyph. Offsets into the source still
++            // count individual characters, including the original jamo.
++            if cluster.len() > 4 {
++                let mut chars = cluster.chars();
++                let glyph = match (chars.next(), chars.next(), chars.next(), chars.next()) {
++                    (Some(l), Some(v), None, None) =>
++                        crate::renderer::conjoining_jamo::modern_syllable(&[l, v]),
++                    (Some(l), Some(v), Some(t), None) =>
++                        crate::renderer::conjoining_jamo::modern_syllable(&[l, v, t]),
++                    _ => None,
++                };
++                if let Some(ch) = glyph {
++                    return (index, ch.to_string());
++                }
++            }
++            (index, cluster.to_owned())
++        })
+         .collect()
+ }
+ 
+@@ -4175,6 +4198,8 @@ pub(crate) fn borrowed_clusters(text: &str) -> impl Iterator<Item = (usize, &str
+                 .is_some()
+         {
+             chars.next_if(|(_, (_, ch))| is_hangul_jongseong(*ch));
++        } else if ('가'..='힣').contains(&first) && (first as u32 - 0xac00) % 28 == 0 {
++            chars.next_if(|(_, (_, ch))| ('\u{11a8}'..='\u{11c2}').contains(ch));
+         }
+         let end = chars.peek().map_or(text.len(), |(_, (byte, _))| *byte);
+         Some((index, &text[start..end]))
+diff --git a/src/renderer/mod.rs b/src/renderer/mod.rs
+index 0ae8e29..2e9679f 100644
+--- a/src/renderer/mod.rs
++++ b/src/renderer/mod.rs
+@@ -21,7 +21,7 @@ pub(crate) mod cell_grid;
+ pub(crate) mod cell_paragraph_spacing;
+ pub mod char_overlap;
+ pub mod composer;
+-mod conjoining_jamo;
++pub(crate) mod conjoining_jamo;
+ pub(crate) mod footnote_frames;
+ #[cfg(target_arch = "wasm32")]
+ pub(crate) mod mipmap_sampling;

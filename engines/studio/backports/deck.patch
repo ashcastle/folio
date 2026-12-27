@@ -1,0 +1,148 @@
+diff --git a/crates/text/src/breaking.rs b/crates/text/src/breaking.rs
+index 3d5d885..f8681ad 100644
+--- a/crates/text/src/breaking.rs
++++ b/crates/text/src/breaking.rs
+@@ -29,12 +29,6 @@ pub(crate) fn line_metrics(face: &FontFace, size: f64) -> (f64, f64) {
+     (h * face.line_split, h * (1.0 - face.line_split))
+ }
+ 
+-/// Hangul syllables and jamo: PowerPoint wraps Korean at word boundaries (spaces), not between
+-/// syllables.
+-fn is_hangul(c: char) -> bool {
+-    matches!(c, '\u{1100}'..='\u{11FF}' | '\u{3130}'..='\u{318F}' | '\u{A960}'..='\u{A97F}' | '\u{AC00}'..='\u{D7FF}')
+-}
+-
+ /// East Asian commas and full stops, the punctuation PowerPoint lets hang past the end of a line
+ /// (`hangingPunct`). Closing brackets don't hang: "「。」" overflowing by its "」" moves to the next
+ /// line whole.
+@@ -93,7 +87,8 @@ fn is_word_char(c: char) -> bool {
+ /// Break opportunities: allowed[i] = a line may start at char i. Unicode line breaking, then
+ /// PowerPoint's differences: without `latinLnBrk` a word doesn't break after `/`, `\`, `?`, `!`, `}`
+ /// or `+` inside a word (measured in PowerPoint 2016 for Windows; before an ideograph or a space
+-/// the Unicode break stays), and Korean breaks only between words.
++/// the Unicode break stays). Hangul keeps Unicode's breaks between syllables: PowerPoint wraps
++/// Korean inside a word, whatever `latinLnBrk` says (#2091).
+ pub(crate) fn break_opportunities(text: &str, latin_break: bool) -> (Vec<bool>, Vec<bool>) {
+     let n = text.chars().count();
+     let mut allowed = vec![false; n + 1];
+@@ -119,7 +114,7 @@ pub(crate) fn break_opportunities(text: &str, latin_break: bool) -> (Vec<bool>,
+     for (i, w) in chars.windows(2).enumerate() {
+         let (prev, next) = (w[0], w[1]);
+         // PowerPoint never breaks after a zero-width space, nor before an em dash (only after it).
+-        let keep = if (is_hangul(prev) && is_hangul(next)) || prev == '\u{200B}' || next == '\u{2014}' || is_cj_nonstarter(next) {
++        let keep = if prev == '\u{200B}' || next == '\u{2014}' || is_cj_nonstarter(next) {
+             false
+         } else {
+             latin_break || !matches!(prev, '/' | '\\' | '?' | '!' | '}' | '+') || !is_word_char(next)
+diff --git a/crates/text/src/tests.rs b/crates/text/src/tests.rs
+index 16fd4e8..37dc048 100644
+--- a/crates/text/src/tests.rs
++++ b/crates/text/src/tests.rs
+@@ -913,11 +913,20 @@ fn a_word_does_not_break_after_a_slash_or_backslash() {
+ }
+ 
+ #[test]
+-fn korean_wraps_between_words() {
++fn korean_wraps_between_syllables() {
++    // #2091: PowerPoint (Microsoft 365, read through its own `TextRange.Lines()`) breaks Hangul
++    // inside a word, "…대가" / "이다.", whatever latinLnBrk says, instead of moving the whole
++    // word down.
+     let text = "한국어 안녕하세요 반갑습니다 감사합니다";
+     let w = one_line("한국어 안녕하세요 반") + 0.5;
+-    let lines = wrapped(text, w, |_| {});
+-    assert_eq!(lines.iter().map(|l| l.trim_end()).collect::<Vec<_>>(), ["한국어 안녕하세요", "반갑습니다", "감사합니다"], "{lines:?}");
++    for latin in [None, Some(false), Some(true)] {
++        let lines = wrapped(text, w, |p| p.latin_line_break = latin);
++        assert_eq!(lines[0], "한국어 안녕하세요 반", "filled to the edge, not cut at the space: {lines:?}");
++        assert!(lines[1].starts_with("갑습니다"), "{lines:?}");
++    }
++    let text = "피해에 대한 대가이다.";
++    let lines = wrapped(text, one_line("피해에 대한 대가") + 0.5, |_| {});
++    assert_eq!(lines, ["피해에 대한 대가", "이다."], "{lines:?}");
+     // Japanese and Chinese still break between characters.
+     let lines = wrapped("日本語の文章は空白なしで続きます", one_line("日本語の文章") + 0.5, |_| {});
+     assert_eq!(lines[0], "日本語の文章");
+diff --git a/crates/ui-egui/src/app/clipboard.rs b/crates/ui-egui/src/app/clipboard.rs
+index e41cae5..1facca8 100644
+--- a/crates/ui-egui/src/app/clipboard.rs
++++ b/crates/ui-egui/src/app/clipboard.rs
+@@ -50,10 +50,18 @@ fn visible_text(html: &str) -> String {
+ }
+ 
+ impl SlideApp {
++    /// Whether the active selection is a collapsed text caret, where `edit.copy` and `edit.cut` are no-ops.
++    pub(crate) fn is_caret_only(&self) -> bool {
++        self.session.active().is_some_and(|d| d.selection.text.as_ref().is_some_and(|t| !t.is_range()))
++    }
++
+     /// Copies or cuts the selection and offers the engine's reply to the installed clipboard.
+     pub(crate) fn publish_clipboard(&mut self, ctx: &egui::Context, cut: bool) {
++        let caret_only = self.is_caret_only();
+         let command = if cut { "edit.cut" } else { "edit.copy" };
+-        if let Ok(reply) = self.run(command, json!({})) {
++        if let Ok(reply) = self.run(command, json!({}))
++            && !caret_only
++        {
+             self.offer_clipboard(ctx, &reply);
+         }
+     }
+@@ -63,11 +71,17 @@ impl SlideApp {
+         let text = reply.get("text").and_then(Value::as_str).unwrap_or("");
+         let html = reply.get("html").and_then(Value::as_str).filter(|html| !html.is_empty());
+         let items = if self.session.clipboard.slides.is_empty()
++            && !text.is_empty()
+             && let Some(html) = html
+         {
+             vec![ClipItem::Html(html.into()), ClipItem::Text(text.into())]
+         } else if !text.is_empty() {
+             vec![ClipItem::Text(text.into())]
++        } else if !self.session.clipboard.shapes.is_empty() || !self.session.clipboard.slides.is_empty() {
++            // Keep the system clipboard non-empty with DeckCraft's sentinel so egui-winit forwards Cmd+V on macOS
++            // even for shapes with an empty TextBody (where engine returns html "<p></p>" and text ""),
++            // and stale external text/images do not override the copied shape or slide.
++            vec![ClipItem::Text("\u{2060}".into())]
+         } else {
+             return;
+         };
+@@ -84,7 +98,13 @@ impl SlideApp {
+             if let Some(image) = pasted.image {
+                 return self.paste_picture(&image);
+             }
++            let has_empty_objects = self.session.clipboard.plain.is_empty()
++                && (!self.session.clipboard.shapes.is_empty() || !self.session.clipboard.slides.is_empty());
++            let is_own_sentinel = |t: Option<&str>| t == Some("\u{2060}") && has_empty_objects && clipboard.holds_ours();
+             let event_text = pasted.text.filter(|text| !text.is_empty());
++            if is_own_sentinel(event_text.as_deref()) {
++                return self.run("edit.paste", json!({})).map(|_| ());
++            }
+             let read_image = || -> Result<Option<egui::ColorImage>, String> {
+                 let Some(image) = clipboard.read_image().map_err(|e| e.to_string())? else { return Ok(None) };
+                 let size = [image.width as usize, image.height as usize];
+@@ -111,6 +131,9 @@ impl SlideApp {
+                 Some(text) => Some(text.to_string()),
+                 None => clipboard.read_text().map_err(|e| e.to_string())?.filter(|text| !text.is_empty()),
+             };
++            if is_own_sentinel(text.as_deref()) {
++                return self.run("edit.paste", json!({})).map(|_| ());
++            }
+             let mut params = json!({});
+             if let Some(text) = text {
+                 params["text"] = json!(text);
+diff --git a/crates/ui-egui/src/app/commands.rs b/crates/ui-egui/src/app/commands.rs
+index e8d67a4..a8458ac 100644
+--- a/crates/ui-egui/src/app/commands.rs
++++ b/crates/ui-egui/src/app/commands.rs
+@@ -424,9 +424,12 @@ impl SlideApp {
+             "show.fromStart" => self.start_show(self.show_start_index(), false),
+             "review.spelling" => self.open_dialog("spelling", fired.command.params.clone()),
+             id => {
++                let is_clip = matches!(id, "edit.copy" | "edit.cut");
++                let caret_only = is_clip && self.is_caret_only();
+                 let params = if fired.command.params.is_null() { json!({}) } else { fired.command.params.clone() };
+                 if let Ok(reply) = self.run(id, params)
+-                    && matches!(id, "edit.copy" | "edit.cut")
++                    && is_clip
++                    && !caret_only
+                 {
+                     self.offer_clipboard(ctx, &reply);
+                 }

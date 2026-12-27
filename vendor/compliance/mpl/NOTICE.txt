@@ -1,0 +1,39 @@
+Officer — Mozilla Public License source availability
+
+The complete, unmodified source packages for these dependencies are provided
+alongside this notice in sources/:
+  cssparser 0.37.0         sources/cssparser-0.37.0.crate
+  cssparser-macros 0.7.1   sources/cssparser-macros-0.7.1.crate
+  dtoa-short 0.3.5         sources/dtoa-short-0.3.5.crate
+  option-ext 0.2.0        sources/option-ext-0.2.0.crate
+  selectors 0.38.0        sources/selectors-0.38.0.crate
+
+These .crate files are gzip-compressed tar archives containing the preferred
+Rust source form, manifests and all other files in the original crates.io
+packages. They can be extracted with: tar -xzf PACKAGE-VERSION.crate
+They are also included in Officer's source release at vendor/compliance/mpl/.
+The application bundle exposes these same files at /compliance/mpl/sources/.
+App Officer information shows source availability; exact archives are also in
+the accompanying source release at vendor/compliance/mpl/sources/.
+No account, purchase, or external source-host availability is required.
+
+These covered sources remain available under MPL-2.0. The full license is in
+MPL-2.0.txt. Original copyright and license notices inside each archive remain
+unchanged. The selectors package supplies MPL notices in its source files but
+omits a standalone license file; MPL-2.0.txt is the license text obtained from
+Mozilla, not a file claimed to have been shipped in that crate.
+
+In combination with the AGPL-3.0-only Officer Larger Work, these covered sources
+are additionally distributed under AGPL-3.0-only as permitted by MPL-2.0 section
+3.3; recipients retain their MPL-2.0 option. No Exhibit B designation was found
+outside the standard full MPL license text in these exact source packages.
+Officer's root LICENSE contains AGPL-3.0. This notice does not remove any rights
+or notices supplied by the original authors.
+
+Source archive SHA-256 values equal the registry checksums in Cargo.lock and
+are listed in manifest.json, together with hashes of every included file.
+cssparser-macros is included conservatively as a build-time procedural macro;
+no claim is made that its compiled host library is shipped in the application.
+
+License: https://www.mozilla.org/MPL/2.0/
+Distribution guidance: https://www.mozilla.org/en-US/MPL/2.0/FAQ/

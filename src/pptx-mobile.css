@@ -1,0 +1,66 @@
+/* Injected only into Folio's Android PPTX shadow root. Keep popup layouts intact. */
+:host([data-officer-mobile]) .topbar.compact {
+  height: 36px; min-height: 36px; box-sizing: border-box; padding: 2px 5px;
+  flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+}
+:host([data-officer-mobile]) .topbar > * { flex-shrink: 0; }
+:host([data-officer-mobile]) .topbar .filename,
+:host([data-officer-mobile]) .topbar .host-status { display: none; }
+:host([data-officer-mobile]) .topbar .title { min-height: 30px; }
+:host([data-officer-mobile]) .topbar .more-menu {
+  position: fixed; max-height: calc(100dvh - 8px); max-width: calc(100vw - 8px); overflow: auto;
+}
+:host([data-officer-mobile]) .ribbon .tabs {
+  height: 34px; align-items: center; padding: 0 3px; scrollbar-width: none;
+  min-width: 0; overflow-x: auto; overflow-y: hidden;
+}
+:host([data-officer-mobile]) .ribbon .tab { padding: 6px 9px; white-space: nowrap; }
+:host([data-officer-mobile]) .ribbon .actions { gap: 3px; margin-left: 3px; }
+:host([data-officer-mobile]) .ribbon .actions button { padding: 0 5px; min-height: 30px; }
+:host([data-officer-mobile]) .statusbar {
+  flex: none; white-space: nowrap; min-width: 0; padding: 0 6px;
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+}
+:host([data-officer-mobile]) .statusbar > * { flex-shrink: 0; }
+:host([data-officer-mobile]) .statusbar .issues {
+  position: fixed; bottom: 68px; left: 8px; right: 8px; min-width: 0; white-space: normal;
+}
+@media(max-width: 560px) {
+  :host([data-officer-mobile]) .statusbar .language { display: none; }
+  :host([data-officer-mobile]) .hit[data-officer-prompt]::before {
+    font-size: clamp(10px, 2.7vw, 13px); padding: 0 1px; word-break: keep-all;
+  }
+}
+:host([data-officer-mobile]) #ribbon-panel {
+  min-height: 0; padding: 2px 4px; align-items: center; flex-wrap: nowrap;
+  overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none;
+}
+:host([data-officer-mobile]) #ribbon-panel > :not([role="menu"],[role="dialog"],.menu,.ctx-menu,.group-popup,.home-menu) {
+  height: auto; min-height: 34px; width: max-content; flex: none; align-items: center;
+}
+:host([data-officer-mobile]) #ribbon-panel :is(.cluster,.ctx-group,.group) {
+  flex: none; flex-direction: row; align-items: center; padding-left: 5px; padding-right: 5px;
+}
+:host([data-officer-mobile]) #ribbon-panel :is(.rows,.stack,.column,.checks,.timing,.ctx-rows,.ctx-spins,.options,.items,.field):not(:where([role="menu"] *,[role="dialog"] *, .ctx-menu *, .menu *, .group-popup *)) {
+  display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center;
+  align-self: center; gap: 4px; margin-top: 0; padding-top: 0; flex: none;
+}
+:host([data-officer-mobile]) #ribbon-panel :is(.big,.cmd,.ctx-big,.switch):not(:where([role="menu"] *,[role="dialog"] *, .ctx-menu *, .menu *, .group-popup *)) {
+  flex-direction: row; align-items: center; justify-content: center; align-self: center;
+  height: 32px; min-height: 32px; width: auto; padding: 2px 4px; gap: 3px;
+}
+:host([data-officer-mobile]) #ribbon-panel :is(.big,.cmd,.ctx-big) > :is(span,.ctx-caption) {
+  max-width: none; white-space: nowrap;
+}
+:host([data-officer-mobile]) #ribbon-panel :is(.big,.cmd,.ctx-big) > svg,
+:host([data-officer-mobile]) #ribbon-panel :is(.icon,.icon-row,.ctx-icon-row) > svg { width: 22px; height: 22px; }
+:host([data-officer-mobile]) #ribbon-panel :is(.gallery,.pens,.ctx-gallery,.ctx-gallery-items,.ctx-gallery-arrow) {
+  height: 32px; min-height: 0; margin-top: 0; align-self: center;
+}
+:host([data-officer-mobile]) #ribbon-panel :is(.pen,.theme,.table-swatch),
+:host([data-officer-mobile]) #ribbon-panel .text-art-strip > button {
+  height: 30px; min-height: 0; padding-top: 0; padding-bottom: 0;
+}
+:host([data-officer-mobile]) #ribbon-panel .ctx-lock { margin-top: 0; }
+:host([data-officer-mobile]) #ribbon-panel .ctx-paint.ctx-big > button.trigger.compact { padding-top: 0; align-items: center; }
+:host([data-officer-mobile]) #ribbon-panel .group > .title { display: none; }

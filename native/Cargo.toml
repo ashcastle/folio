@@ -1,0 +1,43 @@
+[package]
+name = "folio-desktop"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+[features]
+visual-tests = ["gpui/test-support","gpui_platform_macos/test-support","dep:image","dep:raw-window-handle","objc2-app-kit/objc2-core-graphics","objc2-app-kit/objc2-quartz-core","dep:objc2-quartz-core"]
+
+[dependencies]
+gpui = {version = "=0.3.0", default-features = false, features = ["font-kit"]}
+gpui_platform_macos = {version = "=0.3.0", default-features = false, features = ["font-kit","runtime_shaders"] }
+anyhow = "1"
+raw-window-handle = {version="0.6",optional=true}
+url="2"
+image = {version="0.25",default-features=false,features=["png"],optional=true}
+unicode-segmentation = "1"
+rhwp = {path=".deps/rhwp", default-features=false}
+roxmltree = "=0.21.3"
+quick-xml = "=0.42.0"
+zip = {version = "8", default-features = false,features=["deflate"]}
+sha2 = "0.10"
+tempfile = "3"
+pulldown-cmark = { version = "0.13", default-features = false }
+
+[target.'cfg(target_os="macos")'.dependencies]
+objc2 = "0.6"
+objc2-quartz-core = { version="0.3",optional=true,default-features=false,features=["CALayer","objc2-core-graphics"] }
+objc2-foundation = { version = "0.3", default-features = false,features=["std","NSString","NSData","NSObject","NSGeometry","NSAttributedString","NSDictionary","NSRange","NSUndoManager","NSValue","NSURL"] }
+objc2-app-kit = { version = "0.3",default-features = false,features=["std","NSTextView","NSResponder","NSText","NSFont","NSScrollView","NSMenuItem","NSPrintInfo","NSPrintOperation","NSTextInputClient","NSAttributedString","NSGraphicsContext","NSEvent","NSApplication","NSImage","NSAppearance","NSTextFinder","NSControl","NSBitmapImageRep","NSImageRep","NSClipView","NSColor","NSView","NSTextContainer","NSWindow","NSGraphics","NSLayoutManager","NSPasteboard","NSTextStorage","objc2-core-foundation"] }
+objc2-pdf-kit = {version="0.3",default-features=false,features=["std","PDFDocument","PDFPage","PDFView","objc2-app-kit","objc2-core-graphics"]}
+
+[patch.crates-io]
+svg2pdf = {path=".deps/rhwp/vendor/svg2pdf"}
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = "debuginfo"
+codegen-units = 8
+lto = "thin"

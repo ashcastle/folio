@@ -1,0 +1,11 @@
+{
+  "dialogs_assembly.rs": [
+    ["RichText::new(", "JOINTS", "조인트", 1]
+  ],
+  "dialogs_sheet.rs": [
+    [".text(\n            rect.center(),\n            Align2::CENTER_CENTER,\n            ", "no sheet metal body", "판금 본체 없음", 1]
+  ],
+  "timeline_2d/assembly.rs": [
+    [".on_hover_text(format!(", "Roll assembly history to Step J{:02}", "조립 이력을 J{:02} 단계로 되돌리기", 1]
+  ]
+}

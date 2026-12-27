@@ -1,0 +1,437 @@
+--- a/crates/ui-egui/src/app/files.rs
++++ b/crates/ui-egui/src/app/files.rs
+@@ -1304,3 +1304,35 @@
+         assert_eq!(PdfCraftApp::wrong_unlock_message(false), "Incorrect password. Try again.");
+     }
+ }
++
++/// Exercise the current cross-platform close path with metadata already recorded in memory.
++/// This deliberately makes no assertion about Windows ADS or any filesystem outside the fixture.
++#[cfg(all(test, target_os = "linux"))]
++#[test]
++fn folio_linux_closing_an_attachment_drops_only_its_own_metadata() {
++    let ctx = egui::Context::default();
++    PdfCraftApp::install_runtime(&ctx);
++    let mut app = PdfCraftApp::for_unit_tests();
++    let outer_bytes = app.session.create_blank(300.0, 400.0, 1).unwrap().to_vec();
++    let inner_bytes = app.session.create_blank(200.0, 300.0, 2).unwrap().to_vec();
++    app.open_bytes(&ctx, "outer.pdf", None, outer_bytes).unwrap();
++    let outer = app.views[0].id;
++    let zone = b"[ZoneTransfer]\r\nZoneId=3\r\n".to_vec();
++    app.attachment_zones.insert(outer, zone.clone());
++    let inner = app.open_attachment_tab(&ctx, outer, "inner.pdf", inner_bytes).unwrap().expect("attachment tab");
++    assert_ne!(outer, inner);
++    assert_eq!(app.views.len(), 2);
++    assert!(app.attachment_tabs.contains(&inner));
++    assert_eq!(app.attachment_zone(inner), Some(zone.as_slice()));
++    let index = app.views.iter().position(|v| v.id == inner).unwrap();
++    app.close_tab(index);
++    assert_eq!(app.views.len(), 1);
++    assert_eq!(app.views[0].id, outer);
++    assert!(app.session.get(inner).is_none());
++    assert!(!app.attachment_tabs.contains(&inner));
++    assert_eq!(app.attachment_zone(inner), None);
++    assert!(app.session.get(outer).is_some());
++    assert_eq!(app.attachment_zone(outer), Some(zone.as_slice()));
++    app.close_tab(0);
++    assert!(app.attachment_zones.is_empty());
++}
+--- a/crates/ui-egui/tests/it/fonts.rs
++++ b/crates/ui-egui/tests/it/fonts.rs
+@@ -12,6 +12,99 @@
+ const ARABIC: &str = "واحد اثنين";
+ const TELUGU: &str = "తెలుగు ఫైల్";
+ const DEVANAGARI: &str = "हिंदी पाठ सम्पादन";
++
++/// Debian integration input: the installed Noto CJK collection, with or without the local JP/SC subset fixture.
++/// Fix the list of candidate paths, not the coverage test, face selection, installation, or raster.
++#[cfg(target_os = "linux")]
++#[test]
++fn folio_linux_pdf_draws_noto_while_preserving_the_requested_region() {
++    use std::{path::PathBuf, sync::Arc};
++    use craft::ui::fonts::{FontCandidates, SystemCandidates, on_demand_registered};
++    use craft_i18n::Han;
++    use skrifa::MetadataProvider as _;
++
++    const TTC: &str = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc";
++    struct NotoOnly;
++    impl FontCandidates for NotoOnly {
++        fn files(&self, script: &str, _: Option<Han>) -> Vec<PathBuf> {
++            assert!(matches!(script, "Hani" | "Hang"), "unexpected fallback script {script}");
++            vec![PathBuf::from(TTC)]
++        }
++        fn covers(&self, bytes: &[u8], c: char) -> Option<u32> {
++            SystemCandidates.covers(bytes, c)
++        }
++    }
++    let ttc = std::fs::read(TTC).expect("requires the Debian fonts-noto-cjk package");
++    let mut indices = std::collections::BTreeMap::new();
++    for (language, os, expected, text) in [
++        ("zh-hant", "zh-CN", "Noto Sans CJK TC", "漢字臺灣閱讀"),
++        ("zh-hans", "zh-TW", "Noto Sans CJK SC", "汉字简体"),
++        ("en", "zh-TW", "Noto Sans CJK TC", "漢字臺灣閱讀"),
++        ("ko", "zh-CN", "Noto Sans CJK KR", "한글문서"),
++    ] {
++        let lang = Lang::from_code(language).expect("requires the UI language catalog");
++        let hans = pdfcraft_fonts::ui_chinese_fonts();
++        if language == "zh-hant" {
++            // This catalogue letter is the real demand trigger even with a Japanese font and
++            // the simplified Chinese catalog embedded; it is not in the release's BIZ cmap.
++            assert!(text.contains('閱'));
++            if !hans.is_empty() {
++                let defs = ui_fonts(lang).stack().flat_definitions();
++                let chain = &defs.families[&FontFamily::Proportional];
++                assert!(hans.iter().any(|f| chain.contains(&f.name())), "no embedded Hans face in the fallback chain");
++                let mut probe = Fonts::new(TextOptions::default(), defs);
++                let id = FontId::proportional(17.0);
++                assert!(probe.has_glyphs(&id, "简"), "the embedded Hans face must already draw simplified Chinese");
++                assert!(!probe.has_glyphs(&id, "閱"), "the fixture should need an installed TC face");
++            }
++            eprintln!("PDF Traditional fixture, embedded Hans faces: {}", hans.len());
++        }
++        let ctx = egui::Context::default();
++        let _stack = ui_fonts(lang).os_locale(os).on_demand(Arc::new(NotoOnly)).install(&ctx);
++        let id = FontId::proportional(17.0);
++        for step in 0..4 {
++            ctx.run_ui(egui::RawInput::default(), |ui| {
++                if step == 0 {
++                    assert!(!ui.fonts_mut(|f| f.has_glyphs(&id, text)), "{language} entire sample already embedded, expected at least one missing character");
++                }
++                ui.label(egui::RichText::new(text).font(id.clone()));
++            }).textures_delta.clear();
++        }
++        let loaded = on_demand_registered(&ctx);
++        assert_eq!(loaded.len(), 1, "{language} on {os}: {loaded:?}");
++        let (name, path, index) = &loaded[0];
++        assert_eq!(path.as_path(), std::path::Path::new(TTC));
++        let face = skrifa::FontRef::from_index(&ttc, *index).unwrap();
++        let family = face.localized_strings(skrifa::string::StringId::FAMILY_NAME).english_or_first().unwrap().to_string();
++        assert_eq!(family, expected, "{language} on {os} chose the wrong TTC face");
++        assert!(text.chars().all(|c| face.charmap().map(c).is_some()));
++        if let Some(previous) = indices.insert(expected, *index) {
++            assert_eq!(previous, *index, "UI and OS preference for the same region disagree");
++        }
++        ctx.fonts_mut(|f| {
++            assert_eq!(f.definitions().font_data[name].index, *index);
++            assert!(f.has_glyphs(&id, text), "no glyphs after the on-demand pass");
++            let single = f.layout_no_wrap(text.to_owned(), id.clone(), Color32::BLACK);
++            assert_eq!(single.rows.len(), 1);
++            assert_eq!(single.rows[0].glyphs.len(), text.chars().count());
++            let atlas = f.image();
++            for glyph in &single.rows[0].glyphs {
++                let rect = &glyph.uv_rect;
++                assert!(rect.max[0] > rect.min[0] && rect.max[1] > rect.min[1], "empty raster for {}", glyph.chr);
++                let [x0, y0] = rect.min.map(usize::from);
++                let [x1, y1] = rect.max.map(usize::from);
++                let ink = (y0..y1).filter(|&y| (x0..x1).any(|x| atlas.pixels[y * atlas.size[0] + x].a() >= 128)).count();
++                assert!(ink >= 6, "no visible ink for {} in {family}", glyph.chr);
++            }
++            let wrap = f.layout(text.to_owned(), id.clone(), Color32::BLACK, single.size().x * 0.55);
++            assert!(wrap.rows.len() >= 2 && wrap.size().y > single.size().y);
++            let chars: String = wrap.rows.iter().flat_map(|r| r.glyphs.iter().map(|g| g.chr)).collect();
++            assert_eq!(chars, text, "wrapping lost a character");
++        });
++        eprintln!("PDF Noto {language} on {os}: {family} face={index}, {text}");
++    }
++    assert_eq!(indices.values().copied().collect::<std::collections::BTreeSet<_>>().len(), 3);
++}
+ 
+ /// The embedded craft-i18n catalogs `code` reads (the shared one and PdfCraft's), one text; empty
+ /// in a build without them.
+@@ -266,3 +359,136 @@
+         }
+     }
+ }
++
++#[cfg(target_os = "linux")]
++fn folio_primary_faces() -> [(FontFamily, &'static str, &'static [u8]); 4] {
++    [
++        (FontFamily::Proportional, "Inter", pdfcraft_fonts::INTER_REGULAR),
++        (FontFamily::Name("medium".into()), "Inter-Medium", include_bytes!("../../../../assets/fonts/Inter-Medium.ttf")),
++        (FontFamily::Name("semibold".into()), "Inter-SemiBold", include_bytes!("../../../../assets/fonts/Inter-SemiBold.ttf")),
++        (FontFamily::Monospace, "JetBrainsMono", include_bytes!("../../../../assets/fonts/JetBrainsMono-Regular.ttf")),
++    ]
++}
++
++/// Independent reference: just the embedded primary bytes, no application stack or platform tweaks.
++#[cfg(target_os = "linux")]
++fn folio_reference_faces() -> FontDefinitions {
++    let mut defs = FontDefinitions::empty();
++    for (family, name, bytes) in folio_primary_faces() {
++        defs.font_data.insert(name.into(), std::sync::Arc::new(egui::epaint::text::FontData::from_static(bytes)));
++        defs.families.insert(family, vec![name.into()]);
++    }
++    defs
++}
++
++#[cfg(target_os = "linux")]
++#[test]
++fn folio_linux_primary_fonts_preserve_bundle_bytes_settings_and_fallbacks() {
++    let defs = ui_fonts(Lang::EN).stack().flat_definitions();
++    for (family, name, bytes) in folio_primary_faces() {
++        let order = &defs.families[&family];
++        assert_eq!(order[0], name);
++        assert!(order[1..].iter().any(|n| n == "Hack"), "symbol fallback missing for {name}");
++        let data = &defs.font_data[name];
++        let actual: &[u8] = data.font.as_ref().as_ref();
++        assert!(actual == bytes, "{name} does not use the shipped bytes");
++        assert_eq!(data.index, 0);
++        assert_eq!(data.tweak, egui::epaint::text::FontTweak::default(), "Linux {name}");
++    }
++    assert_eq!(&defs.families[&FontFamily::Monospace][..2], ["JetBrainsMono", "Inter"]);
++    let mut fonts = Fonts::new(TextOptions::default(), defs);
++    for (family, name, _) in folio_primary_faces() {
++        assert!(fonts.has_glyphs(&FontId::new(13.0, family), "File 123 ✔ ▲ ▼"), "missing UI glyphs for {name}");
++    }
++}
++
++/// Compare actual pixels against the same primary face loaded independently with Linux defaults.
++/// Neither the macOS raster pipeline nor its policy is emulated.
++#[cfg(target_os = "linux")]
++#[test]
++fn folio_linux_embedded_text_draws_the_reference_ink_at_ui_scales() {
++    fn samples(defs: FontDefinitions) -> Vec<(String, Vec<Vec<u8>>)> {
++        let mut fonts = Fonts::new(TextOptions::default(), defs);
++        let mut bounds = Vec::new();
++        for (family, name, _) in folio_primary_faces() {
++            for size in [11.0, 12.0, 13.0, 13.5, 14.0, 16.0, 17.0] {
++                for ppp in [0.95, 1.0, 1.25, 1.5, 2.0] {
++                    for ch in ['E', 'H', 'x'] {
++                        let id = FontId::new(size, family.clone());
++                        let g = fonts.with_pixels_per_point(ppp).layout_no_wrap(ch.to_string(), id, Color32::BLACK);
++                        let rect = &g.rows[0].glyphs[0].uv_rect;
++                        let tag = format!("{name} {ch} {size}pt/{ppp}ppp");
++                        bounds.push((tag, rect.min.map(usize::from), rect.max.map(usize::from)));
++                    }
++                }
++            }
++        }
++        let image = fonts.image();
++        bounds.into_iter().map(|(tag, [left, top], [right, bottom])| {
++            let rows: Vec<Vec<u8>> = (top..bottom).map(|y| {
++                (left..right).map(|x| image.pixels[y * image.size[0] + x].a()).collect()
++            }).collect();
++            let ink = rows.iter().filter(|row| row.iter().any(|a| *a >= 128)).count();
++            assert!(ink >= 3, "{tag}: missing ink ({ink} rows)");
++            (tag, rows)
++        }).collect()
++    }
++    let actual = samples(ui_fonts(Lang::EN).stack().flat_definitions());
++    let reference = samples(folio_reference_faces());
++    assert_eq!(actual.len(), 420);
++    assert_eq!(actual.len(), reference.len());
++    for ((tag, actual), (expected, reference)) in actual.iter().zip(&reference) {
++        assert_eq!(tag, expected);
++        assert_eq!(actual, reference, "glyph pixels differ: {tag}");
++    }
++}
++
++/// A paragraph must wrap, keep every glyph, and lay out identically to the primary face alone.
++#[cfg(target_os = "linux")]
++#[test]
++fn folio_linux_text_sizes_and_line_breaks_use_the_primary_advances() {
++    let mut actual = Fonts::new(TextOptions::default(), ui_fonts(Lang::EN).stack().flat_definitions());
++    let mut reference = Fonts::new(TextOptions::default(), folio_reference_faces());
++    let sample = "File 123 Review 09.5 Inter Il1 QWmw text editor Test font 37";
++    for (family, name, _) in folio_primary_faces() {
++        for size in [11.0, 13.0, 13.5, 17.0] {
++            let id = FontId::new(size, family.clone());
++            assert!(actual.has_glyphs(&id, sample));
++            assert!(reference.has_glyphs(&id, sample));
++            for ppp in [0.95, 1.0, 1.25, 1.5, 2.0] {
++                let layout = |fonts: &mut Fonts, width| fonts.with_pixels_per_point(ppp).layout(sample.into(), id.clone(), Color32::BLACK, width);
++                let wide = layout(&mut actual, 16384.0);
++                let narrow = layout(&mut actual, 79.0);
++                assert_eq!(wide.rows.len(), 1);
++                assert!(narrow.rows.len() > 1 && narrow.size().y > wide.size().y);
++                for (g, width) in [(wide, 16384.0), (narrow, 79.0)] {
++                    let expected = layout(&mut reference, width);
++                    let tag = format!("{name} at {size}pt/{ppp}ppp, wrap={width}");
++                    assert_eq!(g.size(), expected.size(), "{tag}");
++                    assert_eq!(g.rows.len(), expected.rows.len(), "{tag}");
++                    let chars: String = g.rows.iter().flat_map(|r| r.glyphs.iter().map(|g| g.chr)).collect();
++                    assert_eq!(chars, sample, "{tag}");
++                    for (row, reference) in g.rows.iter().zip(&expected.rows) {
++                        assert_eq!(row.pos, reference.pos, "{tag}");
++                        assert_eq!(row.glyphs.len(), reference.glyphs.len(), "{tag}");
++                        for (glyph, expected) in row.glyphs.iter().zip(&reference.glyphs) {
++                            assert_eq!((glyph.chr, glyph.pos), (expected.chr, expected.pos), "{tag}");
++                        }
++                    }
++                }
++            }
++        }
++    }
++}
++
++#[cfg(target_os = "linux")]
++#[test]
++fn folio_linux_ui_han_preference_wins_over_host_locale() {
++    use craft::ui::fonts::han_for_locale;
++    use craft_i18n::Han;
++    assert_eq!(han_for_locale("zh-hant", Some("zh-CN")), Some(Han::Traditional));
++    assert_eq!(han_for_locale("zh-hans", Some("zh-TW")), Some(Han::Simplified));
++    assert_eq!(han_for_locale("en", Some("zh-TW")), Some(Han::Traditional));
++    assert_eq!(han_for_locale("en", Some("zh-CN")), Some(Han::Simplified));
++    assert_eq!(han_for_locale("en", Some("en-US")), None);
++}
+--- a/crates/ui-egui/tests/it/panel_snapshots.rs
++++ b/crates/ui-egui/tests/it/panel_snapshots.rs
+@@ -280,3 +280,46 @@
+         )
+     );
+ }
++
++/// Current Craft UI semantic contract over the unchanged two-page fixture.
++/// Do not rewrite, generate, or bless expected snapshots on the host running this test.
++#[cfg(target_os = "linux")]
++#[test]
++fn folio_linux_live_panel_accessibility_contracts() {
++    let mut failures = Vec::new();
++    let mut seen = std::collections::BTreeSet::new();
++    for p in ALL {
++        let (h, name) = open(p);
++        assert!(seen.insert(name), "duplicate panel fixture {name}");
++        assert_eq!(support::right(h.state()), Some(p), "{name} opens its own panel");
++        let (label, required): (&str, &[&str]) = match p {
++            RightPanel::Comments => ("Comments", &["Reviewer", "Check this heading", "Search comments", "Filter comments"]),
++            RightPanel::Bookmarks => ("Bookmarks", &["Introduction", "Details", "Search"]),
++            RightPanel::Pages => ("Page thumbnails", &["Page 1", "Page 2", "Thumbnail size"]),
++            RightPanel::Fields => ("Form fields", &["Page 1", "Name", "Approval"]),
++            RightPanel::Layers => ("Layers", &["Draft notes", "Layers"]),
++            RightPanel::Attachments => ("Attachments", &["notes.txt", "Attach a file…", "Save attachment…"]),
++            RightPanel::Signatures => ("Signatures", &["Unsigned signature field: Approval", "Validate all"]),
++            RightPanel::Accessibility => ("Accessibility Checker", &["Check again", "Report", "Needs manual check", "Document (2 issues)"]),
++            RightPanel::Tags => ("Tags", &["P · 16", "Find a tag", "Go to page 1", "Tag type"]),
++            RightPanel::Search => ("Search", &["2 instances", "Page 1", "Page 2", "Panel sample", "Second page sample", "Case-sensitive"]),
++            RightPanel::Compare => ("Compare", &["2 Replaced", "five", "three", "for a week", "Mark as comments", "New file only"]),
++            RightPanel::Properties => ("Properties", &["Select an image to see its properties."]),
++        };
++        let mut text = String::new();
++        describe(&panel(&h, label), 0, &mut text);
++        eprintln!("FOLIO-PANEL-BEGIN {name}\n{text}FOLIO-PANEL-END {name}");
++        // Require content below the tab itself, not a match on another panel or the tab name.
++        let body = text.split_once('\n').unwrap().1;
++        for &wanted in required {
++            if !body.lines().any(|line| line.contains(wanted)) {
++                failures.push(format!("{name} lacks {wanted:?}"));
++            }
++        }
++        if !body.lines().any(|line| line.trim_start().starts_with("Button ") && line.contains("Close") && !line.contains("[disabled]")) {
++            failures.push(format!("{name} lacks an active close button"));
++        }
++    }
++    assert_eq!(seen.len(), 12);
++    assert!(failures.is_empty(), "Current panels failed:\n{}", failures.join("\n"));
++}
+--- a/crates/ui-egui/tests/it/theme.rs
++++ b/crates/ui-egui/tests/it/theme.rs
+@@ -267,3 +267,108 @@
+     assert_theme(&mut h, &c, "Dark", "Dark");
+     assert_eq!(mode_shown(&h), "Dark");
+ }
++
++/// Inspect the same resolved root context that drives this release's native PDF interface.
++#[cfg(target_os = "linux")]
++#[test]
++fn folio_linux_language_changes_switch_the_live_chrome_direction() {
++    use craft::ui::style::StyleCx;
++    use craft_i18n::Direction;
++    let (mut h, c) = harness();
++    for (code, direction) in [("en", Direction::Ltr), ("ar", Direction::Rtl), ("en", Direction::Ltr)] {
++        ok(&mut h, &c, "ui.set", json!({"key":"language", "value":code}));
++        h.run_steps(4);
++        assert_eq!(ok(&mut h, &c, "ui.state", json!({}))["language"], code);
++        StyleCx::with_root(&h.ctx, |style| assert_eq!(style.direction, direction, "{code}"));
++    }
++}
++
++/// AA contrast for all text roles on the current light and dark surfaces.
++#[cfg(target_os = "linux")]
++#[test]
++fn folio_linux_text_contrast_on_current_pdf_surfaces() {
++    use craft::ui::style::StyleCx;
++    use craft::theme::contrast_ratio;
++    let (mut h, c) = harness();
++    for (choice, mode) in [("light", "Light"), ("dark", "Dark")] {
++        ok(&mut h, &c, "ui.set", json!({"key":"theme", "value":choice}));
++        h.run_steps(4);
++        assert_theme(&mut h, &c, mode, mode);
++        StyleCx::with_root(&h.ctx, |style| {
++            let color = &style.tokens.color;
++            let s = &color.surface;
++            for fg in [color.text.normal, color.text.muted, color.text.faint] {
++                for bg in [s.background, s.panel, s.chrome, s.raised, s.sunken, s.control, color.state.hover, color.state.pressed] {
++                    let ratio = contrast_ratio(fg, bg);
++                    assert!(ratio >= 4.5, "{mode} {fg:?} on {bg:?}: {ratio}:1");
++                }
++            }
++        });
++    }
++}
++
++/// Bookmarks use the document colour as the label hue via StyleCx::ink_of.
++#[cfg(target_os = "linux")]
++#[test]
++fn folio_linux_bookmark_ink_preserves_readable_data_and_lifts_dark_text() {
++    use craft::theme::{Rgba, contrast_ratio};
++    use craft::ui::style::{DataColor, StyleCx};
++    let (mut h, c) = harness();
++    let navy = egui::Color32::from_rgb(0, 0, 128);
++    for (choice, mode) in [("light", "Light"), ("dark", "Dark")] {
++        ok(&mut h, &c, "ui.set", json!({"key":"theme", "value":choice}));
++        h.run_steps(4);
++        assert_theme(&mut h, &c, mode, mode);
++        StyleCx::with_root(&h.ctx, |style| {
++            let panel = style.tokens.color.surface.panel;
++            let ink = |c| style.ink_of(DataColor::new(c), panel).egui();
++            let result = ink(navy);
++            if choice == "light" {
++                assert_eq!(result, navy);
++            } else {
++                assert_ne!(result, navy);
++                assert_ne!(Rgba::from(result), style.tokens.color.text.normal);
++            }
++            let same = egui::Color32::from_rgba_unmultiplied(panel.0[0], panel.0[1], panel.0[2], panel.0[3]);
++            for foreground in [result, ink(same)] {
++                assert!(contrast_ratio(Rgba::from(foreground), panel) >= 4.5, "{mode}: {foreground:?} on {panel:?}");
++            }
++        });
++    }
++}
++
++/// Check visible feedback and activation on release on the actual shared title-bar button.
++/// The shared button does not require a particular one-pixel offset.
++#[cfg(target_os = "linux")]
++#[test]
++fn folio_linux_title_button_shows_pressed_state_before_activation() {
++    let _gpu = crate::gpu();
++    let (mut h, c) = harness();
++    let button = h.get_by_role_and_label(egui::accesskit::Role::Button, "Display theme: Use system setting").rect();
++    let at = button.center();
++    let crop = |h: &mut Harness<'_, PdfCraftApp>| {
++        let shot = h.render().unwrap();
++        let scale = h.ctx.pixels_per_point();
++        let x = (button.left() * scale).ceil() as u32;
++        let y = (button.top() * scale).ceil() as u32;
++        let w = (button.right() * scale).floor() as u32 - x;
++        let height = (button.bottom() * scale).floor() as u32 - y;
++        assert!(w >= 8 && height >= 8);
++        image::imageops::crop_imm(&shot, x, y, w, height).to_image()
++    };
++    h.hover_at(egui::pos2(600.0, 650.0));
++    h.run_steps(10);
++    let resting = crop(&mut h);
++    h.hover_at(at);
++    h.run_steps(10);
++    let hovered = crop(&mut h);
++    assert!(resting != hovered, "no hover feedback");
++    h.drag_at(at);
++    h.run_steps(10);
++    assert_eq!(saved_choice(&h), ModeChoice::System);
++    let held = crop(&mut h);
++    assert!(held != hovered && held != resting, "no distinct pressed feedback");
++    h.drop_at(at);
++    h.run_steps(4);
++    assert_theme(&mut h, &c, "Light", "Light");
++}

@@ -1,0 +1,22 @@
+diff --git a/src/renderer/typeset/section/tail.rs b/src/renderer/typeset/section/tail.rs
+index 34267f8..c95371c 100644
+--- a/src/renderer/typeset/section/tail.rs
++++ b/src/renderer/typeset/section/tail.rs
+@@ -274,7 +274,7 @@ impl TypesetEngine {
+             && para.line_segs.first().is_some_and(|seg| {
+                 let body_h_hu =
+                     crate::renderer::px_to_hwpunit(st.layout.body_area.height, self.dpi);
+-                seg.vertical_pos > body_h_hu * 70 / 100
++                i64::from(seg.vertical_pos) > i64::from(body_h_hu) * 70 / 100
+             })
+             && {
+                 let mut idx = para_idx + 1;
+@@ -442,7 +442,7 @@ impl TypesetEngine {
+                 let page_bottom_empty_reset_bridge = para.line_segs.first().is_some_and(|seg| {
+                     let body_h_hu =
+                         crate::renderer::px_to_hwpunit(st.layout.body_area.height, self.dpi);
+-                    !is_synthetic_line_seg(seg) && seg.vertical_pos > body_h_hu * 70 / 100
++                    !is_synthetic_line_seg(seg) && i64::from(seg.vertical_pos) > i64::from(body_h_hu) * 70 / 100
+                 });
+                 if page_bottom_empty_reset_bridge {
+                     st.hide_empty_paragraph_with_storage(para_idx, storage)?;

@@ -1,0 +1,22 @@
+.document-wrap.has-pagination{background:transparent;border:0;box-shadow:none}
+.has-pagination #editor{position:absolute;left:0;top:0;width:var(--page-width);transform:scale(var(--page-zoom,1));transform-origin:top left;isolation:isolate}
+.has-pagination .tiptap.paginated-document{background:transparent;position:relative;z-index:1;display:flow-root;box-sizing:border-box}
+.paginated-document .pagination-flow{margin-left:var(--pagination-left)!important}
+.paginated-document .pagination-flow-right{margin-right:var(--pagination-right)!important}
+.paginated-document .pagination-flow-width{width:var(--pagination-width)!important}
+.paginated-document .pagination-ink{padding-top:var(--pagination-ink-top)!important;padding-bottom:var(--pagination-ink-bottom)!important}
+.pagination-papers,.pagination-masks{position:absolute;inset:0;pointer-events:none}
+.pagination-papers{z-index:0}.pagination-masks{z-index:2}
+.pagination-paper{position:absolute;left:0;background:white;outline:1px solid #505050;box-shadow:2px 2px 0 #404040}
+.pagination-margin,.pagination-gutter{position:absolute;left:0;right:0;background:white}
+.pagination-gutter{background:#808080;border-top:1px solid #505050;border-bottom:1px solid #505050;color:#eee;text-align:right;font:10px/22px Tahoma,sans-serif}
+.pagination-gutter span{padding-right:6px}
+.has-pagination>.document-header,.has-pagination>.document-footer{position:absolute;visibility:hidden;width:var(--page-width);padding:0 var(--page-margin-right,20mm) 0 var(--page-margin-left,20mm)}
+.document-part-bank{position:absolute;left:0;top:0;width:var(--page-width,210mm);visibility:hidden;pointer-events:none}
+.document-part .tiptap{width:100%;min-height:0;padding:0;margin:0;background:transparent}
+.pagination-header,.pagination-footer{z-index:1;background:white}
+.pagination-header .tiptap,.pagination-footer .tiptap{width:auto;min-height:0;padding:0;margin:0;background:transparent}
+.tiptap .pagination-spacer{display:block!important;box-sizing:border-box;width:100%;padding:0!important;margin:0!important;border:0!important;line-height:0!important;font-size:0!important;pointer-events:none;user-select:none;clear:both}
+.tiptap.paginated-document .page-break,.tiptap.paginated-document .section-break{height:0;min-height:0;line-height:0;font-size:0;padding:0;border:0;margin:0;overflow:hidden}
+.tiptap.paginated-document img{max-height:calc(var(--page-body-height) - 2em);object-fit:contain}
+.tiptap.paginated-document .ooxml-object svg{max-height:calc(var(--page-body-height) - 2em)}

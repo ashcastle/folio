@@ -1,0 +1,306 @@
+/* The Luna frame is shared with the document editors. Keep the tab strip
+   alongside the menu and reserve a single resizable drawing surface. */
+#studio[open]{
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  grid-template-rows:auto auto auto auto minmax(0,1fr) auto;
+  grid-template-areas:"caption" "navigation" "tools" "help" "stage" "status";
+  background:#ece9d8;
+  border:3px solid #0054e3;
+  border-top:none;
+  border-radius:8px 8px 0 0;
+  box-shadow:inset 1px 0 #3c89ff,inset -1px 0 #0030a0;
+  color:#000;
+  font:11px Tahoma,"Gulim","굴림","Dotum","돋움","AppleGothic",sans-serif;
+}
+#studio .studio-page{display:contents}
+#studio .titlebar{grid-area:caption;height:25px}
+#studio .studio-caption-text{
+  flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;
+  font:bold 12px "Trebuchet MS",Tahoma,"Gulim","AppleGothic",sans-serif;
+  text-shadow:1px 1px #0f1089
+}
+#studio .window-buttons button{min-height:21px;height:21px;width:21px}
+#studio .studio-navigation{
+  grid-area:navigation;min-width:0;display:flex;height:24px;align-items:center;
+  gap:3px;padding:0 4px 0 1px;box-shadow:inset 0 -1px #aca899;
+  user-select:none;white-space:nowrap
+}
+#studio .menubar{min-width:52px;overflow-x:auto;scrollbar-width:none;flex:0 1 auto}
+#studio .menubar>button{padding:1px 6px}
+#studio .menubar>button[aria-expanded=true]{
+  background:#316ac5;color:white;border-color:#316ac5
+}
+#studio .studio-tabs{
+  min-width:0;align-self:stretch;flex:1 0 min(24%,135px);display:flex;align-items:flex-end;
+  overflow-x:auto;overflow-y:hidden;scrollbar-width:none;padding-left:2px
+}
+#studio .studio-tab{
+  display:flex;align-items:center;gap:4px;white-space:nowrap;
+  height:20px;min-height:0;min-width:80px;width:max-content;max-width:212px;
+  flex:0 1 auto;border:1px solid #919b9c;border-bottom:1px solid #aca899;
+  border-radius:3px 3px 0 0;margin:0 -1px 0 0;
+  padding:1px 4px 1px 6px;
+  background:linear-gradient(#fff,#f8f8f4 56%,#e4e2d4);
+  font:inherit;color:#242424;box-shadow:inset 1px 1px white,inset -1px 0 #d5d2c2
+}
+#studio .studio-tab:hover{background:linear-gradient(#ffc73c,#ffc73c 2px,white 2px,#faf9f6)}
+#studio .studio-tab[aria-selected=true]{
+  position:relative;z-index:1;height:23px;
+  margin-left:-1px;padding:2px 5px 1px 7px;
+  border:1px solid #919b9c;border-top-color:#edaa24;border-bottom-color:#fff;
+  background:linear-gradient(#ffcb57,#ffc541 2px,#fff 2px,#fff);
+  box-shadow:inset 1px 0 #fff,inset -1px 0 #eeeada;font-weight:bold;color:#000
+}
+#studio .studio-tab-name{overflow:hidden;text-overflow:ellipsis;min-width:0}
+#studio .studio-tab-icon{display:flex;flex:none}
+#studio .studio-tab-x{flex:none;margin-left:auto;border:1px solid transparent;display:grid;place-items:center;font:bold 14px/12px Tahoma;width:14px;height:14px;color:#576170}
+#studio .studio-tab-x:hover{border-radius:2px;border-color:#b84123;background:linear-gradient(135deg,#ff9e73,#db3515);color:white}
+#studio .studio-tab.cut-start[aria-selected=false] .studio-tab-x{position:relative;pointer-events:none;color:transparent}
+#studio .studio-tab.cut-start[aria-selected=false] .studio-tab-x::after{content:"‹";position:absolute;inset:0;color:#355381;font-size:17px;line-height:11px}
+#studio :is(#studio-new-tab,#studio-back){
+  margin:0;border:1px solid transparent;min-width:20px;min-height:20px;height:20px;
+  padding:0;display:grid;place-items:center;box-shadow:none;background:transparent;
+  font:bold 15px/15px Tahoma;color:#194886
+}
+#studio .studio-page #studio-bar{
+  grid-area:tools;display:flex;align-items:center;overflow-x:auto;min-width:0;flex-wrap:nowrap;
+  gap:1px;white-space:nowrap;background:#ece9d8;box-shadow:inset 0 1px white;
+  border-bottom:1px solid #aca899;scrollbar-width:none;min-height:26px;
+  padding:2px 3px;user-select:none
+}
+#studio.no-status .studio-page>footer:not(:has(.warning)):not(.transient){display:none}
+#studio .studio-page #studio-bar button{
+  display:inline-flex;align-items:center;justify-content:center;flex:none;
+  height:21px;min-height:21px;min-width:22px;
+  background:none;border:1px solid transparent;box-shadow:none;border-radius:2px;
+  font:inherit;padding:1px 5px;white-space:nowrap;color:#000
+}
+#studio .studio-page #studio-bar button.studio-icon{padding:1px;width:22px}
+#studio .studio-page #studio-bar button:not(:disabled):is(:hover,:focus-visible),
+#studio :is(#studio-new-tab,#studio-back):hover{
+  background:linear-gradient(#fff5ce,#ffdb82);border-color:#0a246a;
+  box-shadow:inset 1px 1px #fff7d7
+}
+#studio .studio-page #studio-bar button:not(:disabled):active,
+#studio .studio-page #studio-bar button[aria-expanded=true],#studio :is(#studio-new-tab,#studio-back):active{
+  background:linear-gradient(#f89c51,#ffd87d);border-color:#0a246a;box-shadow:inset 1px 1px #d68036
+}
+#studio .studio-page #studio-bar button:disabled{filter:grayscale(1);opacity:.48}
+#studio .studio-page #studio-switch{
+  border:1px solid #7f9db9;border-radius:0;background:white;color:black;
+  margin:0 4px 0 1px;padding:0 3px;height:20px;min-height:20px;font:inherit
+}
+#studio .studio-grip,#studio .studio-split{
+  width:2px;height:17px;flex:none;border-left:1px solid #aca899;
+  border-right:1px solid white;margin:0 4px
+}
+#studio .studio-grip{height:16px;width:3px;border:0;margin-left:0;background:repeating-linear-gradient(#aaa89b 0 1px,white 1px 2px,transparent 2px 4px)}
+#studio .studio-page #studio-quick{min-width:max-content;flex:1;display:flex;align-items:center;gap:1px;overflow:visible}
+#studio .studio-page #studio-include{font:inherit}
+#studio .studio-page #studio-info{grid-area:help}
+#studio .studio-frames,#studio .studio-page #studio-stage{grid-area:stage;min-width:0;min-height:0;position:relative}
+#studio .studio-frames iframe{display:block;position:absolute;inset:0;width:100%;height:100%;border:none;background:#808080}
+#studio .studio-page #studio-stage{background:none;pointer-events:none}
+#studio .studio-page #studio-choose:not([hidden]),#studio .studio-page #studio-progress:not([hidden]){pointer-events:auto}
+#studio .studio-page #studio-stage:has(#studio-choose:not([hidden])){pointer-events:auto;background:#ece9d8}
+#studio .studio-page>footer{
+  grid-area:status;display:flex;align-items:center;gap:2px;
+  border-top:1px solid #fff;height:21px;min-height:21px;background:#ece9d8;
+  padding:1px 2px;color:#000;font:inherit;white-space:nowrap;overflow:hidden;user-select:none
+}
+#studio .studio-page>footer>span:not(:empty){
+  border:1px solid;border-color:#aca899 #fff #fff #aca899;
+  padding:0 5px;line-height:16px;height:18px;overflow:hidden;text-overflow:ellipsis;font-size:11px
+}
+#studio .studio-page #studio-status:not(.warning),#studio .studio-page #studio-engine{color:#111}
+#studio .studio-page #studio-status{min-width:70px}
+#studio .studio-page #studio-auto:not(.warning){color:#213621}
+#studio .studio-page #studio-engine{flex:none}
+#studio .studio-popup{
+  z-index:16;position:absolute;min-width:185px;max-width:min(380px,95vw);
+  max-height:calc(100dvh - 60px);overflow:auto;
+  border:1px solid #aca899;padding:2px;
+  box-shadow:3px 3px 3px #0005;
+  background:linear-gradient(90deg,#eeeee4,#dad8cc 22px,#fff 22px);font-size:11px
+}
+#studio .studio-popup button{
+  display:grid;grid-template-columns:20px 1fr auto;align-items:center;column-gap:6px;
+  text-align:left;box-shadow:none;border:1px solid transparent;border-radius:0;
+  min-height:22px;margin:0;width:100%;padding:0 15px 0 0;color:#000;background:transparent;font:inherit;white-space:nowrap
+}
+#studio .studio-popup button>span:first-child{display:grid;place-items:center}
+#studio .studio-popup button>span:nth-child(2){overflow:hidden;text-overflow:ellipsis}
+#studio .studio-popup button:not(:disabled):is(:hover,:focus-visible){background:#c1d2ee;border-color:#316ac5;outline:0}
+#studio .studio-popup kbd{margin-left:20px;color:inherit;font:inherit;opacity:.8}
+#studio .studio-popup button:disabled{color:#888}
+#studio .studio-popup hr{margin:3px 1px 3px 24px;border:0;border-top:1px solid #c6c3b5}
+#studio .studio-page :is(#studio-batch,#studio-collection,#studio-delivery,#studio-palette)[open]{font-size:12px}
+@media(max-width:850px){
+  #studio .studio-tab{max-width:175px}
+  #studio .studio-page #studio-tip{display:none}
+}
+@media(max-width:540px){
+  #studio .studio-tab{max-width:140px}
+  #studio .studio-page #studio-auto:not(.warning){display:none}
+}
+.android #studio .window-buttons{display:none}
+@media(pointer:coarse){
+  #studio .studio-navigation,#studio .menubar,#studio .menubar>button,
+  #studio .studio-tab,#studio .studio-tab[aria-selected=true],#studio :is(#studio-new-tab,#studio-back),
+  #studio .studio-page #studio-bar button,#studio .studio-page #studio-switch,#studio .studio-popup button{min-height:34px}
+  #studio .studio-page #studio-bar button.studio-icon,#studio :is(#studio-new-tab,#studio-back){min-width:34px}
+  #studio .studio-tab-x{width:22px;height:22px}
+}
+
+/* The new-tab picker shares the Explorer navigation pane and icon metrics. */
+#studio .studio-page #studio-stage:has(#studio-choose:not([hidden])){place-items:stretch;overflow:hidden}
+#studio .studio-page #studio-choose:not([hidden]){
+  --classic:Tahoma,"Gulim","굴림","Dotum","돋움","AppleGothic",sans-serif;
+  width:auto;display:flex;min-width:0;min-height:0;flex-direction:column;padding:0;
+  color:#000;background:#fff;font:12px var(--classic)
+}
+#studio-choose .studio-choose-title{
+  flex:none;gap:6px;background:#ece9d8;padding:3px 6px;border:1px solid;
+  border-color:#fff #ece9d8 #aca899 #ece9d8;justify-content:flex-start;margin:0;font:11px var(--classic)
+}
+#studio #studio-choose .studio-choose-title :is(label,button){display:flex;flex-direction:row;align-items:center;gap:4px;font:inherit;white-space:nowrap}
+#studio #studio-choose .studio-choose-title button{min-height:22px;padding:1px 8px}
+#studio-choose .studio-browser{display:flex;min-height:0;flex:1}
+#studio #studio-choose[data-view=icons] .xp-files .studio-choices button .xp-picture{width:44px;height:44px}
+#studio-choose .xp-task-pane svg{width:16px;height:16px}
+#studio-choose .xp-details svg{width:42px;height:42px}
+#studio #studio-search{
+  min-width:72px;flex:1;max-width:none;background:white;
+  font:12px var(--classic);color:#000;height:22px;min-height:0;padding:2px 4px;border:1px solid #7f9db9;border-radius:0
+}
+#studio #studio-search:focus{border-color:#316ac5;outline:none}
+#studio #studio-choose .xp-files h2{
+  color:#215dc6;font:bold 12px var(--classic);margin:0 0 6px;padding:2px 0 5px;
+  border-bottom:1px solid #b0c8f8;border-image:linear-gradient(90deg,#6194ea,#fff) 1
+}
+#studio-choose .xp-files section{margin:0 0 15px}
+#studio #studio-choose .xp-files #studio-results{max-height:none;border:none;padding:0;font:inherit}
+#studio #studio-choose #studio-results button{
+  border-radius:0;display:flex;justify-content:flex-start;font:inherit;gap:6px;
+  align-items:center;padding:2px 6px;min-height:27px
+}
+#studio #studio-results button .xp-picture{width:20px;height:20px;margin:0}
+#studio #studio-results button span{margin-left:auto}
+#studio #studio-results button[aria-selected=true]{background:#316ac5;color:white;outline:1px dotted #fff;outline-offset:-2px}
+#studio #studio-results button[aria-selected=true] span{color:white}
+@media(max-width:650px){
+  #studio-choose .xp-task-pane{display:none}
+  #studio-choose .studio-choose-title label{font-size:0}
+  #studio #studio-choose .studio-choose-title button{padding:1px 4px}
+}
+
+#studio .studio-tool-actions[aria-busy],#studio .studio-menu-empty{padding:6px 16px 6px 27px;color:#515151}
+#studio .studio-tool-actions:not(:empty){min-width:212px}
+#studio .studio-tool-actions input[type=search]{
+  position:sticky;top:-2px;z-index:1;width:calc(100% - 29px);box-sizing:border-box;
+  margin:3px 3px 3px 24px;border:1px solid #7f9db9;background:#fff;
+  border-radius:0;box-shadow:inset 1px 1px #e2e5ee;padding:3px 4px;font:inherit;
+}
+#studio .studio-tool-actions input[type=search]:focus{border-color:#316ac5;outline:1px dotted #316ac5}
+#studio .studio-popup button{grid-template-columns:20px minmax(0,1fr) auto}
+#studio .studio-popup button>span:nth-child(2){min-width:0}
+#studio .studio-popup kbd{max-width:118px;overflow:hidden;text-overflow:ellipsis}
+
+/* The outer command strip and the canvas tools share one slot. */
+#studio .menubar button{white-space:nowrap;flex-shrink:0}
+#studio .menubar button small{font:inherit}
+#studio .menubar button.current-group:not([aria-expanded=true]){background:#fffdf6;color:#17396b;border:1px solid #aaa58f;box-shadow:inset 0 2px #e3a13e}
+#studio.has-command-band .studio-page #studio-bar{display:none}
+#studio .studio-quick-file{display:flex;align-items:center;gap:0;border-left:1px solid #aca899;padding-left:3px;flex:none}
+#studio :is(.studio-quick-file,#studio-fold)[hidden]{display:none}
+#studio .studio-quick-file button,#studio #studio-fold{display:grid;place-items:center;padding:0;height:21px;min-height:20px;width:21px;background:transparent;box-shadow:none;border:1px solid transparent;border-radius:1px}
+#studio #studio-fold{font:bold 15px/16px Arial;color:#355381}
+#studio .studio-quick-file button:enabled:hover,#studio #studio-fold:hover{background:#ffefba;border-color:#ce9d51}
+#studio .studio-quick-file svg{width:16px;height:16px}
+#studio.inner-status .studio-page>footer:not(:has(.warning)):not(.transient){display:none}
+#studio.inner-status .studio-page>footer{position:absolute;left:6px;bottom:26px;z-index:5;max-width:calc(100% - 12px);height:auto;border:1px solid #8c865e;background:#ffffdd;padding:3px;box-shadow:1px 1px #7777}
+#studio.inner-status .studio-page>footer>span:not(#studio-status):not(.warning){display:none}
+#studio.inner-status .studio-page>footer:has(#studio-auto.warning):not(.transient) #studio-status:not(.warning){display:none}
+#studio.inner-status .studio-page>footer>#studio-auto.warning{max-width:100%;height:auto;white-space:normal;flex-shrink:1}
+#studio.inner-status .studio-page>footer>#studio-status{box-shadow:none;border:0;max-width:100%;white-space:normal;height:auto}
+
+/* Use a transient tools panel. Commands, mode and open documents share the navigation strip. */
+#studio #studio-mode{height:20px;min-height:20px;max-width:104px;flex:none;font:inherit;padding:0 2px;appearance:auto}
+#studio #studio-more{font:bold 15px Tahoma;width:21px;min-height:20px;height:21px;display:flex;align-items:center;justify-content:center;flex:none;padding:0 2px;color:#194886;box-shadow:none;border:1px solid transparent;background:none}
+#studio #studio-more:is(:hover,[aria-expanded=true]){border-color:#316ac5;background:#ffeba3}
+#studio.show-quick .studio-page #studio-bar:not([hidden]){
+  display:flex;align-items:center;flex-wrap:wrap;position:absolute;grid-area:auto;z-index:17;width:min(274px,calc(100% - 8px));height:auto;
+  max-height:calc(100dvh - 66px);overflow:auto;white-space:normal;padding:5px;gap:2px;border:1px solid #aca899;
+  background:#ece9d8;box-shadow:inset 1px 1px white,3px 3px 3px #0005
+}
+#studio.show-quick .studio-page #studio-switch{flex:1 0 100%;width:100%;min-height:23px;margin:0 0 3px}
+#studio.show-quick .studio-page #studio-bar .studio-grip{display:none}
+#studio.show-quick .studio-page .studio-split{flex:1 0 100%;height:2px;border:0;border-top:1px solid #aca899;border-bottom:1px solid white;margin:2px 0}
+#studio.show-quick .studio-page #studio-bar button{height:auto;min-height:24px;justify-content:flex-start}
+#studio.show-quick .studio-page #studio-bar button.studio-icon{justify-content:center}
+#studio.show-quick .studio-page #studio-quick{flex:1 0 100%;min-width:0;max-width:100%;border:0;margin:0;padding:0;flex-direction:column;align-items:stretch}
+#studio.show-quick .studio-page #studio-quick button{max-width:none;white-space:normal;text-align:left}
+#studio :is(#studio-mode,#studio-more,#studio-bar button,#studio-bar label)[hidden]{display:none!important}
+/* Reserve document space before fitting menu mnemonics. A contextual group can
+   appear when a chart or table is selected, even without a window resize. */
+@media(min-width:681px){
+  /* A third tab hides the file shortcuts on narrow desktops. Keep their
+     equivalents in the overflow panel whenever the shortcuts disappear. */
+  #studio.show-quick:not(:has(.studio-tab:nth-child(3))) .studio-page #studio-bar :is(#studio-open,#studio-save){display:none}
+}
+@media(min-width:901px){
+  #studio.show-quick .studio-page #studio-bar :is(#studio-open,#studio-save,#studio-undo,#studio-redo){display:none}
+}
+#studio .studio-tabs:has(>.studio-tab:nth-child(2)){flex-basis:min(34%,284px)}
+#studio .studio-tabs:has(>.studio-tab:nth-child(3)){flex-basis:min(36%,394px)}
+#studio .studio-tabs:has(>.studio-tab:nth-child(3)) .studio-tab{min-width:106px}
+#studio .studio-tab[aria-selected=true]{min-width:min(100%,110px)}
+/* Keep the current tool's name and untitled number visible in a crowded strip. */
+#studio .studio-tabs:has(>.studio-tab:nth-child(3)) .studio-tab[aria-selected=true]{
+  flex-shrink:0;min-width:min(100%,110px);max-width:min(100%,175px)
+}
+/* Keep three projects reachable on the same row as the document. Allow
+   106px per background tab and up to 175px for the active project.
+   The quick file buttons duplicate items in the File and Edit menus. */
+@media(min-width:760px){
+  #studio .studio-tabs:has(>.studio-tab:nth-child(3)){flex-basis:min(48%,394px)}
+}
+@media(min-width:760px) and (max-width:830px){
+  #studio .studio-tabs:has(>.studio-tab:nth-child(3)) .studio-tab{min-width:92px}
+}
+@media(max-width:900px){
+  #studio .studio-navigation:has(.studio-tab:nth-child(3)) .studio-quick-file{display:none}
+}
+#studio :is(#studio-new-tab,#studio-back,#studio-fold){flex:none}
+#studio #studio-back.back-document{
+  display:flex;align-items:center;gap:4px;align-self:flex-end;max-width:min(18vw,158px);
+  padding:1px 6px;margin-left:2px;border-radius:3px 3px 0 0;border:1px solid #8aa4c0;
+  background:linear-gradient(#fff,#e9f3ff 60%,#cbdff8);color:#163768;font:inherit
+}
+#studio #studio-back.back-document:is(:hover,:focus-visible){
+  background:linear-gradient(#ffc73c,#ffc73c 2px,white 2px,#f3f8ff)
+}
+#studio #studio-back.back-document>svg{flex:none}
+#studio #studio-back.back-document>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:840px){
+  #studio #studio-back.back-document>span{display:none}
+  #studio #studio-back.back-document{justify-content:center;padding-inline:4px}
+}
+#studio:has(.studio-page #studio-recording:not([hidden])) #studio-more{background:#ffe5dc;color:#a21f15;border-color:#c34227}
+@media(max-width:1440px){
+  #studio .studio-navigation:has(.studio-tab:nth-child(2)) .menubar button small{display:none}
+}
+@media(max-width:1180px){#studio .menubar button small{display:none}}
+@media(max-width:900px){
+  #studio .studio-quick-file button:is([data-short=undo],[data-short=redo]){display:none}
+  #studio .menubar>button{padding-inline:4px}
+}
+@media(max-width:680px){
+  #studio #studio-mode{max-width:72px}
+  #studio .studio-quick-file{display:none}
+}
+@media(pointer:coarse){
+  #studio #studio-more,#studio #studio-fold,#studio #studio-mode{min-height:34px;min-width:30px}
+  #studio .studio-quick-file button{min-height:34px;min-width:30px}
+}

@@ -1,0 +1,15 @@
+// Regenerate the small native resources when the shared pixel drawings change.
+import {writeFile,readFile,mkdir} from 'node:fs/promises';
+import {icon} from '../src/xp-icons.ts';
+const destination=new URL('../native/art/',import.meta.url);
+await mkdir(destination,{recursive:true});
+for(const name of ['file-new','folder-open','save','printer','search','undo-2','redo-2','markdown','file-text',
+                   'hwp-document','pdf-document','presentation','sheet-document','panel-right-close','bold','italic','table-2','plus','minus']){
+  const svg=icon(name);
+  if(!svg)throw Error('No artwork for '+name);
+  const file=new URL(name+'.svg',destination);
+  if(await readFile(file,'utf8').catch(()=>'')!==svg+'\n'){
+    if(process.argv.includes('--check'))throw Error('Run node scripts/native-art.mjs to update '+name);
+    await writeFile(file,svg+'\n');
+  }
+}

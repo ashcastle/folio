@@ -1,0 +1,214 @@
+{
+  "schemaVersion": 1,
+  "entries": {
+    "npm/_pdf-lib_fontkit-1.1.1": {
+      "packageName": "@pdf-lib/fontkit",
+      "version": "1.1.1",
+      "sourceUrl": "https://registry.npmjs.org/@pdf-lib/fontkit/-/fontkit-1.1.1.tgz",
+      "integrity": "sha512-KjMd7grNapIWS/Dm0gvfHEilSyAmeLvrEGVcqLGi0VYebuqqzTbgF29efCx7tvx+IEbG3zQciRSWl3GkUSvjZg==",
+      "files": [
+        {
+          "path": "dist/fontkit.es.js",
+          "sha256": "62ad9c769e6a7a9028b0c711504908f0a231955b39619aaabd56dd4eabe800be",
+          "headers": [
+            {
+              "startOffset": 92221,
+              "text": "  // Copyright Joyent, Inc. and other Node contributors.\n  //\n  // Permission is hereby granted, free of charge, to any person obtaining a\n  // copy of this software and associated documentation files (the\n  // \"Software\"), to deal in the Software without restriction, including\n  // without limitation the rights to use, copy, modify, merge, publish,\n  // distribute, sublicense, and/or sell copies of the Software, and to permit\n  // persons to whom the Software is furnished to do so, subject to the\n  // following conditions:\n  //\n  // The above copyright notice and this permission notice shall be included\n  // in all copies or substantial portions of the Software.\n  //\n  // THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS\n  // OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF\n  // MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN\n  // NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,\n  // DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR\n  // OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE\n  // USE OR OTHER DEALINGS IN THE SOFTWARE.\n",
+              "sha256": "0841300ba50a29586aa2aa2e706564f7fbee9d0dccf7c74dd870435d605c2943"
+            },
+            {
+              "startOffset": 593939,
+              "text": "/*\n   * base64-arraybuffer\n   * https://github.com/niklasvh/base64-arraybuffer\n   *\n   * Copyright (c) 2012 Niklas von Hertzen\n   * Licensed under the MIT license.\n   */",
+              "sha256": "e1f9e7d3fed75921680582ee0a48a86f0e3b7569e52be020e730cce96f4afd7c"
+            },
+            {
+              "startOffset": 958400,
+              "text": "/* Copyright 2013 Google Inc. All Rights Reserved.\n\n   Licensed under the Apache License, Version 2.0 (the \"License\");\n   you may not use this file except in compliance with the License.\n   You may obtain a copy of the License at\n\n   http://www.apache.org/licenses/LICENSE-2.0\n\n   Unless required by applicable law or agreed to in writing, software\n   distributed under the License is distributed on an \"AS IS\" BASIS,\n   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n   See the License for the specific language governing permissions and\n   limitations under the License.\n\n   Bit reading helpers\n*/",
+              "sha256": "fc9d129cb53839e58599b096d99173a5b75698d1fa9a9f5e6a0d1ddd0150cdf9"
+            },
+            {
+              "startOffset": 1036030,
+              "text": "/* Copyright 2013 Google Inc. All Rights Reserved.\n  \n     Licensed under the Apache License, Version 2.0 (the \"License\");\n     you may not use this file except in compliance with the License.\n     You may obtain a copy of the License at\n  \n     http://www.apache.org/licenses/LICENSE-2.0\n  \n     Unless required by applicable law or agreed to in writing, software\n     distributed under the License is distributed on an \"AS IS\" BASIS,\n     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n     See the License for the specific language governing permissions and\n     limitations under the License.\n  \n     Collection of static dictionary words.\n  */",
+              "sha256": "284943425fe88a92431c8547f6011351b169e079c72481714da69582bc10968a"
+            },
+            {
+              "startOffset": 1041854,
+              "text": "/* Copyright 2013 Google Inc. All Rights Reserved.\n\n   Licensed under the Apache License, Version 2.0 (the \"License\");\n   you may not use this file except in compliance with the License.\n   You may obtain a copy of the License at\n\n   http://www.apache.org/licenses/LICENSE-2.0\n\n   Unless required by applicable law or agreed to in writing, software\n   distributed under the License is distributed on an \"AS IS\" BASIS,\n   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n   See the License for the specific language governing permissions and\n   limitations under the License.\n\n   Lookup table to map the previous two bytes to a context id.\n\n   There are four different context modeling modes defined here:\n     CONTEXT_LSB6: context id is the least significant 6 bits of the last byte,\n     CONTEXT_MSB6: context id is the most significant 6 bits of the last byte,\n     CONTEXT_UTF8: second-order context model tuned for UTF8-encoded text,\n     CONTEXT_SIGNED: second-order context model tuned for signed integers.\n\n   The context id for the UTF8 context model is calculated as follows. If p1\n   and p2 are the previous two bytes, we calcualte the context as\n\n     context = kContextLookup[p1] | kContextLookup[p2 + 256].\n\n   If the previous two bytes are ASCII characters (i.e. < 128), this will be\n   equivalent to\n\n     context = 4 * context1(p1) + context2(p2),\n\n   where context1 is based on the previous byte in the following way:\n\n     0  : non-ASCII control\n     1  : \\t, \\n, \\r\n     2  : space\n     3  : other punctuation\n     4  : \" '\n     5  : %\n     6  : ( < [ {\n     7  : ) > ] }\n     8  : , ; :\n     9  : .\n     10 : =\n     11 : number\n     12 : upper-case vowel\n     13 : upper-case consonant\n     14 : lower-case vowel\n     15 : lower-case consonant\n\n   and context2 is based on the second last byte:\n\n     0 : control, space\n     1 : punctuation\n     2 : upper-case letter, number\n     3 : lower-case letter\n\n   If the last byte is ASCII, and the second last byte is not (in a valid UTF8\n   stream it will be a continuation byte, value between 128 and 191), the\n   context is the same as if the second last byte was an ASCII control or space.\n\n   If the last byte is a UTF8 lead byte (value >= 192), then the next byte will\n   be a continuation byte and the context id is 2 or 3 depending on the LSB of\n   the last byte and to a lesser extent on the second last byte if it is ASCII.\n\n   If the last byte is a UTF8 continuation byte, the second last byte can be:\n     - continuation byte: the next byte is probably ASCII or lead byte (assuming\n       4-byte UTF8 characters are rare) and the context id is 0 or 1.\n     - lead byte (192 - 207): next byte is ASCII or lead byte, context is 0 or 1\n     - lead byte (208 - 255): next byte is continuation byte, context is 2 or 3\n\n   The possible value combinations of the previous two bytes, the range of\n   context ids and the type of the next byte is summarized in the table below:\n\n   |--------\\-----------------------------------------------------------------|\n   |         \\                         Last byte                              |\n   | Second   \\---------------------------------------------------------------|\n   | last byte \\    ASCII            |   cont. byte        |   lead byte      |\n   |            \\   (0-127)          |   (128-191)         |   (192-)         |\n   |=============|===================|=====================|==================|\n   |  ASCII      | next: ASCII/lead  |  not valid          |  next: cont.     |\n   |  (0-127)    | context: 4 - 63   |                     |  context: 2 - 3  |\n   |-------------|-------------------|---------------------|------------------|\n   |  cont. byte | next: ASCII/lead  |  next: ASCII/lead   |  next: cont.     |\n   |  (128-191)  | context: 4 - 63   |  context: 0 - 1     |  context: 2 - 3  |\n   |-------------|-------------------|---------------------|------------------|\n   |  lead byte  | not valid         |  next: ASCII/lead   |  not valid       |\n   |  (192-207)  |                   |  context: 0 - 1     |                  |\n   |-------------|-------------------|---------------------|------------------|\n   |  lead byte  | not valid         |  next: cont.        |  not valid       |\n   |  (208-)     |                   |  context: 2 - 3     |                  |\n   |-------------|-------------------|---------------------|------------------|\n\n   The context id for the signed context mode is calculated as:\n\n     context = (kContextLookup[512 + p1] << 3) | kContextLookup[512 + p2].\n\n   For any context modeling modes, the context ids can be calculated by |-ing\n   together two lookups from one table using context model dependent offsets:\n\n     context = kContextLookup[offset1 + p1] | kContextLookup[offset2 + p2].\n\n   where offset1 and offset2 are dependent on the context mode.\n*/",
+              "sha256": "1de09f802fcbb69d6796326c20dc90704ab35c85879eac89e1496c73b4ac7a8b"
+            },
+            {
+              "startOffset": 1053629,
+              "text": "/* Copyright 2013 Google Inc. All Rights Reserved.\n\n   Licensed under the Apache License, Version 2.0 (the \"License\");\n   you may not use this file except in compliance with the License.\n   You may obtain a copy of the License at\n\n   http://www.apache.org/licenses/LICENSE-2.0\n\n   Unless required by applicable law or agreed to in writing, software\n   distributed under the License is distributed on an \"AS IS\" BASIS,\n   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n   See the License for the specific language governing permissions and\n   limitations under the License.\n\n   Lookup tables to map prefix codes to value ranges. This is used during\n   decoding of the block lengths, literal insertion lengths and copy lengths.\n*/",
+              "sha256": "f5c1adaa1038a1ceefc3e27d550cefa2ec5703a8ee4e5f70971936278ceb20c7"
+            },
+            {
+              "startOffset": 1057116,
+              "text": "/* Copyright 2013 Google Inc. All Rights Reserved.\n\n   Licensed under the Apache License, Version 2.0 (the \"License\");\n   you may not use this file except in compliance with the License.\n   You may obtain a copy of the License at\n\n   http://www.apache.org/licenses/LICENSE-2.0\n\n   Unless required by applicable law or agreed to in writing, software\n   distributed under the License is distributed on an \"AS IS\" BASIS,\n   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n   See the License for the specific language governing permissions and\n   limitations under the License.\n\n   Transformations on dictionary words.\n*/",
+              "sha256": "067fa5b9eda238384c9ecd38986909b9eeb2e9eead616923b28484af1acc9a02"
+            },
+            {
+              "startOffset": 1065042,
+              "text": "/* Copyright 2013 Google Inc. All Rights Reserved.\n\n   Licensed under the Apache License, Version 2.0 (the \"License\");\n   you may not use this file except in compliance with the License.\n   You may obtain a copy of the License at\n\n   http://www.apache.org/licenses/LICENSE-2.0\n\n   Unless required by applicable law or agreed to in writing, software\n   distributed under the License is distributed on an \"AS IS\" BASIS,\n   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n   See the License for the specific language governing permissions and\n   limitations under the License.\n*/",
+              "sha256": "64a30a4769143c40f92048731bc51f0882ad7f7d11562bb0fda50f4596043c20"
+            }
+          ]
+        },
+        {
+          "path": "dist/fontkit.umd.js",
+          "sha256": "d60739f02b41b636ee0cc2fb79ba589958144f9240e585dbc19e6a3b08d82825",
+          "headers": [
+            {
+              "startOffset": 95131,
+              "text": "\t  // Copyright Joyent, Inc. and other Node contributors.\n\t  //\n\t  // Permission is hereby granted, free of charge, to any person obtaining a\n\t  // copy of this software and associated documentation files (the\n\t  // \"Software\"), to deal in the Software without restriction, including\n\t  // without limitation the rights to use, copy, modify, merge, publish,\n\t  // distribute, sublicense, and/or sell copies of the Software, and to permit\n\t  // persons to whom the Software is furnished to do so, subject to the\n\t  // following conditions:\n\t  //\n\t  // The above copyright notice and this permission notice shall be included\n\t  // in all copies or substantial portions of the Software.\n\t  //\n\t  // THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS\n\t  // OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF\n\t  // MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN\n\t  // NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,\n\t  // DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR\n\t  // OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE\n\t  // USE OR OTHER DEALINGS IN THE SOFTWARE.\n",
+              "sha256": "fb02ac72e51274b77b4360432423e9beab9ccf6ac7ab32a043318c4e7c579ce2"
+            },
+            {
+              "startOffset": 840048,
+              "text": "/*\n\t   * base64-arraybuffer\n\t   * https://github.com/niklasvh/base64-arraybuffer\n\t   *\n\t   * Copyright (c) 2012 Niklas von Hertzen\n\t   * Licensed under the MIT license.\n\t   */",
+              "sha256": "2da8773199be6f22646e273275a2d3a12ab800e2cae33476f4192356543f09a2"
+            },
+            {
+              "startOffset": 1213051,
+              "text": "/* Copyright 2013 Google Inc. All Rights Reserved.\n\n\t   Licensed under the Apache License, Version 2.0 (the \"License\");\n\t   you may not use this file except in compliance with the License.\n\t   You may obtain a copy of the License at\n\n\t   http://www.apache.org/licenses/LICENSE-2.0\n\n\t   Unless required by applicable law or agreed to in writing, software\n\t   distributed under the License is distributed on an \"AS IS\" BASIS,\n\t   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n\t   See the License for the specific language governing permissions and\n\t   limitations under the License.\n\n\t   Bit reading helpers\n\t*/",
+              "sha256": "269b4c9f1d20f124e8c834503c772e2621b24eb7da62f0d478be23ee799c42e5"
+            },
+            {
+              "startOffset": 1290897,
+              "text": "/* Copyright 2013 Google Inc. All Rights Reserved.\n\t  \n\t     Licensed under the Apache License, Version 2.0 (the \"License\");\n\t     you may not use this file except in compliance with the License.\n\t     You may obtain a copy of the License at\n\t  \n\t     http://www.apache.org/licenses/LICENSE-2.0\n\t  \n\t     Unless required by applicable law or agreed to in writing, software\n\t     distributed under the License is distributed on an \"AS IS\" BASIS,\n\t     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n\t     See the License for the specific language governing permissions and\n\t     limitations under the License.\n\t  \n\t     Collection of static dictionary words.\n\t  */",
+              "sha256": "27439632e95e8049f7ffdd667a48c0aeb426dc7d8cc0d378ad25540d80ede425"
+            },
+            {
+              "startOffset": 1296877,
+              "text": "/* Copyright 2013 Google Inc. All Rights Reserved.\n\n\t   Licensed under the Apache License, Version 2.0 (the \"License\");\n\t   you may not use this file except in compliance with the License.\n\t   You may obtain a copy of the License at\n\n\t   http://www.apache.org/licenses/LICENSE-2.0\n\n\t   Unless required by applicable law or agreed to in writing, software\n\t   distributed under the License is distributed on an \"AS IS\" BASIS,\n\t   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n\t   See the License for the specific language governing permissions and\n\t   limitations under the License.\n\n\t   Lookup table to map the previous two bytes to a context id.\n\n\t   There are four different context modeling modes defined here:\n\t     CONTEXT_LSB6: context id is the least significant 6 bits of the last byte,\n\t     CONTEXT_MSB6: context id is the most significant 6 bits of the last byte,\n\t     CONTEXT_UTF8: second-order context model tuned for UTF8-encoded text,\n\t     CONTEXT_SIGNED: second-order context model tuned for signed integers.\n\n\t   The context id for the UTF8 context model is calculated as follows. If p1\n\t   and p2 are the previous two bytes, we calcualte the context as\n\n\t     context = kContextLookup[p1] | kContextLookup[p2 + 256].\n\n\t   If the previous two bytes are ASCII characters (i.e. < 128), this will be\n\t   equivalent to\n\n\t     context = 4 * context1(p1) + context2(p2),\n\n\t   where context1 is based on the previous byte in the following way:\n\n\t     0  : non-ASCII control\n\t     1  : \\t, \\n, \\r\n\t     2  : space\n\t     3  : other punctuation\n\t     4  : \" '\n\t     5  : %\n\t     6  : ( < [ {\n\t     7  : ) > ] }\n\t     8  : , ; :\n\t     9  : .\n\t     10 : =\n\t     11 : number\n\t     12 : upper-case vowel\n\t     13 : upper-case consonant\n\t     14 : lower-case vowel\n\t     15 : lower-case consonant\n\n\t   and context2 is based on the second last byte:\n\n\t     0 : control, space\n\t     1 : punctuation\n\t     2 : upper-case letter, number\n\t     3 : lower-case letter\n\n\t   If the last byte is ASCII, and the second last byte is not (in a valid UTF8\n\t   stream it will be a continuation byte, value between 128 and 191), the\n\t   context is the same as if the second last byte was an ASCII control or space.\n\n\t   If the last byte is a UTF8 lead byte (value >= 192), then the next byte will\n\t   be a continuation byte and the context id is 2 or 3 depending on the LSB of\n\t   the last byte and to a lesser extent on the second last byte if it is ASCII.\n\n\t   If the last byte is a UTF8 continuation byte, the second last byte can be:\n\t     - continuation byte: the next byte is probably ASCII or lead byte (assuming\n\t       4-byte UTF8 characters are rare) and the context id is 0 or 1.\n\t     - lead byte (192 - 207): next byte is ASCII or lead byte, context is 0 or 1\n\t     - lead byte (208 - 255): next byte is continuation byte, context is 2 or 3\n\n\t   The possible value combinations of the previous two bytes, the range of\n\t   context ids and the type of the next byte is summarized in the table below:\n\n\t   |--------\\-----------------------------------------------------------------|\n\t   |         \\                         Last byte                              |\n\t   | Second   \\---------------------------------------------------------------|\n\t   | last byte \\    ASCII            |   cont. byte        |   lead byte      |\n\t   |            \\   (0-127)          |   (128-191)         |   (192-)         |\n\t   |=============|===================|=====================|==================|\n\t   |  ASCII      | next: ASCII/lead  |  not valid          |  next: cont.     |\n\t   |  (0-127)    | context: 4 - 63   |                     |  context: 2 - 3  |\n\t   |-------------|-------------------|---------------------|------------------|\n\t   |  cont. byte | next: ASCII/lead  |  next: ASCII/lead   |  next: cont.     |\n\t   |  (128-191)  | context: 4 - 63   |  context: 0 - 1     |  context: 2 - 3  |\n\t   |-------------|-------------------|---------------------|------------------|\n\t   |  lead byte  | not valid         |  next: ASCII/lead   |  not valid       |\n\t   |  (192-207)  |                   |  context: 0 - 1     |                  |\n\t   |-------------|-------------------|---------------------|------------------|\n\t   |  lead byte  | not valid         |  next: cont.        |  not valid       |\n\t   |  (208-)     |                   |  context: 2 - 3     |                  |\n\t   |-------------|-------------------|---------------------|------------------|\n\n\t   The context id for the signed context mode is calculated as:\n\n\t     context = (kContextLookup[512 + p1] << 3) | kContextLookup[512 + p2].\n\n\t   For any context modeling modes, the context ids can be calculated by |-ing\n\t   together two lookups from one table using context model dependent offsets:\n\n\t     context = kContextLookup[offset1 + p1] | kContextLookup[offset2 + p2].\n\n\t   where offset1 and offset2 are dependent on the context mode.\n\t*/",
+              "sha256": "eb23239f0d7730df01145849d0c360c8b06c025adbeaef88bab72a69660d2cdf"
+            },
+            {
+              "startOffset": 1308773,
+              "text": "/* Copyright 2013 Google Inc. All Rights Reserved.\n\n\t   Licensed under the Apache License, Version 2.0 (the \"License\");\n\t   you may not use this file except in compliance with the License.\n\t   You may obtain a copy of the License at\n\n\t   http://www.apache.org/licenses/LICENSE-2.0\n\n\t   Unless required by applicable law or agreed to in writing, software\n\t   distributed under the License is distributed on an \"AS IS\" BASIS,\n\t   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n\t   See the License for the specific language governing permissions and\n\t   limitations under the License.\n\n\t   Lookup tables to map prefix codes to value ranges. This is used during\n\t   decoding of the block lengths, literal insertion lengths and copy lengths.\n\t*/",
+              "sha256": "402a3a1813b73fa2d49731b5d2c5e4e7566cbc74026692bc0e9769292a671ad6"
+            },
+            {
+              "startOffset": 1312291,
+              "text": "/* Copyright 2013 Google Inc. All Rights Reserved.\n\n\t   Licensed under the Apache License, Version 2.0 (the \"License\");\n\t   you may not use this file except in compliance with the License.\n\t   You may obtain a copy of the License at\n\n\t   http://www.apache.org/licenses/LICENSE-2.0\n\n\t   Unless required by applicable law or agreed to in writing, software\n\t   distributed under the License is distributed on an \"AS IS\" BASIS,\n\t   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n\t   See the License for the specific language governing permissions and\n\t   limitations under the License.\n\n\t   Transformations on dictionary words.\n\t*/",
+              "sha256": "5eb8a0f50c7c0084d843ff729be675e0ac1267f0cc139da5088ff9dee73f7089"
+            },
+            {
+              "startOffset": 1320323,
+              "text": "/* Copyright 2013 Google Inc. All Rights Reserved.\n\n\t   Licensed under the Apache License, Version 2.0 (the \"License\");\n\t   you may not use this file except in compliance with the License.\n\t   You may obtain a copy of the License at\n\n\t   http://www.apache.org/licenses/LICENSE-2.0\n\n\t   Unless required by applicable law or agreed to in writing, software\n\t   distributed under the License is distributed on an \"AS IS\" BASIS,\n\t   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n\t   See the License for the specific language governing permissions and\n\t   limitations under the License.\n\t*/",
+              "sha256": "883cfd0a5022894e2f0eb15e16f77f135c8b8b054d8194ba0ea0d65f634d4650"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        "MIT",
+        "Apache-2.0"
+      ],
+      "limits": "Exact original notices are retained from the published package. This does not identify every version of prebundled dependencies or establish their complete provenance."
+    },
+    "npm/brotli-1.3.3": {
+      "packageName": "brotli",
+      "version": "1.3.3",
+      "sourceUrl": "https://registry.npmjs.org/brotli/-/brotli-1.3.3.tgz",
+      "integrity": "sha512-oTKjJdShmDuGW94SyyaoQvAjf30dZaHnjJ8uAF+u2/vGJkJbJPJAT1gDiOJP5v1Zb6f9KEyW/1HpuaWIXtGHPg==",
+      "files": [
+        {
+          "path": "dec/dictionary-data.js",
+          "sha256": "e2a9bd8348d01afc08f49730d08b7f33fc5dbbc198cdea54da49afbeae45da4d",
+          "headers": [
+            {
+              "startOffset": 0,
+              "text": "/* Copyright 2013 Google Inc. All Rights Reserved.\n\n   Licensed under the Apache License, Version 2.0 (the \"License\");\n   you may not use this file except in compliance with the License.\n   You may obtain a copy of the License at\n\n   http://www.apache.org/licenses/LICENSE-2.0\n\n   Unless required by applicable law or agreed to in writing, software\n   distributed under the License is distributed on an \"AS IS\" BASIS,\n   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n   See the License for the specific language governing permissions and\n   limitations under the License.\n\n   Collection of static dictionary words.\n*/",
+              "sha256": "6df7fa5cbe83def1b5c794a89a12d7282dc547b2d25f4c870c1ec23050ac7062"
+            }
+          ]
+        },
+        {
+          "path": "dec/prefix.js",
+          "sha256": "e65fb2183d6fc1058020ba55939ea08334d39ae33bf4832d952d9acab5db2d8a",
+          "headers": [
+            {
+              "startOffset": 0,
+              "text": "/* Copyright 2013 Google Inc. All Rights Reserved.\n\n   Licensed under the Apache License, Version 2.0 (the \"License\");\n   you may not use this file except in compliance with the License.\n   You may obtain a copy of the License at\n\n   http://www.apache.org/licenses/LICENSE-2.0\n\n   Unless required by applicable law or agreed to in writing, software\n   distributed under the License is distributed on an \"AS IS\" BASIS,\n   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n   See the License for the specific language governing permissions and\n   limitations under the License.\n\n   Lookup tables to map prefix codes to value ranges. This is used during\n   decoding of the block lengths, literal insertion lengths and copy lengths.\n*/",
+              "sha256": "f5c1adaa1038a1ceefc3e27d550cefa2ec5703a8ee4e5f70971936278ceb20c7"
+            }
+          ]
+        },
+        {
+          "path": "dec/decode.js",
+          "sha256": "f66d1fd1ea9e54c843b7f5f4bc02cf028f28fed69404f279f86869b097dace5e",
+          "headers": [
+            {
+              "startOffset": 0,
+              "text": "/* Copyright 2013 Google Inc. All Rights Reserved.\n\n   Licensed under the Apache License, Version 2.0 (the \"License\");\n   you may not use this file except in compliance with the License.\n   You may obtain a copy of the License at\n\n   http://www.apache.org/licenses/LICENSE-2.0\n\n   Unless required by applicable law or agreed to in writing, software\n   distributed under the License is distributed on an \"AS IS\" BASIS,\n   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n   See the License for the specific language governing permissions and\n   limitations under the License.\n*/",
+              "sha256": "64a30a4769143c40f92048731bc51f0882ad7f7d11562bb0fda50f4596043c20"
+            }
+          ]
+        },
+        {
+          "path": "dec/dictionary.js",
+          "sha256": "f7bd7462acad204047edc609009dfeb28239f14fe6f06ca42661f1d751382946",
+          "headers": [
+            {
+              "startOffset": 0,
+              "text": "/* Copyright 2013 Google Inc. All Rights Reserved.\n\n   Licensed under the Apache License, Version 2.0 (the \"License\");\n   you may not use this file except in compliance with the License.\n   You may obtain a copy of the License at\n\n   http://www.apache.org/licenses/LICENSE-2.0\n\n   Unless required by applicable law or agreed to in writing, software\n   distributed under the License is distributed on an \"AS IS\" BASIS,\n   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n   See the License for the specific language governing permissions and\n   limitations under the License.\n\n   Collection of static dictionary words.\n*/",
+              "sha256": "6df7fa5cbe83def1b5c794a89a12d7282dc547b2d25f4c870c1ec23050ac7062"
+            }
+          ]
+        },
+        {
+          "path": "dec/bit_reader.js",
+          "sha256": "1c7488ebdbcb2dba8a61965f5458452fe8cac38c06c3db0cc5184408a5aacf77",
+          "headers": [
+            {
+              "startOffset": 0,
+              "text": "/* Copyright 2013 Google Inc. All Rights Reserved.\n\n   Licensed under the Apache License, Version 2.0 (the \"License\");\n   you may not use this file except in compliance with the License.\n   You may obtain a copy of the License at\n\n   http://www.apache.org/licenses/LICENSE-2.0\n\n   Unless required by applicable law or agreed to in writing, software\n   distributed under the License is distributed on an \"AS IS\" BASIS,\n   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n   See the License for the specific language governing permissions and\n   limitations under the License.\n\n   Bit reading helpers\n*/",
+              "sha256": "fc9d129cb53839e58599b096d99173a5b75698d1fa9a9f5e6a0d1ddd0150cdf9"
+            }
+          ]
+        },
+        {
+          "path": "dec/context.js",
+          "sha256": "5cd72c7ce643693ff902cd9c1ada003b45f70b4daec1bfb1a6a4a842efca811e",
+          "headers": [
+            {
+              "startOffset": 0,
+              "text": "/* Copyright 2013 Google Inc. All Rights Reserved.\n\n   Licensed under the Apache License, Version 2.0 (the \"License\");\n   you may not use this file except in compliance with the License.\n   You may obtain a copy of the License at\n\n   http://www.apache.org/licenses/LICENSE-2.0\n\n   Unless required by applicable law or agreed to in writing, software\n   distributed under the License is distributed on an \"AS IS\" BASIS,\n   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n   See the License for the specific language governing permissions and\n   limitations under the License.\n\n   Lookup table to map the previous two bytes to a context id.\n\n   There are four different context modeling modes defined here:\n     CONTEXT_LSB6: context id is the least significant 6 bits of the last byte,\n     CONTEXT_MSB6: context id is the most significant 6 bits of the last byte,\n     CONTEXT_UTF8: second-order context model tuned for UTF8-encoded text,\n     CONTEXT_SIGNED: second-order context model tuned for signed integers.\n\n   The context id for the UTF8 context model is calculated as follows. If p1\n   and p2 are the previous two bytes, we calcualte the context as\n\n     context = kContextLookup[p1] | kContextLookup[p2 + 256].\n\n   If the previous two bytes are ASCII characters (i.e. < 128), this will be\n   equivalent to\n\n     context = 4 * context1(p1) + context2(p2),\n\n   where context1 is based on the previous byte in the following way:\n\n     0  : non-ASCII control\n     1  : \\t, \\n, \\r\n     2  : space\n     3  : other punctuation\n     4  : \" '\n     5  : %\n     6  : ( < [ {\n     7  : ) > ] }\n     8  : , ; :\n     9  : .\n     10 : =\n     11 : number\n     12 : upper-case vowel\n     13 : upper-case consonant\n     14 : lower-case vowel\n     15 : lower-case consonant\n\n   and context2 is based on the second last byte:\n\n     0 : control, space\n     1 : punctuation\n     2 : upper-case letter, number\n     3 : lower-case letter\n\n   If the last byte is ASCII, and the second last byte is not (in a valid UTF8\n   stream it will be a continuation byte, value between 128 and 191), the\n   context is the same as if the second last byte was an ASCII control or space.\n\n   If the last byte is a UTF8 lead byte (value >= 192), then the next byte will\n   be a continuation byte and the context id is 2 or 3 depending on the LSB of\n   the last byte and to a lesser extent on the second last byte if it is ASCII.\n\n   If the last byte is a UTF8 continuation byte, the second last byte can be:\n     - continuation byte: the next byte is probably ASCII or lead byte (assuming\n       4-byte UTF8 characters are rare) and the context id is 0 or 1.\n     - lead byte (192 - 207): next byte is ASCII or lead byte, context is 0 or 1\n     - lead byte (208 - 255): next byte is continuation byte, context is 2 or 3\n\n   The possible value combinations of the previous two bytes, the range of\n   context ids and the type of the next byte is summarized in the table below:\n\n   |--------\\-----------------------------------------------------------------|\n   |         \\                         Last byte                              |\n   | Second   \\---------------------------------------------------------------|\n   | last byte \\    ASCII            |   cont. byte        |   lead byte      |\n   |            \\   (0-127)          |   (128-191)         |   (192-)         |\n   |=============|===================|=====================|==================|\n   |  ASCII      | next: ASCII/lead  |  not valid          |  next: cont.     |\n   |  (0-127)    | context: 4 - 63   |                     |  context: 2 - 3  |\n   |-------------|-------------------|---------------------|------------------|\n   |  cont. byte | next: ASCII/lead  |  next: ASCII/lead   |  next: cont.     |\n   |  (128-191)  | context: 4 - 63   |  context: 0 - 1     |  context: 2 - 3  |\n   |-------------|-------------------|---------------------|------------------|\n   |  lead byte  | not valid         |  next: ASCII/lead   |  not valid       |\n   |  (192-207)  |                   |  context: 0 - 1     |                  |\n   |-------------|-------------------|---------------------|------------------|\n   |  lead byte  | not valid         |  next: cont.        |  not valid       |\n   |  (208-)     |                   |  context: 2 - 3     |                  |\n   |-------------|-------------------|---------------------|------------------|\n\n   The context id for the signed context mode is calculated as:\n\n     context = (kContextLookup[512 + p1] << 3) | kContextLookup[512 + p2].\n\n   For any context modeling modes, the context ids can be calculated by |-ing\n   together two lookups from one table using context model dependent offsets:\n\n     context = kContextLookup[offset1 + p1] | kContextLookup[offset2 + p2].\n\n   where offset1 and offset2 are dependent on the context mode.\n*/",
+              "sha256": "1de09f802fcbb69d6796326c20dc90704ab35c85879eac89e1496c73b4ac7a8b"
+            }
+          ]
+        },
+        {
+          "path": "dec/transform.js",
+          "sha256": "56c0ebea0ce70b4d7afa7225eca2e5c9e0046dbdc9a4d6b568c5d5f4b47f170b",
+          "headers": [
+            {
+              "startOffset": 0,
+              "text": "/* Copyright 2013 Google Inc. All Rights Reserved.\n\n   Licensed under the Apache License, Version 2.0 (the \"License\");\n   you may not use this file except in compliance with the License.\n   You may obtain a copy of the License at\n\n   http://www.apache.org/licenses/LICENSE-2.0\n\n   Unless required by applicable law or agreed to in writing, software\n   distributed under the License is distributed on an \"AS IS\" BASIS,\n   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n   See the License for the specific language governing permissions and\n   limitations under the License.\n\n   Transformations on dictionary words.\n*/",
+              "sha256": "067fa5b9eda238384c9ecd38986909b9eeb2e9eead616923b28484af1acc9a02"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        "MIT",
+        "Apache-2.0"
+      ],
+      "limits": "Exact original notices are retained from the published package. This does not identify every version of prebundled dependencies or establish their complete provenance."
+    }
+  },
+  "standardTerms": [
+    {
+      "license": "MIT",
+      "path": "MIT.txt",
+      "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5",
+      "sourceUrl": "https://raw.githubusercontent.com/spdx/license-list-data/31846481de7ea17d92f2f46fad76abe58b2e9bb0/text/MIT.txt"
+    },
+    {
+      "license": "Apache-2.0",
+      "path": "Apache-2.0.txt",
+      "sha256": "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff",
+      "sourceUrl": "https://raw.githubusercontent.com/spdx/license-list-data/31846481de7ea17d92f2f46fad76abe58b2e9bb0/text/Apache-2.0.txt"
+    }
+  ]
+}

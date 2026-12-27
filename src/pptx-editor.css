@@ -1,0 +1,6 @@
+.pptx-editor { position: relative; width: 100%; height: 100%; min-height: 320px; overflow: hidden; }
+.pptx-editor-stage { width: 100%; height: 100%; min-height: 320px; }
+.pptx-editor-stage[data-staging] { position: absolute; inset: 0; visibility: hidden; pointer-events: none; }
+.pptx-failed-input { position: absolute; z-index: 1000; bottom: 12px; left: 12px; right: 12px; padding: 12px; border: 1px solid #a62a22; background: #fff4ed; color: #631c16; box-shadow: 0 2px 12px #0003; }
+.pptx-failed-input p { margin: 0 0 8px; font-size: 12px; }
+.pptx-failed-input textarea { display: block; width: 100%; height: 100px; resize: vertical; font: 13px/1.5 sans-serif; }

@@ -1,0 +1,11 @@
+{
+  "menus/invoke.rs": [
+    ["app.status(", "select a document page", "문서에서 쪽을 선택하세요.", 1]
+  ],
+  "panels/cell_stroke.rs": [
+    ["app.status(format!(", "Stroke: {e}", "선 · {e}", 1]
+  ],
+  "panels/properties/links.rs": [
+    ["Text::new(format!(", "page {page}", "{page}쪽", 1]
+  ]
+}
