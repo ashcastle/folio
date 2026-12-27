@@ -25,13 +25,13 @@ import studio_archive
 
 ROOT = Path(__file__).resolve().parents[1]
 ANDROID = "src-tauri/gen/android/"
+READMES = ("README.md", "README.ko.md", "README.zh-CN.md", "README.ja.md")
 SCOPES = (
     "LICENSE",
     ".gitignore",
     ".gitattributes",
     ".github",
-    "README.md",
-    "README.en.md",
+    *READMES,
     "CONTRIBUTING.md",
     "SECURITY.md",
     "CHANGELOG.md",
@@ -138,7 +138,9 @@ REQUIRED = {
     "scripts/linux/pdf.panels.patch",
     "scripts/linux/pdf.tabs.patch",
     "docs/verification.en.md",
-    "README.en.md",
+    *READMES,
+    "docs/guide.en.md",
+    "docs/guide.ko.md",
     "docs/assets/folio-en.png",
     "scripts/ValidateOpenXml.cs",
     "scripts/check_reference_roundtrip.py",

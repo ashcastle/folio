@@ -1,6 +1,6 @@
 # Checking a Folio build
 
-[English README](../README.en.md) · [Linux regression and desktop checks](linux-verification.md) · [한국어 검증 기록](verification.md) · [Source review and packaging](open-source-release.md)
+[English README](../README.md) · [Linux regression and desktop checks](linux-verification.md) · [한국어 검증 기록](verification.md) · [Source review and packaging](open-source-release.md)
 
 ## What the December 26 local review covers
 
@@ -17,11 +17,11 @@ On the Debian VM with software graphics, a cold 3D editor was still loading at 4
 
 On macOS we typed into a new Word document and requested a normal quit via `NSRunningApplication.terminate()`. The previous build exited without asking about the unsaved text. On the new build Cancel left the text intact. Choosing Discard on the second request quit the application. Force Quit and power loss are outside this test.
 
-The desktop shell uses Rust, Tauri and a platform WebView. The separate [GPUI experiment](native.md) has a smaller feature set. The Studio engines are optional and have their own [build instructions](../engines/studio/README.md). Check the [source layout](../README.en.md#where-the-code-lives) and the [third-party notices](../THIRD_PARTY_NOTICES.md) when auditing a build.
+The desktop shell uses Rust, Tauri and a platform WebView. The separate [GPUI experiment](native.md) has a smaller feature set. The Studio engines are optional and have their own [build instructions](../engines/studio/README.md). Check the [source layout](guide.en.md#where-the-code-lives) and the [third-party notices](../THIRD_PARTY_NOTICES.md) when auditing a build.
 
 ## Build and test the document core
 
-Use the [versions and prerequisites in the README](../README.en.md#build-the-document-editors) in a fresh checkout. After installing dependencies and running the build, run the native library tests separately.
+Use the [versions and prerequisites in the README](../README.md#build-the-document-editors) in a fresh checkout. After installing dependencies and running the build, run the native library tests separately.
 
 ```sh
 npm test -- --maxWorkers=2

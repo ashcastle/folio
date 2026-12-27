@@ -88,4 +88,4 @@
 - 빌드 대상별 라이선스 검사, 압축 내부 개인 경로 검사, 배포 파일의 SHA-256 대조와 [기여 절차](CONTRIBUTING.md)를 추가했습니다.
 - 한글과 Studio의 Rust 의존성 고지를 원본과 대조합니다. Mac 명령줄 도구에 포함된 고지는 `folio --licenses`로 확인합니다.
 
-[검증 범위](docs/verification.md) · [파일 형식별 지원 범위](README.md#열-수-있는-파일) · [고지와 배포 조건](THIRD_PARTY_NOTICES.md)
+[검증 범위](docs/verification.md) · [파일 형식별 지원 범위](README.ko.md#열-수-있는-파일) · [고지와 배포 조건](THIRD_PARTY_NOTICES.md)

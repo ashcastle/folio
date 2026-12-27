@@ -104,7 +104,7 @@ On Linux, Writer reads the saved DOCX in an isolated profile. Poppler renders th
 
 ## Desktop smoke check
 
-First install or build all 17 matching engine packs as described in the [main guide](../README.en.md#optional-studio-and-cli). A document-only build has a different launcher. The two desktop runs need Xvfb, a session bus, Openbox, xdotool, wmctrl, xclip and Pillow. Use the executable that matches the tested assets.
+First install or build all 17 matching engine packs as described in the [main guide](../README.md#optional-studio-and-cli). A document-only build has a different launcher. The two desktop runs need Xvfb, a session bus, Openbox, xdotool, wmctrl, xclip and Pillow. Use the executable that matches the tested assets.
 
 ```sh
 rustup toolchain install 1.93.1 --profile minimal

@@ -7,6 +7,8 @@
     "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   },
   "scripts": {
+    "start": "node scripts/start.mjs",
+    "desktop": "node scripts/start.mjs --desktop",
     "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
     "build": "npm run build:assets && tsc --noEmit && tsc --noEmit -p spreadsheet/tsconfig.json && vite build && npm run licenses:audit",
     "build:web": "node scripts/prepare-studio.mjs --full && npm run build && node scripts/build-studio-web.mjs",

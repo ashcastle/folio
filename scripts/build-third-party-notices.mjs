@@ -3,17 +3,23 @@ import { collectEmbeddedNotices } from './embedded-license-notices.mjs';
 /** Rebuild an offline, conservative license inventory; never substitutes a license
  * inferred from a package name. Run --strict to fail on unresolved notice gaps.
  * Cargo metadata is locked/offline and restricted to the requested target. */
-import { readFile, writeFile, readdir, stat, mkdir, rm, copyFile } from 'node:fs/promises';
+import { readFile, writeFile, readdir, stat, mkdir, rm, copyFile, cp } from 'node:fs/promises';
 import { resolve, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 const root = fileURLToPath(new URL('..', import.meta.url));
-const output = resolve(root, 'public/third-party');
 const args = process.argv.slice(2);
+const preview = args.includes('--browser-preview');
+const output = preview ? resolve('third-party') : resolve(root, 'public/third-party');
+if (preview) {
+  // Only populate a new directory. Never replace the native build's inventory.
+  await mkdir(output);
+  await cp(resolve(root, 'public/third-party/upstream'), resolve(output, 'upstream'), {recursive:true});
+}
 const targetArg = args.find(a => a.startsWith('--target='));
-const host = execFileSync('rustc', ['-vV'], { encoding: 'utf8' }).match(/^host: (.+)$/m)?.[1];
-const target = targetArg?.slice('--target='.length) || process.env.OFFICER_LICENSE_TARGET || process.env.TAURI_ENV_TARGET_TRIPLE || host;
+const host = preview ? null : execFileSync('rustc', ['-vV'], { encoding: 'utf8' }).match(/^host: (.+)$/m)?.[1];
+const target = preview ? 'browser-preview' : targetArg?.slice('--target='.length) || process.env.OFFICER_LICENSE_TARGET || process.env.TAURI_ENV_TARGET_TRIPLE || host;
 if (!target || !/^[a-zA-Z0-9_-]+$/.test(target)) throw new Error('Specify --target=<Rust target triple>.');
 const inventory = [], gaps = [], omitted = [];
 let supplemental = {};
@@ -93,10 +99,10 @@ async function collect({ ecosystem, name, version, license, directory, source, r
   if (entry.selectedLicense === 'MPL-2.0') entry.review = 'MPL-covered source availability and secondary-license conditions require review if this component is distributed; inclusion in this conservative inventory is not proof it is shipped.';
   inventory.push(entry);
 }
-const metadata = {packages:cargoPackages(root,target)};
+const metadata = {packages:preview ? [] : cargoPackages(root,target)};
 await mkdir(output, { recursive: true });
 // Pinned, checksum-verified upstream supplements are input artifacts, not cache.
-for (const entry of await readdir(output)) if (entry !== 'upstream') await rm(resolve(output, entry), { recursive: true, force: true });
+if (!preview) for (const entry of await readdir(output)) if (entry !== 'upstream') await rm(resolve(output, entry), { recursive: true, force: true });
 const lock = JSON.parse(await readFile(resolve(root, 'package-lock.json'), 'utf8'));
 supplemental = linkPlatformNotices(supplemental,lock);
 for (const [path, locked] of Object.entries(lock.packages).sort(([a], [b]) => a.localeCompare(b))) {
@@ -150,7 +156,8 @@ if(noticeAssessment?.basis?.packageLockSha256===sha256(await readFile(resolve(ro
 }
 const report = {
   schemaVersion: 1, target,
-  scope: 'Conservative inventory of installed npm production lockfile packages, Cargo metadata packages for the named target (including build dependencies), and local vendored resource notices. Not an artifact-level legal clearance or proof every dependency is shipped. Other targets, embedded dependencies and MPL source obligations require separate verification.',
+  scope: preview ? 'Local browser preview. Covers installed npm production dependencies and bundled resources. Native components are excluded.' :
+    'Conservative inventory of installed npm production lockfile packages, Cargo metadata packages for the named target (including build dependencies), and local vendored resource notices. Not an artifact-level legal clearance or proof every dependency is shipped. Other targets, embedded dependencies and MPL source obligations require separate verification.',
   packageLockSha256: sha256(await readFile(resolve(root, 'package-lock.json'))),
   cargoLockSha256: sha256(await readFile(resolve(root, 'src-tauri/Cargo.lock'))),
   entries: inventory, omitted, gaps,
@@ -174,8 +181,10 @@ await writeFile(resolve(output, 'NOTICE.txt'), [
   '',
   'The upstream objc2 LICENSE.md records questions about the distribution of SDK-derived bindings. See upstream/ for the original notices.',
   '',
-  'Target-specific artifact review: /compliance/distribution-review.json',
-  'MPL source availability and readable sources: /compliance/mpl/index.html; complete source archives also accompany the source release.',
+  ...(preview ? ['MPL source archives are available at /compliance/mpl/index.html.'] : [
+    'Target-specific artifact review: /compliance/distribution-review.json',
+    'MPL source availability and readable sources: /compliance/mpl/index.html; complete source archives also accompany the source release.',
+  ]),
   'The source-only release omits Apple SDK headers, native build outputs and platform installers. A native release requires separate review.',
   'Full local notices and source references: /third-party/index.html',
   'Machine-readable details, notice checksums and coverage gaps: /third-party/inventory.json',
