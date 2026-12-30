@@ -1,4 +1,5 @@
 import type { AiImage } from './ai';
+import {encodeBase64} from './base64';
 import type { JSONContent } from '@tiptap/core';
 import { loadPdfRuntime } from './pdf-runtime';
 
@@ -20,13 +21,12 @@ export async function readAttachmentBytes(file:File):Promise<Uint8Array> {
   if(file.arrayBuffer)return new Uint8Array(await file.arrayBuffer());
   return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(new Uint8Array(reader.result as ArrayBuffer));reader.onerror=()=>reject(new Error('파일을 읽을 수 없습니다.'));reader.readAsArrayBuffer(file);});
 }
-function base64(bytes:Uint8Array):string {let value='';for(let i=0;i<bytes.length;i+=32768)value+=String.fromCharCode(...bytes.subarray(i,i+32768));return btoa(value);}
 export function imageAttachment(bytes:Uint8Array,name:string):AiImage {
   if(bytes.length>5*1024*1024)throw new Error('이미지는 한 개당 5 MB 이하여야 합니다.');
   const head=String.fromCharCode(...bytes.subarray(0,12));
   const mimeType=head.startsWith('\x89PNG\r\n\x1a\n')?'image/png':head.startsWith('\xff\xd8\xff')?'image/jpeg':head.startsWith('RIFF')&&head.slice(8)==='WEBP'?'image/webp':undefined;
   if(!mimeType)throw new Error('PNG, JPEG, WebP 이미지 파일을 선택하세요.');
-  return {name,mimeType,data:base64(bytes)};
+  return {name,mimeType,data:encodeBase64(bytes)};
 }
 async function pdfText(bytes:Uint8Array):Promise<string> {
   const pdf=await loadPdfRuntime();

@@ -1,4 +1,5 @@
 import {invoke} from '@tauri-apps/api/core';
+import {encodeBase64} from './base64';
 import {MAX_DOCUMENT_BYTES} from './document-format';
 
 // Match mobile_transfer.rs. No Android IPC message contains an entire large
@@ -28,16 +29,6 @@ async function cancel(ticket:number|null) {
     // Keep the original error even if a reload has already removed the transfer.
     try { await send({action:'cancel',ticket}); } catch { /* expired on the native side */ }
   }
-}
-
-function encode(bytes:Uint8Array):string {
-  const native = bytes as Uint8Array & {toBase64?():string};
-  if (native.toBase64) return native.toBase64();
-  const parts:string[] = [];
-  for (let i=0; i<bytes.length; i+=8192) {
-    parts.push(String.fromCharCode(...bytes.subarray(i, i+8192)));
-  }
-  return btoa(parts.join(''));
 }
 
 function decode(encoded:string, output:Uint8Array) {
@@ -87,7 +78,7 @@ export async function withMobileBytes<T>(bytes:Uint8Array, finish:(payload:numbe
   let ticket:number|null=null;
   try {
     for (let offset=0; offset<length; offset+=BLOCK) {
-      const data=encode(bytes.subarray(offset,offset+BLOCK));
+      const data=encodeBase64(bytes.subarray(offset,offset+BLOCK));
       const id:number = await send<number>({action:'append',ticket,offset,length,data});
       if (!validTicket(id) || (ticket!==null && ticket!==id)) throw new Error(INVALID);
       ticket=id;

@@ -6,12 +6,21 @@ license = "AGPL-3.0-only"
 publish = false
 
 [features]
+portable-check = ["dep:tiny_http", "dep:mime_guess", "dep:percent-encoding", "dep:uuid"]
 visual-tests = ["gpui/test-support","gpui_platform_macos/test-support","dep:image","dep:raw-window-handle","objc2-app-kit/objc2-core-graphics","objc2-app-kit/objc2-quartz-core","dep:objc2-quartz-core"]
 
+[build-dependencies]
+cc = "1"
+embed-resource = "3"
+serde_json = "1"
+
 [dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+brotli-decompressor = "=6.4.2"
 gpui = {version = "=0.3.0", default-features = false, features = ["font-kit"]}
-gpui_platform_macos = {version = "=0.3.0", default-features = false, features = ["font-kit","runtime_shaders"] }
 anyhow = "1"
+encoding_rs = "0.8"
 raw-window-handle = {version="0.6",optional=true}
 url="2"
 image = {version="0.25",default-features=false,features=["png"],optional=true}
@@ -20,22 +29,59 @@ rhwp = {path=".deps/rhwp", default-features=false}
 roxmltree = "=0.21.3"
 quick-xml = "=0.42.0"
 zip = {version = "8", default-features = false,features=["deflate"]}
-sha2 = "0.10"
 tempfile = "3"
 pulldown-cmark = { version = "0.13", default-features = false }
 
+# Keep legacy Office preflight aligned with the shared host. 0.17 accepts
+# zero-filled MiniFATs with live small streams that this importer must reject.
+cfb = "=0.14.0"
+flate2 = "1.1"
+
+# Native document snapshots and ARMv8 SHA2 on macOS and Linux.
+sha2 = "0.11.1"
+
+# Studio packs can be tens of MiB. Use runtime-selected assembly even on
+# older x64 CPUs without SHA-NI, and Windows' ARM64 feature detection.
+[target.'cfg(any(target_arch="x86_64", target_os="windows"))'.dependencies]
+ring = "0.17.14"
+
+[target.'cfg(not(target_os="macos"))'.dependencies]
+tiny_http = "0.12"
+mime_guess = "2"
+percent-encoding = "2"
+uuid = {version="1", features=["v4"]}
+
+[target.'cfg(target_os="windows")'.dependencies]
+gpui_platform_windows = { version = "=0.3.0", path = ".deps/gpui_platform_windows" }
+windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(target_os="linux")'.dependencies]
+gpui_platform_linux = "=0.3.0"
+libloading = "0.8"
+
 [target.'cfg(target_os="macos")'.dependencies]
+tokio = { version = "1", features = ["rt", "sync", "time"] }
+tiny_http = { version = "0.12", optional = true }
+mime_guess = { version = "2", optional = true }
+percent-encoding = { version = "2", optional = true }
+uuid = { version="1", features=["v4"], optional=true }
+gpui_platform_macos = {version = "=0.3.0", default-features = false, features = ["font-kit","runtime_shaders"] }
 objc2 = "0.6"
 objc2-quartz-core = { version="0.3",optional=true,default-features=false,features=["CALayer","objc2-core-graphics"] }
 objc2-foundation = { version = "0.3", default-features = false,features=["std","NSString","NSData","NSObject","NSGeometry","NSAttributedString","NSDictionary","NSRange","NSUndoManager","NSValue","NSURL"] }
 objc2-app-kit = { version = "0.3",default-features = false,features=["std","NSTextView","NSResponder","NSText","NSFont","NSScrollView","NSMenuItem","NSPrintInfo","NSPrintOperation","NSTextInputClient","NSAttributedString","NSGraphicsContext","NSEvent","NSApplication","NSImage","NSAppearance","NSTextFinder","NSControl","NSBitmapImageRep","NSImageRep","NSClipView","NSColor","NSView","NSTextContainer","NSWindow","NSGraphics","NSLayoutManager","NSPasteboard","NSTextStorage","objc2-core-foundation"] }
 objc2-pdf-kit = {version="0.3",default-features=false,features=["std","PDFDocument","PDFPage","PDFView","objc2-app-kit","objc2-core-graphics"]}
 
-[patch.crates-io]
-svg2pdf = {path=".deps/rhwp/vendor/svg2pdf"}
-
 [profile.dev]
 debug = 0
+
+# Preserve interactive Studio startup while debugging the UI. Streaming
+# Brotli in an unoptimized application can dominate startup on Linux/Windows.
+[profile.dev.package.brotli-decompressor]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3
 
 [profile.release]
 strip = "debuginfo"

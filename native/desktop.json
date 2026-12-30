@@ -1,0 +1,171 @@
+{
+  "identifier": "com.estimate.editor",
+  "fileAssociations": [
+    {
+      "ext": [
+        "docx"
+      ],
+      "name": "Word 문서",
+      "role": "Editor",
+      "rank": "Alternate",
+      "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    },
+    {
+      "ext": [
+        "hwp"
+      ],
+      "name": "한글 문서",
+      "role": "Editor",
+      "rank": "Alternate"
+    },
+    {
+      "ext": [
+        "hwpx"
+      ],
+      "name": "한글 표준 문서",
+      "role": "Editor",
+      "rank": "Alternate"
+    },
+    {
+      "ext": [
+        "xlsx"
+      ],
+      "name": "Excel 통합 문서",
+      "role": "Editor",
+      "rank": "Alternate"
+    },
+    {
+      "ext": [
+        "xls"
+      ],
+      "name": "Excel 이전 통합 문서",
+      "role": "Editor",
+      "rank": "Alternate"
+    },
+    {
+      "ext": [
+        "csv"
+      ],
+      "name": "쉼표로 구분된 값",
+      "role": "Editor",
+      "rank": "Alternate"
+    },
+    {
+      "ext": [
+        "ods"
+      ],
+      "name": "OpenDocument 스프레드시트",
+      "role": "Viewer",
+      "rank": "Alternate",
+      "mimeType": "application/vnd.oasis.opendocument.spreadsheet"
+    },
+    {
+      "ext": [
+        "tsv"
+      ],
+      "name": "탭으로 구분된 값",
+      "role": "Viewer",
+      "rank": "Alternate",
+      "mimeType": "text/tab-separated-values"
+    },
+    {
+      "ext": [
+        "doc",
+        "rtf",
+        "odt"
+      ],
+      "name": "변환하여 편집할 문서",
+      "role": "Viewer",
+      "rank": "Alternate"
+    },
+    {
+      "ext": [
+        "txt"
+      ],
+      "name": "텍스트 문서",
+      "role": "Viewer",
+      "rank": "Alternate"
+    },
+    {
+      "ext": [
+        "pdf"
+      ],
+      "name": "PDF 문서",
+      "role": "Editor",
+      "rank": "Alternate",
+      "mimeType": "application/pdf"
+    },
+    {
+      "ext": [
+        "pptx"
+      ],
+      "name": "PowerPoint 프레젠테이션",
+      "role": "Editor",
+      "rank": "Alternate",
+      "mimeType": "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+    },
+    {
+      "ext": [
+        "ppt",
+        "odp"
+      ],
+      "name": "가져올 프레젠테이션",
+      "role": "Viewer",
+      "rank": "Alternate"
+    },
+    {
+      "ext": [
+        "md"
+      ],
+      "name": "Markdown 문서",
+      "role": "Editor",
+      "rank": "Alternate",
+      "mimeType": "text/markdown"
+    },
+    {
+      "ext": [
+        "solidcraft",
+        "sc",
+        "stp",
+        "step",
+        "igs",
+        "iges",
+        "stl",
+        "3mf",
+        "obj",
+        "gltf",
+        "glb",
+        "ply",
+        "scprt",
+        "scasm",
+        "scdwg",
+        "fcstd",
+        "3dm",
+        "prt",
+        "kicad_pcb",
+        "kicad_pro",
+        "osd",
+        "usd",
+        "usda",
+        "usdc",
+        "usdz",
+        "pcd",
+        "e57",
+        "pts"
+      ],
+      "name": "3D 설계",
+      "mimeTypes": [
+        "application/x-solidcraft",
+        "model/step",
+        "model/iges",
+        "model/stl",
+        "model/3mf",
+        "model/obj",
+        "model/gltf+json",
+        "model/gltf-binary"
+      ],
+      "role": "Editor",
+      "rank": "Alternate"
+    }
+  ]
+}

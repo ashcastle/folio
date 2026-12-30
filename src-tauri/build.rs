@@ -1,4 +1,10 @@
+#[path = "../engines/studio/compatibility/build.rs"]
+mod studio;
+
 fn main() {
+    studio::select_manifest();
+    println!("cargo:rustc-check-cfg=cfg(folio_tauri)");
+    println!("cargo:rustc-cfg=folio_tauri");
     // The desktop launcher links the rlib. The cdylib is for mobile and
     // exposes no Windows ABI. MinGW otherwise auto-exports Rust internals
     // in debug builds and can overflow the PE export table.
@@ -8,7 +14,6 @@ fn main() {
         println!("cargo:rustc-link-arg-cdylib=-Wl,--exclude-all-symbols");
     }
     println!("cargo:rustc-check-cfg=cfg(officer_studio)");
-    println!("cargo:rerun-if-changed=../vendor/studio");
     let mut packs = 0;
     for entry in std::fs::read_dir("../vendor/studio").expect("Studio resource directory") {
         let entry = entry.expect("Studio resource");

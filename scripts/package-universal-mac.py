@@ -1,11 +1,15 @@
 """Create a drag-to-Applications DMG from the two matching macOS builds."""
 from argparse import ArgumentParser
 from hashlib import file_digest
+import json
 import os
 from pathlib import Path
 import plistlib
 import subprocess
+import shutil
 from tempfile import TemporaryDirectory
+from desktop_assets import check_resources
+from desktop_binary import MAC_MODELER, check_mac_build_paths, mac_modeler
 
 
 def run(*args):
@@ -20,18 +24,25 @@ def digest(path):
 def inspect(app, architectures):
     run("codesign", "--verify", "--deep", "--strict", "-R=identifier \"com.estimate.editor\"", app)
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
-    if info["CFBundleIdentifier"] != "com.estimate.editor" or info["CFBundleExecutable"] != "estimate-editor":
+    if info["CFBundleIdentifier"] != "com.estimate.editor" or info["CFBundleExecutable"] != "folio-desktop":
         raise ValueError("Unexpected application identity")
-    exe = app / "Contents/MacOS/estimate-editor"
+    executables = {"folio-desktop": app / "Contents/MacOS/folio-desktop",
+                   "folio-solid": mac_modeler(app, info)}
+    run("codesign", "--verify", "--strict", '-R=identifier "com.estimate.editor.model"', app / MAC_MODELER)
+    for exe in executables.values():
+        check_binary(exe, architectures)
+    check_resources(app / "Contents/Resources", mac=True)
+    return info, executables
+
+
+def check_binary(exe, architectures):
     if set(run("lipo", "-archs", exe).split()) != set(architectures):
         raise ValueError("Unexpected slices in " + str(exe))
     for arch in architectures:
         for line in run("otool", "-arch", arch, "-L", exe).splitlines()[1:]:
             if not line.strip().startswith(("/System/Library/", "/usr/lib/")):
                 raise ValueError("Unbundled library " + line)
-    if any(prefix in exe.read_bytes() for prefix in (b"/Users/", b"/private/tmp/", b"/var/folders/")):
-        raise ValueError("Build paths in the executable")
-    return info, exe
+    check_mac_build_paths(exe)
 
 
 def contents(app):
@@ -44,6 +55,35 @@ def contents(app):
     return result
 
 
+def shared_resources(app):
+    files = contents(app / "Contents/Resources")
+    for name in ("Info.plist", "Resources/Folio.icns"):
+        path = MAC_MODELER / "Contents" / name
+        files[path] = digest(app / path)
+    return {k:v for k,v in files.items() if k.parts[0] != "native-notices"}
+
+
+def merge_notices(arm, intel, app):
+    # Different CPUs can select different native Rust dependencies. Merge
+    # their reviewed texts by digest without changing any editor resources.
+    output = app / "Contents/Resources/native-notices"
+    packages = {}
+    for source in (arm, intel):
+        folder = source / "Contents/Resources/native-notices"
+        for item in json.loads((folder / "index.json").read_bytes()):
+            key = item["name"], item["version"]
+            if key in packages and packages[key] != item:
+                raise ValueError("Conflicting license texts for " + str(key))
+            packages[key] = item
+            for filename in item["notices"]:
+                if Path(filename).name != filename or filename != digest(folder / filename) + ".txt":
+                    raise ValueError("Unexpected notice " + filename)
+                if not (output / filename).exists():
+                    shutil.copyfile(folder / filename, output / filename)
+    (output / "index.json").write_text(json.dumps([packages[k] for k in sorted(packages)],
+                                               indent=2, ensure_ascii=False) + "\n", encoding="utf8")
+
+
 def build(arm, intel, output):
     if output.exists() or output.is_symlink() or output.suffix != ".dmg":
         raise ValueError("Choose an unused .dmg path")
@@ -51,8 +91,8 @@ def build(arm, intel, output):
     b, intel_bin = inspect(intel, ["x86_64"])
     if a != b:
         raise ValueError("Bundle metadata differs")
-    resources = contents(arm / "Contents/Resources")
-    if contents(intel / "Contents/Resources") != resources or sum(p.suffix == ".ofw" for p in resources) != 17:
+    resources = shared_resources(arm)
+    if shared_resources(intel) != resources or sum(p.suffix == ".ofw" for p in resources) != 17:
         raise ValueError("Expected the same full Studio resources in both apps")
     output.parent.mkdir(exist_ok=True, parents=True)
     with TemporaryDirectory(prefix="folio-universal-", dir=output.parent) as tmp:
@@ -61,11 +101,14 @@ def build(arm, intel, output):
         image.mkdir()
         app = image / "Folio.app"
         run("ditto", arm, app)
-        exe = app / "Contents/MacOS/estimate-editor"
-        run("lipo", "-create", arm_bin, intel_bin, "-output", exe)
+        for name, first in arm_bin.items():
+            exe = app / first.relative_to(arm)
+            run("lipo", "-create", first, intel_bin[name], "-output", exe)
+        run("codesign", "--force", "--sign", "-", "--timestamp=none", app / MAC_MODELER)
+        merge_notices(arm, intel, app)
         run("codesign", "--force", "--sign", "-", "--identifier", a["CFBundleIdentifier"], app)
         inspect(app, ["arm64", "x86_64"])
-        if contents(app / "Contents/Resources") != resources:
+        if shared_resources(app) != resources:
             raise ValueError("Universal bundle resources changed")
         os.symlink("/Applications", image / "Applications")
         disk = base / "Folio.dmg"

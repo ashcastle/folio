@@ -1,3 +1,4 @@
+import {installedStudio} from './studio-variants.mjs';
 // Run from the project root on Apple Silicon. No user documents, credentials,
 // production app data directory, network, or foreground window are used.
 import {copyFile,mkdtemp,mkdir,readFile,writeFile,rm,symlink,realpath} from 'node:fs/promises';
@@ -13,7 +14,7 @@ const trials=Number(process.env.STUDIO_COMPARE||0);
 const selected=process.env.STUDIO_TOOLS?.split(/\s+/).filter(Boolean)??expected;
 if(!Number.isInteger(trials)||trials<0||trials>10||!selected.length||selected.some(id=>!expected.includes(id)))throw Error('Check STUDIO_TOOLS and STUDIO_COMPARE');
 const source=resolve(process.env.STUDIO_ENGINE_DIR||'vendor/studio');
-const manifest=JSON.parse(await readFile('vendor/studio.json','utf8'));
+const {manifest}=await installedStudio(source);
 const dir=await realpath(await mkdtemp(join(tmpdir(),'officer-native-')));
 const native=join(dir,'src-tauri'),web=join(dir,'www'),src=join(native,'src');
 const bundle=join(dir,'OfficerProbe.app/Contents'),bin=join(bundle,'MacOS/engine-probe');

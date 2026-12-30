@@ -44,16 +44,24 @@ npm run studio:fetch -- "$WORK"
 
 ### 컴파일과 패키징
 
-1. 엔진 빌드에는 Rust 1.100.0, 해당 버전의 `wasm32-unknown-unknown` 타깃, Git과 `python3`가 필요하다. 앱 빌드용 Rust 버전은 그대로 두고 엔진 스크립트가 1.100.0을 선택한다.
+1. 엔진 빌드에는 Rust 1.100.0, 해당 버전의 `wasm32-unknown-unknown` 타깃, Git과 Python 3가 필요하다. 기본 명령은 Windows에서 `python`, 다른 환경에서 `python3`이다. `OFFICER_PYTHON`으로 실행 파일을 지정할 수도 있다. 앱 빌드용 Rust 버전은 그대로 두고 엔진 스크립트가 1.100.0을 선택한다.
 2. `wasm-bindgen-cli`의 `wasm-bindgen` 실행 파일을 버전별로 준비한다. 사진 편집과 재질 제작에는 `$WORK/bindgen-0.2.130`, 나머지 15개에는 `$WORK/bindgen-0.2.129`를 사용한다. `WASM_OPT`는 Binaryen 134의 `wasm-opt` 실행 파일 경로로 지정한다. 기본값은 `$WORK/binaryen-version_134.a/bin/wasm-opt`다.
-3. Mac에서 3D 엔진을 빌드할 때는 WASM을 지원하는 LLVM의 `clang`과 `llvm-ar`가 필요하다. Homebrew의 LLVM 경로는 자동으로 확인한다. 별도 도구를 쓰면 `CC_wasm32_unknown_unknown`과 `AR_wasm32_unknown_unknown`으로 지정한다.
-4. 처음에는 아래 명령으로 전체를 빌드한다. 전체 팩이 이미 있고 일부만 갱신할 때는 두 `node` 명령의 `"$WORK"` 뒤에 엔진 이름을 추가한다. 예를 들어 문서 교정과 슬라이드 디자인은 `word deck`이다.
+3. Mac에서 3D 엔진을 빌드할 때는 WASM을 지원하는 LLVM의 `clang`과 `llvm-ar`가 필요하다. Homebrew의 LLVM 경로와 Rust `llvm-tools-preview`의 `llvm-ar` 경로를 자동으로 확인한다. 별도 도구를 쓰면 `CC_wasm32_unknown_unknown`과 `AR_wasm32_unknown_unknown`으로 지정한다.
+4. 처음에는 아래 명령으로 전체를 빌드한다. 현재 버전의 팩 17개가 이미 있고 일부만 갱신할 때는 두 `node` 명령의 `"$WORK"` 뒤에 엔진 이름을 추가한다. 예를 들어 문서 교정과 슬라이드 디자인은 `word deck`이다.
 
 ```sh
 node scripts/rebuild-studio.mjs --check "$WORK"
 node scripts/rebuild-studio.mjs --build "$WORK"
 npm run build
 ```
+
+기존 `0.1.0-beta.1` ZIP의 팩 17개도 그대로 쓸 수 있다. 이 설치본을 소스에서 현재 버전으로 갱신하려면 변경된 네 엔진을 한 번에 교체한다.
+
+```sh
+node scripts/rebuild-studio.mjs --build "$WORK" solid texture effect film
+```
+
+한 엔진의 변경만 시험하려면 `--compile "$WORK" solid`처럼 실행한다. `--build`와 `scripts/adapt-studio.mjs`는 선택하지 않은 팩의 버전이 다르면 교체 전에 누락된 엔진 이름을 알려 준다. [3D 설계와 3D 페인팅의 첫 화면 측정 방법](solid-pipelines/README.md)도 참고한다.
 
 `--check`는 버전과 입력 경로를 검사한다. `--compile`은 검증용 결과만 작업 경로에 남기고 저장소의 팩을 변경하지 않는다. `--build`는 각 엔진에 패치를 적용하고 잠긴 Cargo 의존성으로 컴파일한 후 바인딩을 생성해 `wasm-opt -Os`를 실행한다. Cargo 의존성이 로컬에 없으면 네트워크가 필요하다. 동시에 여러 도구가 동일한 저장소의 배포 세트를 갱신하지 않도록 한 프로세스에서 실행한다. 출력 경로 `$WORK/bindgen/<id>`가 이미 있으면 이전 결과와 섞이지 않도록 중단한다. 새 빌드는 별도 빈 작업 경로에서 다시 시작한다.
 

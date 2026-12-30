@@ -32,7 +32,7 @@ Ordinary editing is local. Recovery copies, conversations and saved instructions
 
 ### Build the document editors
 
-Install **Node.js 24.x (at least 24.15.0)**, **Python 3.12+**, **Git**, **Rust 1.93.1** and the [Tauri prerequisites for your OS](https://v2.tauri.app/start/prerequisites/). Use Python 3 as `python3` on macOS and Linux or `python` on Windows. Set `OFFICER_PYTHON` if you need a different interpreter.
+Install **Node.js 24.x (at least 24.15.0)**, **Python 3.12+**, **Git**, **Rust 1.100.0** and the [GPUI build tools for your OS](native.md). Use Python 3 as `python3` on macOS and Linux or `python` on Windows. Set `OFFICER_PYTHON` if you need a different interpreter.
 
 Run these commands at the project root. The source check uses `git` even when building from an archive. `npm run build` builds the document editors and generates third-party notices. Run `cargo fetch` first because the notice check reads Rust dependency metadata offline.
 
@@ -40,16 +40,14 @@ Run these commands at the project root. The source check uses `git` even when bu
 npm ci
 cargo fetch --locked --manifest-path src-tauri/Cargo.toml
 npm run build
-cargo build --locked --offline --manifest-path src-tauri/Cargo.toml --bin estimate-editor --features tauri/custom-protocol
+npm run build:desktop
 npm test -- --maxWorkers=2
-cargo test --locked --offline --manifest-path src-tauri/Cargo.toml --lib
+cargo test --locked --manifest-path native/Cargo.toml
 npm run test:release
 npm run release:check -- --source-only
 ```
 
-With the default Cargo target directory, run `./src-tauri/target/debug/estimate-editor` on Linux or `.\src-tauri\target\debug\estimate-editor.exe` in Windows PowerShell. This builds a debug executable without an installer.
-
-For the desktop development app run `npm run tauri -- dev`. For the Vite development server run `npm run dev`. Both commands build the document assets first. File dialogs, native conversions, provider login and system printing depend on the host. macOS on Apple Silicon is the primary development environment. The Linux ARM64 build has a desktop smoke test under Xvfb. We cross-compiled the Windows x64 app and ran the library tests in Wine. The Windows desktop UI still needs testing on Windows. See the [verification record](verification.en.md) for tests and limits.
+Run `npm run desktop` for the GPUI app. Bundles are written to `native/target/release/bundle` by default. Use `npm run dev` for the Vite server. See the [desktop guide](native.md) for the platform requirements and test commands. The [earlier verification record](verification.en.md) covers the beta release.
 
 Run `npm run bench:rust` to measure document I/O, format checks and local response handling in release mode. The default run measures each case 54 times across six processes. Use `npm run -s bench:rust -- --case open --json` to collect a single case. The timings exclude rendering and network latency.
 
@@ -62,15 +60,10 @@ npm run studio:install -- /path/to/Folio-Studio-0.1.0-beta.1.zip
 npm run studio:verify
 ```
 
-**Windows and Linux desktop** — After adding the engines, close the running app and rebuild both the frontend and the executable. The desktop build includes Studio commands only when all 17 packs are present. Launch the rebuilt [debug executable](#build-the-document-editors).
-
-```sh
-npm run build
-cargo build --locked --offline --manifest-path src-tauri/Cargo.toml --bin estimate-editor --features tauri/custom-protocol
-```
+**Windows and Linux desktop** — After adding all 17 engines, run `npm run desktop`. The first build also compiles the native 3D modeler.
 
 - **macOS** — Run `npm run build:mac` for a local app. To include the [CLI and MCP tools](cli.md) on Apple Silicon, follow the [Mac packaging steps](open-source-release.md#mac에서-전체-앱과-cli를-로컬로-빌드할-때) with the same engine set.
-- **Development** — Stop and restart `npm run tauri -- dev` for the desktop app or `npm run dev` for the browser preview.
+- **Development** — Stop and restart `npm run desktop` for the desktop app or `npm run dev` for the browser preview.
 - **Static website** — Run `npm run build:web` to include the Studio engines in `dist`.
 
 After a CLI upgrade, check `type -a folio` in your shell and run `folio doctor`. An MCP client using an older absolute path can still point to a different CLI. See the [capability notes](creative-coverage.md) for tested workflows and limitations. Android uses the document editors only. Its [build instructions](android.md) are separate.
@@ -81,10 +74,10 @@ After a CLI upgrade, check `type -a folio` in your shell and run `folio doctor`.
 | --- | --- |
 | Start screen, file handling, editor lifecycle | [bootstrap](../src/bootstrap.ts), [main editor](../src/main.ts), [recent files](../src/recent-documents.ts) |
 | Document formats | [DOCX](../src/docx.ts), [Hangul](../src/hwp-editor.ts), [spreadsheets](../spreadsheet/src), [presentations](../src/pptx-editor.ts), [PDF](../src/pdf-editor.ts), [Markdown](../src/markdown-editor.ts) |
-| Native shell and OS integration | [Rust and Tauri](../src-tauri/src) |
+| Native shell and OS integration | [Rust and GPUI](../native/src) |
 | Studio project tabs and commands | [workspace](../src/studio), [adapters and rebuild steps](../engines/studio/README.md), [pack manifest](../vendor/studio.json) |
 | Tests and release checks | [Verification guide](verification.en.md), [scripts](../scripts), [CI](../.github/workflows/ci.yml) |
 
-The optional Studio build integrates 17 pinned ArtCraft engines. Folio loads their WebAssembly modules in sandboxed frames inside the app. Sending an image to the photo editor opens a new Folio tab and passes the pixels in memory. The original project stays open with its undo history. Folio supplies the host, project lifecycle, cross-editor transfers, localized controls and engine patches. See [the engine inventory and attribution](../public/studio/NOTICE.txt) and [feature limits](creative-coverage.md) before choosing a workflow. Individual projects can use capabilities outside the scope of the current host.
+The optional Studio build integrates 17 pinned ArtCraft engines. The Studio panels load their WebAssembly modules in sandboxed frames. Sending an image to the photo editor opens a new Folio tab and passes the pixels in memory. The original project stays open with its undo history. Folio supplies the host, project lifecycle, cross-editor transfers, localized controls and engine patches. See [the engine inventory and attribution](../public/studio/NOTICE.txt) and [feature limits](creative-coverage.md) before choosing a workflow. Individual projects can use capabilities outside the scope of the current host.
 
-The desktop editor uses Rust and Tauri with the system web view (WKWebView on macOS, WebKitGTK on Linux and WebView2 on Windows). The separate [Rust and GPUI prototype](native.md) exercises native tab switching, text and cell editing, and a limited set of save paths. It has its own bundle identifier.
+[GPUI](native.md) runs the desktop home screen, tabs and native editing of text, paragraphs and cells. 3D Design opens in a native modeling window. Advanced layout editing and other Studio tools use an on-demand WebKit tab on macOS or the default browser on Windows and Linux. The earlier desktop AI provider sign-in is unavailable in GPUI.

@@ -14,7 +14,7 @@
     "build:web": "node scripts/prepare-studio.mjs --full && npm run build && node scripts/build-studio-web.mjs",
     "test": "vitest run",
     "test:webkit": "node scripts/test-spreadsheet-webkit.mjs",
-    "tauri": "tauri",
+    "tauri:compat": "tauri",
     "build:rhwp": "node scripts/build-rhwp.mjs",
     "build:spreadsheet": "node scripts/build-spreadsheet.mjs",
     "build:pdf-assets": "node scripts/build-pdf-assets.mjs",
@@ -31,7 +31,7 @@
     "build:compliance": "node scripts/python.mjs prepare-compliance.py",
     "licenses:audit": "node scripts/audit-distribution-licenses.mjs",
     "build:mac": "node scripts/macos/build-app.mjs",
-    "build:native": "node scripts/macos/build-native.mjs",
+    "build:native": "node scripts/build-desktop.mjs",
     "build:cli": "node scripts/macos/build-cli.mjs",
     "test:cli": "node scripts/test-cli.mjs",
     "bench:rust": "node scripts/python.mjs benchmark_rust.py",
@@ -40,7 +40,9 @@
     "studio:install": "node scripts/python.mjs studio_archive.py install",
     "studio:verify": "node scripts/prepare-studio.mjs --full",
     "test:release": "node --test scripts/tests/*.test.mjs && node scripts/python.mjs test_release.py",
-    "release:verify": "node scripts/python.mjs public_source.py --verify"
+    "release:verify": "node scripts/python.mjs public_source.py --verify",
+    "build:desktop": "node scripts/build-desktop.mjs",
+    "build:solid": "node scripts/macos/build-solid.mjs"
   },
   "dependencies": {
     "@noble/hashes": "2.4.0",
@@ -94,5 +96,6 @@
     }
   },
   "license": "AGPL-3.0-only",
-  "officerRelease": "0.1.0-beta.1"
+  "officerRelease": "0.1.0-beta.1",
+  "desktopBuild": "20261230.1"
 }

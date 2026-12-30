@@ -51,9 +51,7 @@ try{
     import {checkSpreadsheetComposition} from '../../scripts/test-spreadsheet-ime.js';
     import {checkSpreadsheetDrawings} from '../../scripts/test-spreadsheet-drawings.js';
     import {checkSpreadsheetHeaders} from '../../scripts/test-spreadsheet-headers.js';
-    import {DOCS_NORMAL_EDITOR_UNIT_ID_KEY} from '@univerjs/core';
     import {scrollAndClearCanvas} from '@univerjs/engine-render';
-    import {IContextMenuService} from '@univerjs/ui';
     ${code}
     window.__officerTestTables=checkTableInsertion;
     window.__officerTestNames=args=>checkSpreadsheetNames(univer,args);

@@ -1,7 +1,7 @@
 import JSZip from 'jszip'
 import { patchDocxText } from './docx-text-edits'
 import type { JSONContent } from '@tiptap/core'
-import { drawingXml, imageFromDataUrl, imageWrap, importedImage, isPlainInlinePicture, mergeProperties, namespaceAttributes, packageTarget, parseFragment, preservedNode, readEmbeddedImages, serializeXml, setImageWrap, standaloneXml } from './ooxml-preservation'
+import { drawingXml, imageFromDataUrl, imageWrap, importedImage, isPlainInlinePicture, mergeProperties as mergePropertyXml, namespaceAttributes, packageTarget, parseFragment, preservedNode, readEmbeddedImages, serializeXml, setImageWrap, standaloneXml } from './ooxml-preservation'
 import { DEFAULT_PAGE, readSectionProperties, validatedSectionPage, writeSectionProperties, type PageSettings } from './section-layout'
 import { parsePackageXml as xml } from './ooxml-xml'
 import {createNumberingReader,documentNumbering,numberingFormat,numberingHtmlType,numberingStart,type NumberingInfo,type NumberingLevel} from './document-numbering'
@@ -595,6 +595,22 @@ export async function exportDocx(content: JSONContent, options: { source?: Uint8
     return id
   }
 
+  // Large tables repeat the same run, paragraph and cell properties. Parse and
+  // serialize each common combination once per export. Cache only immutable
+  // strings and bound both entry count and input size for untrusted documents.
+  const propertyCache = new Map<string, string>()
+  function mergeProperties(name: string, original: unknown, generated: string, remove: string[] = []): string {
+    if ((original != null && typeof original !== 'string') || (original?.length ?? 0) + generated.length > 16_384) {
+      return mergePropertyXml(name, original, generated, remove)
+    }
+    const key = JSON.stringify([name, original, generated, remove])
+    const cached = propertyCache.get(key)
+    if (cached !== undefined) return cached
+    const result = mergePropertyXml(name, original, generated, remove)
+    if (propertyCache.size < 128) propertyCache.set(key, result)
+    return result
+  }
+
   function writeRunProperties(marks: Mark[], heading = 0, original?: unknown, fontHeading = heading): string {
     const has = (name: string) => marks.some(m => m.type === name)
     const style = marks.find(m => m.type === 'textStyle')?.attrs ?? {}
@@ -633,8 +649,8 @@ export async function exportDocx(content: JSONContent, options: { source?: Uint8
     const spacing: Record<string, unknown> = { before: Math.round(Math.max(0, number(attrs.spacingBefore, defaults.spacingBefore)) * 20), after: Math.round(Math.max(0, number(attrs.spacingAfter, lastInCell && !heading ? 0 : defaults.spacingAfter)) * 20) }
     const line = String(attrs.lineHeight ?? defaults.lineHeight)
     spacing.line = line.endsWith('pt') ? Math.round(points(line) * 20) : Math.round(number(line, 1.2) * 240)
-    const originalSpacing = attrs.ooxmlPPr ? child(parseFragment(attrs.ooxmlPPr).firstElementChild, 'spacing') : undefined
-    spacing.lineRule = line.endsWith('pt') ? (attrs.lineHeightRule ?? a(originalSpacing, 'lineRule')) === 'exact' ? 'exact' : 'atLeast' : 'auto'
+    const originalParagraph = attrs.ooxmlPPr ? parseFragment(attrs.ooxmlPPr).firstElementChild : null
+    spacing.lineRule = line.endsWith('pt') ? (attrs.lineHeightRule ?? a(child(originalParagraph, 'spacing'), 'lineRule')) === 'exact' ? 'exact' : 'atLeast' : 'auto'
     props += tag('spacing', spacing)
     if (['indentLeft', 'indentRight', 'firstLinePt'].some(key => attrs[key] !== null && attrs[key] !== undefined)) {
       const indent: Record<string, number> = {}
@@ -645,7 +661,7 @@ export async function exportDocx(content: JSONContent, options: { source?: Uint8
     props += tag('jc', { val: align === 'justify' ? 'both' : align })
     if (heading) props += tag('outlineLvl', { val: heading - 1 })
     if (Array.isArray(attrs.paragraphMarks) || !node.content?.length) {
-      const originalMark = attrs.ooxmlPPr ? child(parseFragment(attrs.ooxmlPPr).firstElementChild, 'rPr') : undefined
+      const originalMark = child(originalParagraph, 'rPr')
       const marks = Array.isArray(attrs.paragraphMarks) ? paragraphMarks(attrs.paragraphMarks) : []
       props += writeRunProperties(marks, Array.isArray(attrs.paragraphMarks) ? 0 : heading, originalMark ? standaloneXml(originalMark) : undefined, heading)
     }

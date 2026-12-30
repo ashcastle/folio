@@ -7,6 +7,7 @@ quarantine changes, global security changes or post-install commands are include
 import argparse
 import hashlib
 import json
+import mmap
 import os
 from pathlib import Path
 import plistlib
@@ -14,6 +15,8 @@ import shutil
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
+from desktop_assets import check_resources
+from desktop_binary import mac_modeler
 from macos.installer_plugins import build_plugins
 from macos.installer_cli import cli_component, choices, verify_cli, verify_choices
 
@@ -23,7 +26,8 @@ def run(*args):
 
 
 def sha(path):
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    with Path(path).open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
 def inventory(root):
@@ -39,13 +43,13 @@ def build_paths_absent(expanded):
     prefixes = {os.fsencode(str(path) + '/') for directory in dirs
                 for path in (directory.absolute(), directory.resolve()) if path != Path('/')}
     for item in expanded.rglob('*'):
-        if item.is_symlink() or not item.is_file():
+        if item.is_symlink() or not item.is_file() or not item.stat().st_size:
             continue
-        data = item.read_bytes()
-        if any(prefix in data for prefix in prefixes):
-            print('Build path detected in', item.relative_to(expanded),
-                  '— use npm run build:mac to remap local source paths.')
-            return False
+        with item.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
+            if any(data.find(prefix) >= 0 for prefix in prefixes):
+                print('Build path detected in', item.relative_to(expanded),
+                      '— use npm run build:mac to remap local source paths.')
+                return False
     return True
 
 
@@ -73,12 +77,16 @@ def main():
     minimum = info['LSMinimumSystemVersion']
     executable = app / 'Contents/MacOS' / info['CFBundleExecutable']
     assert run('lipo', '-archs', executable).strip() == 'arm64'
+    assert executable.name == 'folio-desktop', 'Build the GPUI application before packaging'
+    helper = mac_modeler(app, info)
+    assert run('lipo', '-archs', helper).strip() == 'arm64', 'The native 3D engine must match the app'
     assert identifier == 'com.estimate.editor', 'Check the app and installer destination identifiers'
+    check_resources(app / 'Contents/Resources', mac=True)
     signature = run('codesign', '--verify', '--deep', '--strict', '--verbose=2', '-R=identifier "com.estimate.editor"', app)
-    dependencies = run('otool', '-L', executable)
+    dependencies = run('otool', '-L', executable, helper)
     for line in dependencies.splitlines()[1:]:
         library = line.strip().split(' (')[0]
-        if not library.startswith(('/System/Library/', '/usr/lib/')):
+        if library != str(helper) + ':' and not library.startswith(('/System/Library/', '/usr/lib/')):
             raise SystemExit('Non-system dependency needs explicit bundling: ' + library)
     with tempfile.TemporaryDirectory(prefix='officer-package-') as temp:
         work = Path(temp)

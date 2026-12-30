@@ -4,6 +4,7 @@ import {pins,expected,digest,engineStamp,extraFiles,checkStudioBindings} from '.
 import {readFile,writeFile,rename,stat,readdir} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
 import {packStudio} from './studio-pack.mjs';
+import {checkStudioBuild} from './studio-variants.mjs';
 import {checkModule} from './module-privacy.mjs';
 import {build} from 'esbuild';
 
@@ -11,6 +12,7 @@ const root=resolve(import.meta.dirname,'..'),dir=process.argv[2];
 if(!dir)throw Error('Supply the wasm-bindgen output directory for the source-built engines.');
 const manifest=resolve(root,'vendor/studio.json'),meta=JSON.parse(await readFile(manifest,'utf8'));
 const tools=process.argv.length===3?expected:process.argv.slice(3);
+await checkStudioBuild(tools,{files:meta.files});
 const files=new Map();
 const flags=Object.fromEntries(expected.map(id=>[id,pins[id].abi]));
 const base='public/studio/';
@@ -28,7 +30,8 @@ for(const id of tools){
   const raw=await readFile(join(folder,js),'utf8');
   checkStudioBindings(id,raw);
   const source='https://github.com/'+pins[id].repo+'/tree/'+pins[id].revision;
-  const result=await build({entryPoints:[join(folder,js)],write:false,bundle:true,format:'iife',globalName:'OfficerEngine',
+  // Keep generated bindings byte-identical inside and outside a TypeScript project.
+  const result=await build({tsconfigRaw:{},entryPoints:[join(folder,js)],write:false,bundle:true,format:'iife',globalName:'OfficerEngine',
     target:'es2022',minify:true,legalComments:'inline',logOverride:{'duplicate-object-key':'silent'},define:{'import.meta.url':'location.href'},
     banner:{js:'/* '+source+' · MIT · adapted for Folio. See NOTICE.txt */'}});
   const glue=result.outputFiles[0].text;

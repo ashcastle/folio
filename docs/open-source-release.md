@@ -57,7 +57,7 @@ ZIP은 소스 공개와 별도로 검토합니다. 배포할 때는 같은 태�
 
 ## 별도 Rust 시험판
 
-`native/`에는 [GPUI 시험판](native.md)의 소스·아이콘·의존성 버전이 포함됩니다. 전체 앱용 패키징 작업은 시험판을 설치하지 않습니다. 시험판의 라이브러리와 도구 체인은 별도이며, 이 문서의 Mac 바이너리별 고지 검사 대상은 전체 앱과 CLI입니다.
+[GPUI 데스크톱](native.md)의 진입점과 플랫폼 의존성은 `native/`에 있습니다. 앱은 `native-notices`, 전용 3D 설계 도구는 `folio-solid-notices`에 각 빌드의 의존성 목록과 고지를 포함합니다. 기존 웹·CLI 고지와 별도로 검토하세요.
 
 ## 승인 전 마지막 확인
 
@@ -77,7 +77,7 @@ Apple Silicon Mac에서 전체 엔진을 준비한 뒤 진행합니다. `build:m
 npm run studio:verify
 npm run build:mac
 python3 -B scripts/package-macos.py \
-  --app "${CARGO_TARGET_DIR:-src-tauri/target}/release/bundle/macos/Folio.app" \
+  --app "${CARGO_TARGET_DIR:-native/target}/release/bundle/macos/Folio.app" \
   --output "outputs/Folio-$(date +%Y%m%d-%H%M%S)"
 ```
 

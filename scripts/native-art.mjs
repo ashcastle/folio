@@ -13,3 +13,17 @@ for(const name of ['file-new','folder-open','save','printer','search','undo-2','
     await writeFile(file,svg+'\n');
   }
 }
+
+// Use the same drawings at launcher size on every GPUI platform.
+const {xpPicture}=await import('../src/xp-art.ts');
+for(const name of ['new-docx','new-hwpx','new-xlsx','new-pptx','new-md','new-template','folder',
+                   'solid','cad','texture','material','photo','light','vector','fig','design','film',
+                   'ani','effect','sound','word','grid','deck','pdf','batch']){
+  const svg=xpPicture(name);
+  if(!svg)throw Error('No launcher artwork for '+name);
+  const file=new URL('home-'+name+'.svg',destination);
+  if(await readFile(file,'utf8').catch(()=>'')!==svg+'\n'){
+    if(process.argv.includes('--check'))throw Error('Run node scripts/native-art.mjs to update '+name);
+    await writeFile(file,svg+'\n');
+  }
+}

@@ -2,9 +2,12 @@
 // the native readers can decode straight into disjoint parts of the Wasm buffer.
 // The public web build keeps ordinary single-stream gzip files.
 import {promisify} from 'node:util';
-import {brotliCompress,brotliDecompressSync,constants as z,gzip as compress} from 'node:zlib';
+import {brotliCompress,brotliDecompress,brotliDecompressSync,constants as z,gzip as compress} from 'node:zlib';
 import {readFile} from 'node:fs/promises';
-const encode=promisify(brotliCompress),gzip=promisify(compress);
+import {join} from 'node:path';
+import {digest,root} from './studio-pins.mjs';
+import {installedStudio} from './studio-variants.mjs';
+const encode=promisify(brotliCompress),decode=promisify(brotliDecompress),gzip=promisify(compress);
 const maxBytes=320*1024*1024;
 const u32=value=>{const bytes=Buffer.alloc(4);bytes.writeUInt32LE(value);return bytes;};
 function checkWasm(data){
@@ -28,28 +31,73 @@ export async function packStudio(raw){
   return Buffer.concat([Buffer.from('OFB1'),u32(raw.length),u32(count),u32(block),...chunks.map(c=>u32(c.length)),...chunks]);
 }
 
-export function unpackStudio(pack){
+function blocksOf(pack){
   if(pack.length<20||pack.toString('latin1',0,4)!=='OFB1')throw Error('Invalid editor pack');
   const size=pack.readUInt32LE(4),count=pack.readUInt32LE(8),step=pack.readUInt32LE(12);
   if(size<8||size>maxBytes||count<1||count>80||step<1||step>4194304||Math.ceil(size/step)!==count)
     throw Error('Invalid editor block dimensions');
   let position=16+4*count;
-  const result=Buffer.allocUnsafe(size);
+  if(position>pack.length)throw Error('Truncated editor header');
+  const blocks=[];
   for(let i=0;i<count;i++){
     const length=pack.readUInt32LE(16+4*i),last=position+length;
     if(!length||last>pack.length)throw Error('Truncated editor block');
-    const expected=Math.min(step,size-i*step);
-    const {buffer,engine}=brotliDecompressSync(pack.subarray(position,last),{maxOutputLength:expected,info:true});
-    if(engine.bytesWritten!==length||buffer.length!==expected)throw Error('Invalid editor block length');
-    buffer.copy(result,i*step);position=last;
+    const maxOutputLength=Math.min(step,size-i*step);
+    // Avoid a libuv round trip for every 16 KiB of a multi-megabyte block.
+    const chunkSize=Math.max(64,Math.min(1024*1024,maxOutputLength+1));
+    blocks.push({data:pack.subarray(position,last),offset:i*step,options:{maxOutputLength,chunkSize,info:true}});
+    position=last;
   }
   if(position!==pack.length)throw Error('Trailing bytes in editor pack');
+  return {blocks,result:Buffer.allocUnsafe(size)};
+}
+
+function copyBlock(result,{data,offset,options},{buffer,engine}){
+  if(engine.bytesWritten!==data.length||buffer.length!==options.maxOutputLength)throw Error('Invalid editor block length');
+  buffer.copy(result,offset);
+}
+
+export function unpackStudio(pack){
+  const {blocks,result}=blocksOf(pack);
+  for(const block of blocks)copyBlock(result,block,brotliDecompressSync(block.data,block.options));
   checkWasm(result);
   return result;
 }
 
-export async function webEngine(id,level=1){
+// Decompress independent blocks on libuv workers. Bound the temporary output
+// to four blocks and stop dispatching work when the editor tab is closed.
+export async function unpackStudioAsync(pack,signal){
+  signal?.throwIfAborted();
+  const {blocks,result}=blocksOf(pack);
+  let next=0;
+  async function worker(){
+    while(next<blocks.length){
+      signal?.throwIfAborted();
+      const block=blocks[next++];
+      copyBlock(result,block,await decode(block.data,block.options));
+    }
+  }
+  try{
+    await Promise.all(Array.from({length:Math.min(4,blocks.length)},worker));
+  }finally{
+    next=blocks.length;
+  }
+  signal?.throwIfAborted();
+  checkWasm(result);
+  return result;
+}
+
+export async function localEngine(id,{signal,files,folder=join(root,'vendor/studio')}={}){
   if(!/^[a-z]+$/.test(id))throw Error('Unexpected editor name');
-  const pack=await readFile(new URL('../vendor/studio/'+id+'.ofw',import.meta.url));
-  return gzip(unpackStudio(pack),{level});
+  signal?.throwIfAborted();
+  files??=(await installedStudio(folder)).manifest.files;
+  const name='vendor/studio/'+id+'.ofw';
+  if(!Object.hasOwn(files,name))throw Error('Unlisted editor pack: '+id);
+  const pack=await readFile(join(folder,id+'.ofw'),{signal});
+  if(digest(pack)!==files[name])throw Error('Unexpected pack digest: '+id);
+  return unpackStudioAsync(pack,signal);
+}
+
+export async function webEngine(id,level=1,options){
+  return gzip(await localEngine(id,options),{level});
 }

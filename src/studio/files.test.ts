@@ -1,9 +1,29 @@
 // @vitest-environment node
-import {expect,it} from 'vitest';
+import {expect,it,vi} from 'vitest';
 import {ids,toolFor,tools,documentTools} from './catalog';
 import {fileName,packFilm,unpackFilm,prepareModule} from './files';
 
 import {gzipSync} from 'node:zlib';
+
+it('GPUI에서 선택한 파일 이름과 원본 바이트를 유지하고 저장 취소 시 다운로드하지 않는다',async()=>{
+  const postMessage=vi.fn().mockResolvedValueOnce('저장한 도면.sc').mockResolvedValueOnce(true)
+    .mockResolvedValueOnce(true).mockResolvedValueOnce(null);
+  const page:{top?:unknown;webkit:unknown}={webkit:{messageHandlers:{folio:{postMessage}}}};
+  page.top=page;
+  vi.stubGlobal('window',page);
+  vi.stubGlobal('location',{protocol:'folio:',hostname:'localhost'});
+  vi.resetModules();
+  try{
+    const {writeFile}=await import('./files');
+    const output={name:'/models/도면.sc',bytes:Uint8Array.of(0,1,254,255).buffer};
+    await expect(writeFile(output)).resolves.toBe('저장한 도면.sc');
+    await expect(writeFile(output)).resolves.toBeNull();
+    expect(postMessage.mock.calls).toEqual([
+      [{op:'save',name:'도면.sc',size:4}],[{op:'append',data:'AAH+/w=='}],[{op:'finish'}],
+      [{op:'save',name:'도면.sc',size:4}],
+    ]);
+  }finally{vi.unstubAllGlobals();vi.resetModules();}
+});
 
 it('편집기 로딩에서 닫은 탭과 크기 한도를 벗어난 압축 파일을 거절한다',async()=>{
   const controller=new AbortController();

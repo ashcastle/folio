@@ -32,7 +32,7 @@ const same=(a,b,label)=>{
 };
 // Snapshot only the packaged editor at the boundaries of the CLI test.
 const pids=()=>{
-  const result=spawnSync('/usr/bin/pgrep',['-x','estimate-editor'],{encoding:'utf8'});
+  const result=spawnSync('/usr/bin/pgrep',['-x','(folio-desktop|folio-solid|estimate-editor)'],{encoding:'utf8'});
   if(result.error)throw result.error;
   if(![0,1].includes(result.status))throw Error('Could not inspect the Folio process list');
   return result.stdout.trim().split(/\s+/).filter(Boolean).sort();

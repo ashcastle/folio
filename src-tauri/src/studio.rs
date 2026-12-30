@@ -1,8 +1,8 @@
 //! Embedded editors receive bytes over a private channel, never native paths.
 //! Keep the large compressed modules out of the launcher and map only one at a time.
 use base64::{engine::general_purpose::STANDARD, Engine};
+#[cfg(test)]
 use sha2::{Digest, Sha256};
-use std::sync::OnceLock;
 #[cfg(officer_studio)]
 use tauri::{
     ipc::{InvokeBody, Request, Response},
@@ -10,74 +10,12 @@ use tauri::{
 };
 #[cfg(officer_studio)]
 use tauri_plugin_dialog::DialogExt;
-#[path = "../../engines/studio/packed.rs"]
-mod packed;
+#[path = "../../engines/studio/reader.rs"]
+mod reader;
+#[cfg(test)]
+use reader::metadata;
+use reader::{pack, read_pack};
 
-fn metadata() -> &'static serde_json::Value {
-    static METADATA: OnceLock<serde_json::Value> = OnceLock::new();
-    METADATA.get_or_init(|| {
-        serde_json::from_str(include_str!("../../vendor/studio.json"))
-            .expect("verified editor manifest")
-    })
-}
-
-fn read_pack(path: &std::path::Path, id: &str, file: &str) -> Result<Vec<u8>, String> {
-    use std::io::Read;
-    let invalid = "편집기와 앱 버전이 일치하지 않습니다. Folio 설치 파일을 확인하세요.";
-    const LIMIT: u64 = 96 * 1024 * 1024;
-    let unreadable = "편집기를 읽지 못했습니다. Folio 설치 파일을 확인하세요.";
-    let source = std::fs::File::open(path).map_err(|_| unreadable)?;
-    let attrs = source.metadata().map_err(|_| unreadable)?;
-    let len = attrs.len();
-    if !attrs.is_file() || !(20..=LIMIT).contains(&len) {
-        return Err(invalid.into());
-    }
-    // Reserve once and allow one extra byte to catch changes during the read.
-    let mut bytes = Vec::new();
-    bytes
-        .try_reserve_exact(len as usize + 1)
-        .map_err(|_| unreadable)?;
-    source
-        .take(len + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| unreadable)?;
-    let expected = &metadata()["files"][format!("vendor/studio/{file}")];
-    if bytes.len() != len as usize
-        || expected.as_str() != Some(&format!("{:x}", Sha256::digest(&bytes)))
-    {
-        return Err(invalid.into());
-    }
-    let n = packed::size(&bytes)?;
-    if metadata()["adapted"][id]["bytes"].as_u64() != Some(n as u64) {
-        return Err(invalid.into());
-    }
-    let mut raw = vec![0; n];
-    packed::decode_into(&bytes, &mut raw)?;
-    Ok(raw)
-}
-
-fn pack(id: &str) -> Result<&'static str, String> {
-    match id {
-        "solid" => Ok("solid.ofw"),
-        "photo" => Ok("photo.ofw"),
-        "cad" => Ok("cad.ofw"),
-        "film" => Ok("film.ofw"),
-        "texture" => Ok("texture.ofw"),
-        "effect" => Ok("effect.ofw"),
-        "sound" => Ok("sound.ofw"),
-        "light" => Ok("light.ofw"),
-        "vector" => Ok("vector.ofw"),
-        "fig" => Ok("fig.ofw"),
-        "design" => Ok("design.ofw"),
-        "ani" => Ok("ani.ofw"),
-        "material" => Ok("material.ofw"),
-        "word" => Ok("word.ofw"),
-        "grid" => Ok("grid.ofw"),
-        "deck" => Ok("deck.ofw"),
-        "pdf" => Ok("pdf.ofw"),
-        _ => Err("등록되지 않은 편집기입니다.".into()),
-    }
-}
 // A Linux release built with a custom CARGO_TARGET_DIR may be portable.
 // Tauri recognises "target/release", but otherwise looks in the system
 // installation. Never look in the working directory or replace a broken pack.

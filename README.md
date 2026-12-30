@@ -12,6 +12,8 @@ Draft a report, adjust a chart, then mark up the PDF. Folio keeps ordinary editi
 
 **[Beta 0.1.0-beta.1](https://github.com/ashcastle/folio/releases/tag/v0.1.0-beta.1)** includes the document editors and all 17 Studio tools. No terminal or developer tools required.
 
+> The beta.1 installers below use Tauri. For the [GPUI desktop build](docs/native.md) on macOS, Windows or Linux, run `npm run desktop` from this checkout. The native 3D editor requires the Studio packs.
+
 | System | Download | Install |
 | --- | --- | --- |
 | macOS · Apple silicon and Intel | [**Mac DMG**](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-macOS-universal.dmg) | Open the disk image and drag **Folio** to **Applications**. |
@@ -64,13 +66,13 @@ The preview runs on your computer. For system printing, native file dialogs, des
 
 ### Build the document editors
 
-For the desktop development app, also install Git, Python 3.12+, Rust 1.93.1 and the [Tauri prerequisites for your platform](https://v2.tauri.app/start/prerequisites/). From the same folder, run the following command.
+To build the GPUI app for macOS, Windows or Linux, also install Git, Python 3.12+, Rust 1.100.0 and the [build tools for your OS](docs/native.md). Run this command in the project folder.
 
 ```sh
 npm run desktop
 ```
 
-This fetches the locked Rust dependencies, installs npm packages on a fresh checkout and starts Tauri in development mode. Set `OFFICER_PYTHON` if your interpreter is outside the usual search path. The first native build takes longer than the browser preview.
+This installs npm packages on a fresh checkout and opens Folio. The first build compiles the Rust code. Subsequent launches reuse the local app until its inputs change. Set `OFFICER_PYTHON` to select a Python interpreter.
 
 [Build and test commands](docs/guide.en.md#build-the-document-editors) · [Platform checks](docs/verification.en.md) · [Linux](docs/linux-verification.md) · [Android build (Korean)](docs/android.md)
 

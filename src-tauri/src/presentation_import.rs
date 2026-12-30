@@ -156,6 +156,7 @@ pub(crate) fn preflight(bytes: &[u8], format: &str) -> Result<(), String> {
     }
 }
 
+#[cfg(folio_tauri)]
 #[tauri::command]
 pub(crate) async fn convert_presentation_import(
     bytes: Vec<u8>,
@@ -345,6 +346,25 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn valid_legacy_presentations_report_missing_local_converter() {
+        if crate::native_conversion::libreoffice_available() {
+            return;
+        }
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        for (format, bytes) in [
+            ("ppt", ppt(&record(1024, 0, &[0; 12]), false, None)),
+            ("odp", odp("<root/>", None)),
+        ] {
+            let error = runtime.block_on(convert(&bytes, format)).unwrap_err();
+            assert!(error.contains("LibreOffice"), "{format}: {error}");
+        }
+    }
+
     #[test]
     fn ppt_rejects_compressed_nested_macros_and_bombs() {
         let nested = ppt(&[], false, Some(("/VBA", b"macro")));
@@ -367,7 +387,7 @@ mod tests {
     }
 }
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(all(test, target_os = "macos", folio_tauri))]
 mod native_fixture_tests {
     use super::*;
     use crate::native_conversion::zip_parts;

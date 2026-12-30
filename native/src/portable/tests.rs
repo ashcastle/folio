@@ -1,0 +1,680 @@
+use super::*;
+use gpui::{ExternalPaths, FileDropEvent, TestAppContext, VisualTestContext, point, size};
+
+#[test]
+fn only_a_single_design_can_start_with_the_first_frame() {
+    let model = PathBuf::from("도면 파일.SOLIDCRAFT");
+    let step = PathBuf::from("도면.STEP");
+    let notes = PathBuf::from("설계 검토.md");
+    for path in [&model, &step] {
+        assert_eq!(
+            initial_design(std::slice::from_ref(path)),
+            Some(path.as_path())
+        );
+    }
+    assert_eq!(initial_design(&[]), None);
+    assert_eq!(initial_design(std::slice::from_ref(&notes)), None);
+    assert_eq!(initial_design(&[model.clone(), notes.clone()]), None);
+    assert_eq!(initial_design(&[notes, step.clone()]), None);
+    assert_eq!(initial_design(&[model, step]), None);
+}
+
+fn redraw(cx: &mut VisualTestContext) {
+    cx.run_until_parked();
+    cx.update(|w, cx| w.draw(cx).clear(cx));
+    cx.run_until_parked();
+}
+
+fn setup(cx: &mut TestAppContext) -> (Entity<Portable>, &mut VisualTestContext) {
+    let (view, cx) = cx.add_window_view(|w, cx| {
+        let mut desk = Portable::new(vec![], w, cx);
+        desk.history = History::default();
+        desk
+    });
+    redraw(cx);
+    (view, cx)
+}
+
+#[gpui::test]
+fn tabs_keyboard_editing_dirty_cancel_save_and_reopen(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("편집.md");
+    let (desk, cx) = setup(cx);
+    cx.simulate_keystrokes("ctrl-t");
+    redraw(cx);
+    cx.simulate_keystrokes("a b enter c d");
+    redraw(cx);
+    assert_eq!(
+        desk.read_with(cx, |d, cx| d
+            .current()
+            .unwrap()
+            .read(cx)
+            .buffer
+            .text()
+            .to_owned()),
+        "ab\ncd"
+    );
+    cx.simulate_keystrokes("ctrl-n");
+    redraw(cx);
+    cx.simulate_keystrokes("e f ctrl-tab");
+    redraw(cx);
+    assert_eq!(desk.read_with(cx, |d, _| d.active), Some(0));
+    cx.simulate_keystrokes("ctrl-w");
+    assert!(cx.has_pending_prompt());
+    cx.simulate_prompt_answer("취소");
+    redraw(cx);
+    assert_eq!(desk.read_with(cx, |d, _| d.tabs.len()), 2);
+    cx.simulate_keystrokes("ctrl-s");
+    assert!(cx.did_prompt_for_new_path());
+    cx.simulate_new_path_selection(|_| Some(path.clone()));
+    redraw(cx);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "ab\ncd");
+    cx.simulate_keystrokes("ctrl-w");
+    redraw(cx);
+    assert_eq!(
+        desk.read_with(cx, |d, cx| d
+            .current()
+            .unwrap()
+            .read(cx)
+            .buffer
+            .text()
+            .to_owned()),
+        "ef"
+    );
+    cx.simulate_keystrokes("ctrl-o");
+    assert!(cx.did_prompt_for_paths());
+    cx.simulate_path_prompt_response(|_| Some(vec![path]));
+    redraw(cx);
+    assert_eq!(
+        desk.read_with(cx, |d, cx| d
+            .current()
+            .unwrap()
+            .read(cx)
+            .buffer
+            .text()
+            .to_owned()),
+        "ab\ncd"
+    );
+    assert!(!cx.simulate_close());
+    assert!(cx.has_pending_prompt());
+    cx.simulate_prompt_answer("취소");
+    redraw(cx);
+    assert_eq!(
+        desk.read_with(cx, |d, cx| d
+            .current()
+            .unwrap()
+            .read(cx)
+            .buffer
+            .text()
+            .to_owned()),
+        "ef"
+    );
+}
+
+#[gpui::test]
+fn query_input_searches_without_polluting_document_or_undo(cx: &mut TestAppContext) {
+    let (desk, cx) = setup(cx);
+    cx.simulate_keystrokes("ctrl-t");
+    redraw(cx);
+    cx.simulate_keystrokes("a b a b ctrl-f");
+    redraw(cx);
+    cx.simulate_keystrokes("a b enter");
+    redraw(cx);
+    desk.read_with(cx, |d, cx| {
+        let b = &d.current().unwrap().read(cx).buffer;
+        assert_eq!(b.text(), "abab");
+        assert_eq!(b.selection.range(), 0..2);
+    });
+    cx.simulate_keystrokes("enter escape");
+    redraw(cx);
+    desk.read_with(cx, |d, cx| {
+        assert!(d.query.is_none());
+        let b = &d.current().unwrap().read(cx).buffer;
+        assert_eq!(b.selection.range(), 2..4);
+    });
+    cx.simulate_keystrokes("ctrl-b");
+    redraw(cx);
+    desk.read_with(cx, |d, cx| {
+        let b = &d.current().unwrap().read(cx).buffer;
+        assert_eq!(b.text(), "ab**ab**");
+        assert_eq!(&b.text()[b.selection.range()], "ab");
+    });
+    cx.simulate_keystrokes("ctrl-z ctrl-z");
+    redraw(cx);
+    desk.read_with(cx, |d, cx| {
+        assert_eq!(d.current().unwrap().read(cx).buffer.text(), "aba");
+    });
+}
+
+#[gpui::test]
+fn markdown_preview_follows_tab_and_resizes(cx: &mut TestAppContext) {
+    let (desk, cx) = setup(cx);
+    cx.simulate_resize(size(px(1000.), px(700.)));
+    cx.simulate_keystrokes("ctrl-t");
+    redraw(cx);
+    cx.simulate_keystrokes("a b ctrl-a ctrl-i");
+    redraw(cx);
+    desk.read_with(cx, |d, cx| {
+        let e = d.current().unwrap().read(cx);
+        assert!(e.preview.is_some());
+        assert_eq!(e.buffer.text(), "*ab*");
+    });
+    cx.simulate_resize(size(px(625.), px(380.)));
+    redraw(cx);
+    cx.simulate_keystrokes("ctrl-shift-v");
+    redraw(cx);
+    desk.read_with(cx, |d, cx| {
+        assert!(d.current().unwrap().read(cx).preview.is_none());
+    });
+    cx.simulate_keystrokes("ctrl-shift-v ctrl-n");
+    redraw(cx);
+    desk.read_with(cx, |d, cx| {
+        assert!(d.current().unwrap().read(cx).preview.is_none());
+    });
+    cx.simulate_keystrokes("ctrl-tab");
+    redraw(cx);
+    desk.read_with(cx, |d, cx| {
+        assert!(d.current().unwrap().read(cx).preview.is_some());
+    });
+}
+
+#[gpui::test]
+fn dropping_files_on_home_and_editor_preserves_unsaved_work(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("초안.md");
+    let other = dir.path().join("첨부.txt");
+    std::fs::write(&path, "문서").unwrap();
+    std::fs::write(&other, "메모").unwrap();
+    let (desk, cx) = setup(cx);
+    let position = point(px(150.), px(155.));
+    let drop_paths = |cx: &mut VisualTestContext, files: Vec<PathBuf>| {
+        cx.simulate_event(FileDropEvent::Entered {
+            position,
+            paths: ExternalPaths(files.into_iter().collect()),
+        });
+        redraw(cx);
+        cx.simulate_event(FileDropEvent::Pending { position });
+        cx.simulate_event(FileDropEvent::Submit { position });
+        cx.simulate_event(FileDropEvent::Ended);
+        redraw(cx);
+    };
+    drop_paths(cx, vec![path.clone()]);
+    desk.read_with(cx, |d, _| assert_eq!(d.active, Some(0), "{}", d.status));
+    cx.simulate_keystrokes("end a");
+    redraw(cx);
+    drop_paths(cx, vec![other, path.clone()]);
+    desk.read_with(cx, |d, cx| {
+        assert_eq!(d.tabs.len(), 2, "{}", d.status);
+        assert_eq!(d.active, Some(0));
+        let buffer = &d.current().unwrap().read(cx).buffer;
+        assert!(buffer.doc.dirty());
+        assert_eq!(buffer.text(), "문서a");
+    });
+    cx.simulate_keystrokes("ctrl-w");
+    cx.simulate_prompt_answer("저장");
+    redraw(cx);
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "문서a");
+    assert_eq!(desk.read_with(cx, |d, _| d.tabs.len()), 1);
+}
+
+#[gpui::test]
+fn sheet_navigation_undo_and_narrow_layout(cx: &mut TestAppContext) {
+    let (desk, cx) = setup(cx);
+    cx.simulate_resize(size(px(625.), px(380.)));
+    desk.update_in(cx, |d, w, cx| {
+        d.home_action(Action::New(Kind::Sheet), w, cx)
+    });
+    redraw(cx);
+    cx.simulate_keystrokes("a tab b enter c");
+    redraw(cx);
+    desk.read_with(cx, |d, cx| {
+        let b = &d.current().unwrap().read(cx).buffer;
+        assert_eq!(b.doc.fields[0].value.as_ref(), "a");
+        assert_eq!(b.doc.fields[1].value.as_ref(), "b");
+        assert_eq!(b.index, 9);
+        assert_eq!(b.text(), "c");
+    });
+    cx.simulate_keystrokes("ctrl-z");
+    redraw(cx);
+    assert_eq!(
+        desk.read_with(cx, |d, cx| d
+            .current()
+            .unwrap()
+            .read(cx)
+            .buffer
+            .text()
+            .to_owned()),
+        ""
+    );
+    cx.simulate_keystrokes("ctrl-y");
+    redraw(cx);
+    assert_eq!(
+        desk.read_with(cx, |d, cx| d
+            .current()
+            .unwrap()
+            .read(cx)
+            .buffer
+            .text()
+            .to_owned()),
+        "c"
+    );
+}
+
+#[gpui::test]
+fn composing_hangul_survives_tab_switch_save_and_undo(cx: &mut TestAppContext) {
+    use gpui::EntityInputHandler;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("한글");
+    let (desk, cx) = setup(cx);
+    cx.simulate_keystrokes("ctrl-n");
+    redraw(cx);
+    let first = desk.read_with(cx, |d, _| d.current().unwrap().clone());
+    first.update_in(cx, |editor, w, cx| {
+        for syllable in ["ㅎ", "하", "한"] {
+            editor.replace_and_mark_text_in_range(None, syllable, Some(0..1), w, cx);
+        }
+        assert_eq!(editor.marked_text_range(w, cx), Some(0..1));
+    });
+    redraw(cx);
+    cx.simulate_keystrokes("ctrl-t");
+    redraw(cx);
+    cx.simulate_keystrokes("ctrl-tab");
+    redraw(cx);
+    cx.simulate_keystrokes("a");
+    redraw(cx);
+    first.read_with(cx, |e, _| {
+        assert!(e.buffer.marked.is_none());
+        assert_eq!(e.buffer.text(), "한a");
+    });
+    cx.simulate_keystrokes("ctrl-z ctrl-z");
+    redraw(cx);
+    first.read_with(cx, |e, _| assert!(e.buffer.text().is_empty()));
+    cx.simulate_keystrokes("ctrl-y ctrl-s");
+    cx.simulate_new_path_selection(|_| Some(path.clone()));
+    redraw(cx);
+    let saved = Document::open(&path.with_extension("txt")).unwrap();
+    assert_eq!(&*saved.fields[0].value, "한");
+}
+
+#[gpui::test]
+fn tab_request_during_save_runs_once_and_only_after_success(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("먼저 저장.md");
+    let (desk, cx) = setup(cx);
+    cx.simulate_keystrokes("ctrl-t a ctrl-s ctrl-t");
+    assert!(cx.did_prompt_for_new_path());
+    cx.simulate_new_path_selection(|_| None);
+    redraw(cx);
+    assert_eq!(desk.read_with(cx, |d, _| d.tabs.len()), 1);
+    cx.simulate_keystrokes("ctrl-s ctrl-t");
+    cx.simulate_new_path_selection(|_| Some(path.clone()));
+    redraw(cx);
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "a");
+    desk.read_with(cx, |d, _| {
+        assert_eq!(d.tabs.len(), 2);
+        assert_eq!(d.active, Some(1));
+        assert!(d.after_save.is_none());
+    });
+}
+
+#[gpui::test]
+fn quitting_during_save_still_checks_remaining_dirty_tabs(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("두 번째.txt");
+    let (desk, cx) = setup(cx);
+    cx.simulate_keystrokes("ctrl-t");
+    redraw(cx);
+    cx.simulate_keystrokes("a ctrl-n");
+    redraw(cx);
+    cx.simulate_keystrokes("b ctrl-s ctrl-q");
+    assert!(cx.did_prompt_for_new_path());
+    cx.simulate_new_path_selection(|_| Some(path.clone()));
+    redraw(cx);
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "b");
+    assert!(cx.has_pending_prompt());
+    cx.simulate_prompt_answer("취소");
+    redraw(cx);
+    desk.read_with(cx, |d, cx| {
+        assert_eq!(d.tabs.len(), 1);
+        let b = &d.current().unwrap().read(cx).buffer;
+        assert_eq!(b.text(), "a");
+        assert!(b.doc.dirty());
+    });
+    cx.simulate_keystrokes("ctrl-q");
+    cx.simulate_prompt_answer("저장");
+    cx.run_until_parked();
+    assert!(cx.did_prompt_for_new_path());
+    cx.simulate_new_path_selection(|_| None);
+    redraw(cx);
+    desk.read_with(cx, |d, cx| {
+        assert!(!d.busy && d.after_save.is_none());
+        let b = &d.current().unwrap().read(cx).buffer;
+        assert!(b.doc.dirty() && b.doc.path.is_none());
+        assert_eq!(b.text(), "a");
+    });
+    let final_path = dir.path().join("첫 번째.md");
+    cx.simulate_keystrokes("ctrl-q");
+    cx.simulate_prompt_answer("저장");
+    cx.run_until_parked();
+    cx.simulate_new_path_selection(|_| Some(final_path.clone()));
+    cx.run_until_parked();
+    assert!(cx.windows().is_empty());
+    assert_eq!(std::fs::read_to_string(final_path).unwrap(), "a");
+}
+
+fn write_two_sheets(path: &Path) -> Result<()> {
+    use zip::{ZipWriter, write::SimpleFileOptions};
+    let mut zip = ZipWriter::new(std::fs::File::create(path)?);
+    let worksheet = r#"<worksheet><sheetData><row r="1"><c r="A1"/><c r="B1"/></row><row r="2"><c r="B2"/></row></sheetData></worksheet>"#;
+    for (name, body) in [
+        ("[Content_Types].xml", "<Types/>"),
+        (
+            "xl/workbook.xml",
+            r#"<workbook xmlns:r="urn:relationships"><sheets><sheet name="회의" r:id="rId2"/><sheet name="견적" r:id="rId1"/></sheets></workbook>"#,
+        ),
+        (
+            "xl/_rels/workbook.xml.rels",
+            r#"<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="worksheets/sheet2.xml"/></Relationships>"#,
+        ),
+        ("xl/worksheets/sheet1.xml", worksheet),
+        ("xl/worksheets/sheet2.xml", worksheet),
+    ] {
+        zip.start_file(name, SimpleFileOptions::default())?;
+        zip.write_all(body.as_bytes())?;
+    }
+    zip.finish()?;
+    Ok(())
+}
+
+#[gpui::test]
+fn blocked_legacy_files_show_native_guidance_before_opening_a_tool(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("보호된 문서.DOC");
+    let original = br"{\rtf1\ansi\object blocked}";
+    std::fs::write(&path, original).unwrap();
+    let (desk, cx) = setup(cx);
+    desk.update_in(cx, |d, w, cx| {
+        d.load(
+            vec![
+                path.clone(),
+                dir.path().join("발표.PPT"),
+                dir.path().join("도표.odp"),
+            ],
+            w,
+            cx,
+        )
+    });
+    redraw(cx);
+    assert!(cx.has_pending_prompt());
+    desk.read_with(cx, |d, _| {
+        assert!(d.tabs.is_empty());
+        assert!(!d.busy);
+        assert!(
+            d.status.contains(crate::native_conversion::PROTECTED),
+            "{}",
+            d.status
+        );
+        assert_eq!(d.status.matches("PPTX").count(), 2);
+    });
+    cx.simulate_prompt_answer("확인");
+    redraw(cx);
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+}
+
+#[gpui::test]
+fn reopening_a_workbook_switches_to_its_unsaved_tab_without_reparsing(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("두 시트.xlsx");
+    std::fs::create_dir(dir.path().join("nested")).unwrap();
+    let alias = dir.path().join("nested").join("..").join("두 시트.xlsx");
+    write_two_sheets(&source).unwrap();
+    let (desk, cx) = setup(cx);
+    desk.update_in(cx, |d, w, cx| d.load(vec![source.clone()], w, cx));
+    redraw(cx);
+    cx.simulate_keystrokes("ctrl-pagedown a ctrl-t");
+    redraw(cx);
+    // An external rewrite would fail the package parser. Reopening the
+    // current tab is safe; the normal save-time revision guard still applies.
+    std::fs::write(&source, b"external change").unwrap();
+    desk.update_in(cx, |d, w, cx| d.load(vec![alias], w, cx));
+    redraw(cx);
+    assert!(!cx.has_pending_prompt());
+    desk.read_with(cx, |d, cx| {
+        assert_eq!(d.tabs.len(), 2);
+        assert_eq!(d.active, Some(0));
+        let buffer = &d.current().unwrap().read(cx).buffer;
+        assert_eq!(buffer.doc.fields[buffer.index].label, "견적 · A1");
+        assert!(buffer.doc.dirty());
+        assert_eq!(buffer.text(), "a");
+    });
+    cx.simulate_keystrokes("ctrl-s");
+    redraw(cx);
+    assert!(cx.has_pending_prompt());
+    cx.simulate_prompt_answer("확인");
+    assert_eq!(std::fs::read(source).unwrap(), b"external change");
+}
+
+#[gpui::test]
+fn later_edits_on_multiple_sheets_abort_quit_and_save_to_the_correct_copy(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("원본.xlsx");
+    let copy = dir.path().join("사본.xlsx");
+    write_two_sheets(&source).unwrap();
+    let (desk, cx) = setup(cx);
+    cx.simulate_keystrokes("ctrl-o");
+    cx.simulate_path_prompt_response(|_| Some(vec![source.clone()]));
+    redraw(cx);
+    cx.simulate_keystrokes("a tab b enter c ctrl-pagedown d tab e ctrl-pageup");
+    redraw(cx);
+    desk.read_with(cx, |d, cx| {
+        let b = &d.current().unwrap().read(cx).buffer;
+        assert_eq!(b.doc.fields[b.index].label, "회의 · B2");
+        assert_eq!(b.text(), "c");
+    });
+    cx.simulate_keystrokes("ctrl-shift-s");
+    assert!(cx.did_prompt_for_new_path());
+    cx.simulate_keystrokes("ctrl-pagedown f ctrl-pageup g ctrl-q");
+    cx.simulate_new_path_selection(|_| Some(copy.clone()));
+    redraw(cx);
+    desk.read_with(cx, |d, cx| {
+        let b = &d.current().unwrap().read(cx).buffer;
+        assert_eq!(b.doc.fields[4].label, "견적 · B1");
+        assert_eq!(&*b.doc.fields[4].value, "f");
+        assert_eq!(b.text(), "g");
+        assert!(b.doc.dirty());
+        assert!(!d.busy && d.after_save.is_none());
+    });
+    let snapshot = Document::open(&copy).unwrap();
+    assert_eq!(&*snapshot.fields[2].value, "c");
+    assert_eq!(&*snapshot.fields[4].value, "e");
+    cx.simulate_keystrokes("ctrl-s");
+    redraw(cx);
+    let final_copy = Document::open(&copy).unwrap();
+    assert_eq!(&*final_copy.fields[2].value, "g");
+    assert_eq!(&*final_copy.fields[4].value, "f");
+    let original = Document::open(&source).unwrap();
+    assert!(original.fields.iter().all(|f| f.value.is_empty()));
+}
+
+#[gpui::test]
+fn conflicting_tab_save_and_external_write_cannot_discard_either_revision(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let first = dir.path().join("열린 문서.txt");
+    let second = dir.path().join("두 번째 사본.txt");
+    let incoming = dir.path().join("별도 문서.txt");
+    std::fs::write(&first, "원본").unwrap();
+    std::fs::write(&incoming, "나중에 열기").unwrap();
+    let (desk, cx) = setup(cx);
+    cx.simulate_keystrokes("ctrl-o");
+    cx.simulate_path_prompt_response(|_| Some(vec![first.clone()]));
+    redraw(cx);
+    cx.simulate_keystrokes("end a ctrl-n");
+    redraw(cx);
+    cx.simulate_keystrokes("b ctrl-s");
+    cx.simulate_new_path_selection(|_| Some(first.clone()));
+    redraw(cx);
+    assert!(cx.has_pending_prompt());
+    cx.simulate_prompt_answer("확인");
+    redraw(cx);
+    assert_eq!(std::fs::read_to_string(&first).unwrap(), "원본");
+    desk.read_with(cx, |d, cx| {
+        assert!(d.tabs.iter().all(|t| t.editor.read(cx).buffer.doc.dirty()));
+        assert_eq!(d.current().unwrap().read(cx).buffer.text(), "b");
+    });
+    cx.simulate_keystrokes("ctrl-s");
+    desk.update_in(cx, |d, w, cx| d.load(vec![incoming.clone()], w, cx));
+    cx.simulate_new_path_selection(|_| Some(second.clone()));
+    redraw(cx);
+    desk.read_with(cx, |d, cx| {
+        assert_eq!(d.tabs.len(), 3);
+        assert!(d.queued.is_empty());
+        assert_eq!(d.current().unwrap().read(cx).buffer.text(), "나중에 열기");
+    });
+    assert_eq!(std::fs::read_to_string(second).unwrap(), "b");
+    std::fs::write(&first, "다른").unwrap();
+    cx.simulate_keystrokes("ctrl-tab");
+    redraw(cx);
+    cx.simulate_keystrokes("ctrl-s");
+    redraw(cx);
+    assert!(cx.has_pending_prompt());
+    cx.simulate_prompt_answer("확인");
+    redraw(cx);
+    assert_eq!(std::fs::read_to_string(first).unwrap(), "다른");
+    desk.read_with(cx, |d, cx| {
+        let b = &d.current().unwrap().read(cx).buffer;
+        assert_eq!(b.text(), "원본a");
+        assert!(b.doc.dirty());
+    });
+}
+
+#[gpui::test]
+fn recovery_prompt_can_be_cancelled_and_a_recovered_file_always_uses_save_as(
+    cx: &mut TestAppContext,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let pending = dir.path().join("recovery");
+    let original = dir.path().join("원본.md");
+    std::fs::write(&original, "처음").unwrap();
+    let mut doc = Document::open(&original).unwrap();
+    doc.update(0, "중단된 문서".to_owned());
+    let draft = recovery::test_entry(&pending, &doc);
+    let (desk, cx) = setup(cx);
+    desk.update_in(cx, |d, w, cx| {
+        d.history.drafts.push(draft);
+        d.home_action(Action::Recover(0), w, cx);
+    });
+    cx.simulate_prompt_answer("취소");
+    redraw(cx);
+    assert_eq!(desk.read_with(cx, |d, _| d.history.drafts.len()), 1);
+    desk.update_in(cx, |d, w, cx| d.home_action(Action::Recover(0), w, cx));
+    cx.simulate_prompt_answer("복구본 열기");
+    redraw(cx);
+    assert!(desk.read_with(cx, |d, cx| {
+        let doc = &d.current().unwrap().read(cx).buffer.doc;
+        doc.path.is_none() && doc.dirty() && d.history.drafts.is_empty()
+    }));
+    cx.simulate_keystrokes("ctrl-s");
+    assert!(cx.did_prompt_for_new_path());
+    let output = dir.path().join("별도 사본.md");
+    cx.simulate_new_path_selection(|_| Some(output.clone()));
+    redraw(cx);
+    assert_eq!(std::fs::read_to_string(original).unwrap(), "처음");
+    assert_eq!(std::fs::read_to_string(output).unwrap(), "중단된 문서");
+    assert_eq!(std::fs::read_dir(pending).unwrap().count(), 0);
+}
+
+#[gpui::test]
+fn prompt_keyboard_preserves_action_indices_and_restores_focus(cx: &mut TestAppContext) {
+    let (_desk, cx) = setup(cx);
+    cx.update(|_, cx| prompt::install(cx));
+    for (keys, expected) in [
+        ("enter", 0),
+        ("tab enter", 1),
+        ("shift-tab escape", 1),
+        ("right right enter", 2),
+        ("left space", 2),
+    ] {
+        let (focus, mut result) = cx.update(|w, cx| {
+            let focus = w.focused(cx).unwrap();
+            let result = w.prompt(
+                PromptLevel::Info,
+                "한글 문서를 복구할까요?",
+                Some("저장하지 않은 변경 사항을 확인하세요."),
+                &[
+                    gpui::PromptButton::ok("열기"),
+                    gpui::PromptButton::cancel("취소"),
+                    gpui::PromptButton::new("삭제"),
+                ],
+                cx,
+            );
+            (focus, result)
+        });
+        redraw(cx);
+        cx.simulate_keystrokes(keys);
+        redraw(cx);
+        assert_eq!(result.try_recv().unwrap(), Some(expected), "{keys}");
+        cx.update(|w, _| {
+            assert!(!w.has_active_prompt());
+            assert!(focus.is_focused(w));
+        });
+    }
+}
+
+#[gpui::test]
+fn large_text_pages_keep_input_bounds_and_undo_across_the_whole_document(cx: &mut TestAppContext) {
+    use gpui::{Bounds, EntityInputHandler};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("긴 파일.txt");
+    let source = "123 가격표 🍊\n".repeat(8192) + "마지막";
+    std::fs::write(&path, &source).unwrap();
+    let (desk, cx) = setup(cx);
+    desk.update_in(cx, |desk, w, cx| {
+        desk.add(Document::open(&path).unwrap(), w, cx).unwrap()
+    });
+    redraw(cx);
+    let view = desk.read_with(cx, |d, _| d.current().unwrap().clone());
+    for key in ["ctrl-end", "ctrl-home", "ctrl-end"] {
+        cx.simulate_keystrokes(key);
+        redraw(cx);
+        redraw(cx);
+        let at = if key == "ctrl-end" {
+            source.encode_utf16().count()
+        } else {
+            0
+        };
+        view.update_in(cx, |editor, w, cx| {
+            let caret = editor
+                .bounds_for_range(at..at, Bounds::default(), w, cx)
+                .expect("caret in measured item");
+            assert!(
+                caret.top() >= px(0.) && caret.top() < w.viewport_size().height,
+                "{key} {caret:?}"
+            );
+            assert_eq!(
+                editor.character_index_for_point(caret.center(), w, cx),
+                Some(at)
+            );
+        });
+    }
+    view.update_in(cx, |editor, w, cx| {
+        for syllable in ["ㅎ", "하", "한"] {
+            editor.replace_and_mark_text_in_range(None, syllable, Some(0..1), w, cx);
+        }
+        editor.commit_composition(w, cx);
+    });
+    redraw(cx);
+    cx.simulate_keystrokes("ctrl-s");
+    redraw(cx);
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        source.clone() + "한"
+    );
+    cx.simulate_keystrokes("ctrl-a x");
+    redraw(cx);
+    view.read_with(cx, |editor, _| assert_eq!(editor.buffer.text(), "x"));
+    cx.simulate_keystrokes("ctrl-z");
+    redraw(cx);
+    view.read_with(cx, |editor, _| {
+        assert_eq!(editor.buffer.text(), source.clone() + "한")
+    });
+}

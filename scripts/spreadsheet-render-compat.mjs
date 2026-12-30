@@ -220,12 +220,33 @@ function fixDistantRows(code) {
 }
 
 
+// Univer waits 300 ms after the workbench mounts, blocking both the first
+// canvas and the formula queue. Keep the original wait for hidden or unmounted
+// surfaces. A laid-out grid can attach on the next task in the same order.
+export function workbenchDelay(content, renders) {
+  return content.isConnected && content.clientWidth > 0 && content.clientHeight > 0 &&
+    Array.from(renders.values()).some(render => render.isMainScene !== false && render.unitId)
+    ? 0 : 300;
+}
+
 export function spreadsheetRenderCompat() {
   return {
     name: 'officer-spreadsheet-scroll-precision',
     transform(code, id) {
       const data = spreadsheetDataCompat(code, id);
       if (data) return data;
+      if(id.replaceAll('\\','/').endsWith('/@univerjs/ui/lib/es/index.js')){
+        const start=code.indexOf('this._renderTimeout = window.setTimeout(() => {');
+        const end=code.indexOf('}, 300);',start);
+        const mount=code.slice(start,end);
+        if(start<0||end<0||!mount.includes('this._changeRenderUnit(key, contentElement)')||
+           !mount.includes('this._lifecycleService.stage = LifecycleStages.Rendered;')||
+           !mount.includes('this._renderManagerService.getRenderAll()')){
+          throw new Error('Review Univer workbench mount');
+        }
+        const delay='}, workbenchDelay(contentElement, this._renderManagerService.getRenderAll()));';
+        return {code:workbenchDelay.toString()+'\n'+code.slice(0,end)+delay+code.slice(end+'}, 300);'.length),map:null};
+      }
       if(id.replaceAll('\\','/').endsWith('/@univerjs/sheets-formula/lib/es/index.js'))return {code:fixNameHints(code),map:null};
       if(id.replaceAll('\\','/').endsWith('/@univerjs/docs-ui/lib/es/index.js')){
         const broadcast='this._editorService.blur$.subscribe(() => {';

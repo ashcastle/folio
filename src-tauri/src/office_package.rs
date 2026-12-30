@@ -2,6 +2,7 @@
 //! import path and the streaming pre-save check. This does not inflate media.
 //! The editors are responsible for XML and document validation.
 use std::collections::HashSet;
+#[cfg(folio_tauri)]
 use std::io::{self, Read, Seek, SeekFrom};
 
 pub(super) struct Rule<'r> {
@@ -17,14 +18,17 @@ pub(super) fn is_zip_package(bytes: &[u8], required: &[&[u8]], reject_vba: bool)
     .matches(bytes)
 }
 
+#[cfg(folio_tauri)]
 pub(super) const XLSX: Rule = Rule {
     required: &[b"[Content_Types].xml", b"xl/workbook.xml"],
     reject_vba: false,
 };
+#[cfg(folio_tauri)]
 pub(super) const PPTX: Rule = Rule {
     required: &[b"[Content_Types].xml", b"ppt/presentation.xml"],
     reject_vba: true,
 };
+#[cfg(folio_tauri)]
 pub(super) const OPEN_DOCUMENT: Rule = Rule {
     required: &[b"mimetype", b"content.xml", b"META-INF/manifest.xml"],
     reject_vba: true,
@@ -151,6 +155,7 @@ impl Rule<'_> {
 
     /// Recheck an already size-bounded original without a second document-sized
     /// allocation. Feed exactly the same blocks to the version check as on open.
+    #[cfg(folio_tauri)]
     pub(super) fn check_reader(
         &self,
         reader: &mut (impl Read + Seek),
@@ -239,7 +244,7 @@ impl Rule<'_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, folio_tauri))]
 mod tests {
     use super::*;
     use crate::document_io::{document_version, original_matches, BLOCK};

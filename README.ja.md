@@ -12,6 +12,8 @@
 
 **[ベータ版 0.1.0-beta.1](https://github.com/ashcastle/folio/releases/tag/v0.1.0-beta.1)** には文書エディターと 17 種類の Studio ツールがすべて含まれています。ターミナルや開発ツールは不要です。
 
+> 以下の beta.1 インストーラーは Tauri 版です。macOS、Windows、Linux で [GPUI 版](docs/native.md)を使うには、このソースフォルダーで `npm run desktop` を実行してください。3D 設計の専用ウインドウには Studio パックが必要です。
+
 | OS | ダウンロード | インストール方法 |
 | --- | --- | --- |
 | macOS · Apple シリコンと Intel に対応 | [**Mac 用 DMG**](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-macOS-universal.dmg) | ディスクイメージを開き、**Folio** を **アプリケーション** フォルダーにドラッグします。 |
@@ -64,13 +66,13 @@ npm start
 
 ### デスクトップアプリを起動する
 
-Node.js に加えて Git、Python 3.12 以降、Rust 1.93.1、[各 OS 用の Tauri ビルドツール](https://v2.tauri.app/start/prerequisites/)を用意します。同じフォルダーで次のコマンドを実行してください。
+macOS、Windows、Linux 用の GPUI アプリをビルドするには、Git、Python 3.12 以降、Rust 1.100.0 と [OS ごとのビルドツール](docs/native.md) を用意し、同じフォルダーで以下を実行します。
 
 ```sh
 npm run desktop
 ```
 
-指定されたバージョンの Rust 依存パッケージを取得し、新しく展開したフォルダーでは npm パッケージもインストールしてから、Tauri の開発モードで起動します。Python のパスを指定する場合は `OFFICER_PYTHON` を設定してください。初回のビルドにはブラウザー版より時間がかかります。
+新規のフォルダーでは npm パッケージをインストールします。初回は Rust コードをビルドし、以降はソースやエンジンが変わるまで既存のアプリを起動します。Python のパスは `OFFICER_PYTHON` で指定できます。
 
 [ビルドとテストの手順（英語）](docs/guide.en.md#build-the-document-editors) · [動作確認の範囲（英語）](docs/verification.en.md) · [Linux（英語）](docs/linux-verification.md) · [Android のビルド（韓国語）](docs/android.md)
 

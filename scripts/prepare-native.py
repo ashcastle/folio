@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare the *same* pinned RHWP sources used by the WebAssembly build for GPUI."""
+"""Prepare the pinned RHWP and GPUI inputs offline for all desktop targets."""
 import json
 from pathlib import Path
 import runpy
@@ -20,6 +20,42 @@ marker = '.folio-source'
 deps.mkdir(exist_ok=True)
 if deps.is_symlink() or out.is_symlink():
     raise SystemExit("Use a regular directory for Folio's generated native dependencies")
+
+
+def prepare_windows():
+    # Cargo resolves path dependencies for all target triples when reading the lock.
+    root = core['ROOT'] / 'vendor/native/gpui'
+    package = 'gpui_platform_windows-0.3.0'
+    archive = root / (package + '.crate')
+    patch = root / 'windows.patch'
+    checks = {
+        archive: '95287a8a84146797f782a341fabb59650cb433cb24c5b02711406c3a5b30b700',
+        patch: 'ab18b11e01dd98685a1efbf91acdca23d67c89926af24b1d21c5db331e5a3b06',
+    }
+    for file, expected in checks.items():
+        if core['digest'](file) != expected:
+            raise SystemExit(f'Unexpected Windows GPUI input: {file.name}')
+    stamp = '\n'.join(checks.values())
+    platform = deps / 'gpui_platform_windows'
+    if platform.is_symlink() or (platform.exists() and not (platform / marker).is_file()):
+        raise SystemExit(f'Unrecognized Windows dependency directory: {platform}')
+    if (platform / marker).is_file() and (platform / marker).read_text() == stamp:
+        return
+    with tempfile.TemporaryDirectory(prefix='folio-gpui-') as tmp:
+        with tarfile.open(archive) as sources:
+            sources.extractall(tmp, filter='data')
+        directory = Path(tmp) / package
+        subprocess.run(['git', 'apply', str(patch)], cwd=directory, check=True)
+        (directory / marker).write_text(stamp)
+        with tempfile.TemporaryDirectory(dir=deps) as stage:
+            target = Path(stage) / package
+            shutil.copytree(directory, target)
+            if platform.exists():
+                platform.rename(Path(stage) / 'previous')
+            target.rename(platform)
+
+
+prepare_windows()
 if (out / marker).is_file() and (out / marker).read_text() == key:
     raise SystemExit(0)
 if out.exists() and not (out / marker).is_file():

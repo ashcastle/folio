@@ -167,6 +167,13 @@ export async function studioWorkflows(options,checkPresets,checkExports){
     if(options.coverage)window.studioEvidence.completed(id);
     return Math.round(performance.now()-start);
   }
+  async function runParams(id,params){
+    await select(id);
+    await click('#studio-detail .studio-params > summary');
+    change(q('#studio-detail .studio-params textarea'),JSON.stringify(params));
+    await click('#studio-detail button[type=submit]');
+    await finish(id);
+  }
   const closeDialog=async s=>{await click(s+' .dialog-title button');await wait(()=>!q(s)?.open,'dialog close');};
   async function file(...files){
     const input=q('#studio-input'),transfer=new DataTransfer();
@@ -797,6 +804,48 @@ export async function studioWorkflows(options,checkPresets,checkExports){
         'camera did not show the expected faces '+JSON.stringify(widths));
       check(before===await vertices(),'camera changed model coordinates');
       await log('parallel views and unchanged OBJ',before);
+
+      // In the top view a blue cover hides the red prism. Transparency
+      // must reveal red and retain blue, including on a first scene upload.
+      const paint=(body,color,opacity)=>runParams('appearance.assign',{bodies:[body],color,opacity});
+      const overhead=async()=>{
+        await click(menubar+' button[data-menu-key="V"]');
+        await click('.studio-popup:not([hidden]) [data-command="group:@view-top"]');
+        await tick(900);
+      };
+      const sample=async(name,matches)=>{
+        const end=performance.now()+10000;
+        let rgb;
+        do{
+          await tick(200);
+          rgb=await test({prismColor:true});
+          if(matches(rgb)){
+            await log('cover',name,rgb.join(' '));
+            await snap('solid-cover-'+name);
+            return rgb;
+          }
+        }while(performance.now()<end);
+        throw Error('unexpected '+name+' cover color '+rgb);
+      };
+      const near=reference=>rgb=>rgb.every((channel,i)=>Math.abs(channel-reference[i])<=6);
+      await paint(model.bodies[0].name,'#ce3621',1);
+      await runParams('solid.box',{corner:[4,4,201],length:12,width:12,height:5,body_name:'Cover'});
+      await paint('Cover','#287bea',1);
+      await overhead();
+      const blue=await sample('opaque',([r,,b])=>b>r+100);
+      await paint('Cover','#287bea',.35);
+      const mixed=await sample('glass',([r,,b])=>r>blue[0]+55&&b>100&&b<blue[2]-20);
+      const glass=await exportTo('sc');
+      await paint('Cover','#287bea',1);
+      await sample('restored',near(blue));
+      await closeAllTasks();
+      if(q('#studio-confirm[open]'))await click('#studio-confirm [value=leave]');
+      await wait(()=>!q('#studio'),'close solid');
+      await click('[data-studio="solid"]');
+      await wait(()=>q('#studio-progress')?.hidden,'fresh solid',60000);
+      await file(new File([glass.bytes],'glass.sc'));
+      await overhead();
+      await sample('reopened',near(mixed));
       return id+' upstream';
     }
     if(id==='film'||id==='photo')await file(await image());
@@ -2043,12 +2092,8 @@ export async function studioWorkflows(options,checkPresets,checkExports){
       const create=async name=>{
         if(id==='cad')return run('drawing');
         if(id==='ani')return run('file.new');
-        await select('file.new');
-        await click('#studio-detail .studio-params > summary');
         const params=id==='material'?{name,newPackage:true,template:'pbr',size:64}:{name};
-        change(q('#studio-detail .studio-params textarea'),JSON.stringify(params));
-        await click('#studio-detail button[type=submit]');
-        await finish('file.new');
+        await runParams('file.new',params);
       };
       await wait(()=>ready()&&tabs().length===1&&selected(tabs()[0]),'initial '+id);
       await tick(700);
@@ -2600,8 +2645,9 @@ export async function studioWorkflows(options,checkPresets,checkExports){
       try{
         previous.postMessage({attemptInactiveFocus:true},'*');
         await wait(()=>response,id+' inactive focus probe',3000);
-        check(response.blocked&&all('#studio iframe[hidden]').every(f=>f!==document.activeElement),
-          id+' lost input to a background editor');
+        const hidden=all('#studio iframe[hidden]').find(f=>f===document.activeElement);
+        check(response.blocked&&!hidden,id+' lost input to a background editor, inert='+response.inert+
+          ', canvas focused='+response.focused+', hidden frame='+(hidden?.title||'none'));
       }finally{window.removeEventListener('message',receive);}
     }
     async function inspectSurface(id,phase){
@@ -2770,12 +2816,14 @@ export async function studioWorkflows(options,checkPresets,checkExports){
   if(options.relaunch){
     const targets=buttons.filter(b=>options.only.includes(b.dataset.studio));
     check(targets.length>0,'set STUDIO_TOOLS with --relaunch');
-    for(let attempt=1;attempt<=15;attempt++){
+    const attempts=options.freshLaunch?2:15;
+    for(let attempt=1;attempt<=attempts;attempt++){
       for(const b of targets){
         const id=b.dataset.studio,cold=performance.now();
         await click(b);
-        await wait(()=>q('#studio-progress')?.hidden,id+' launch '+attempt,55000);
+        await wait(()=>q('#studio-progress')?.hidden,id+' launch '+attempt,options.freshLaunch?120000:55000);
         const ready=Math.round(performance.now()-cold);
+        if(options.freshLaunch)await log('renderer path',q('#studio iframe')?.src);
         await tick(400);
         check(q('#studio iframe')?.isConnected && q('#studio-progress')?.hidden,id+' initialized');
         await closeAllTasks();
@@ -2784,7 +2832,7 @@ export async function studioWorkflows(options,checkPresets,checkExports){
         await log(id,attempt,ready,'ms');
       }
     }
-    return 'opened 15 times each '+options.only.join(' ');
+    return 'opened '+attempts+' times each '+options.only.join(' ');
   }
   if(options.batch){
     check(options.native,'batch check requires native input');

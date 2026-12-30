@@ -21,12 +21,17 @@ export function checkStudioBindings(id,glue){
     if(!glue.includes(name))throw Error('Missing '+name+' binding for '+id);
   }
 }
-export async function engineStamp(id){
+export async function engineStamp(id,{solidPipelines=true,texturePipelines=true,effectPipelines=true,filmPipelines=true}={}){
   const extended=['light','vector','design','fig','material','ani'].includes(id);
   const docs=['grid','word','deck','pdf'].includes(id);
   const files=[...(collapsibleMenus.includes(id)?['frame/menus.py']:[]),...(integratedChrome.includes(id)?['shell.py','frame/'+id+'.py']:[]),'dependencies/'+id+'.patch',...(docs?['documents.py','live.rs']:extended?['extend.py','live.rs']:['adapt.py','shared_fonts.py']),
     ...(['word','grid','deck','cad','solid','vector'].includes(id)?['headless.rs']:[]),
     ...(id==='solid'?['frame/ko/solid-locale.json','solid-web.py','solid-icons.py','dependencies/solid-icons.json']:[]),
+    ...(id==='solid'&&solidPipelines?['solid-pipelines/apply.py','solid-pipelines/pipeline.rs','solid-pipelines/solid.rs','solid-pipelines/bake.py',
+      'solid-pipelines/bake.rs','solid-pipelines/lighting.rs','solid-web-oit.py']:[]),
+    ...(id==='texture'&&texturePipelines?['solid-pipelines/pipeline.rs','texture-pipelines/apply.py','texture-pipelines/texture.rs','texture-icons.py']:[]),
+    ...(id==='effect'&&effectPipelines?['effect-pipelines/apply.py']:[]),
+    ...(id==='film'&&filmPipelines?['solid-pipelines/pipeline.rs','film-pipelines/apply.py']:[]),
     ...(id==='material'?['frame/ko/material-library.json','dependencies/FolioKeys.ttf','dependencies/FolioKeys-OFL.txt']:[]),
     ...(id==='light'?['frame/ko/light-library.json']:[]),
     ...((await readdir(resolve(patches,'frame/captions'))).includes(id+'.json')?['frame/captions.py','frame/captions/'+id+'.json']:[]),

@@ -12,6 +12,8 @@
 
 **[베타 0.1.0-beta.1](https://github.com/ashcastle/folio/releases/tag/v0.1.0-beta.1)**에는 문서 편집기와 창작 도구 17개가 모두 들어 있습니다. 터미널이나 개발 도구 없이 설치할 수 있습니다.
 
+> 아래 beta.1 설치본은 Tauri를 사용합니다. macOS, Windows, Linux용 [GPUI 버전](docs/native.md)은 이 소스 폴더에서 `npm run desktop`으로 실행하세요. 전용 3D 설계 창에는 Studio 팩이 필요합니다.
+
 | 운영체제 | 다운로드 | 설치 방법 |
 | --- | --- | --- |
 | macOS · Apple Silicon 및 Intel | [**Mac용 DMG**](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-macOS-universal.dmg) | DMG를 열고 **Folio**를 **응용 프로그램** 폴더로 드래그하세요. |
@@ -64,13 +66,13 @@ npm start
 
 ### 개발 실행
 
-데스크톱 앱을 실행하려면 Git, Python 3.12 이상, Rust 1.93.1과 [운영체제별 Tauri 빌드 도구](https://v2.tauri.app/start/prerequisites/)를 추가로 설치합니다. 같은 폴더에서 아래 명령을 실행하세요.
+macOS, Windows, Linux에서 GPUI 앱을 빌드하려면 Git, Python 3.12 이상, Rust 1.100.0과 [운영체제별 빌드 도구](docs/native.md)를 준비한 뒤 같은 폴더에서 실행하세요.
 
 ```sh
 npm run desktop
 ```
 
-고정된 Rust 의존성을 내려받고 새 폴더라면 npm 패키지도 설치한 뒤 Tauri 개발 모드로 앱을 엽니다. Python 경로를 직접 지정하려면 `OFFICER_PYTHON`을 설정하세요. 처음 앱을 빌드할 때는 브라우저로 실행할 때보다 시간이 더 걸립니다.
+새 폴더라면 npm 패키지를 설치합니다. 처음 실행할 때 Rust 코드를 빌드하고, 이후에는 소스나 엔진이 바뀔 때까지 기존 앱을 바로 엽니다. Python 경로는 `OFFICER_PYTHON`으로 지정할 수 있습니다.
 
 [빌드·테스트 명령](docs/guide.ko.md#개발-실행) · [플랫폼별 검증](docs/verification.md) · [Linux](docs/linux-verification.md) · [Android 빌드](docs/android.md)
 

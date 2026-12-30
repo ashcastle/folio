@@ -1,10 +1,11 @@
 // Run after npm run build. Serve only the compiled app and the pinned packs on
 // loopback. Nothing opens in the foreground or touches the user's documents.
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {createServer} from 'node:http';
-import {readFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
 import {extname,resolve,sep} from 'node:path';
-import {spawn} from 'node:child_process';
+import {execFileSync,spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {officeWorkflows} from './office-workflows.mjs';
 import {inspections,monitorCommands} from './studio-inspections.mjs';
@@ -54,6 +55,13 @@ async function samplePdf(revision=0){
   return doc.save();
 }
 const options={materialPreview:process.argv.includes('--material-preview'),pdfNote:process.argv.includes('--pdf-note'),fontSample:process.argv.includes('--font-sample'),paintSmall:process.argv.includes('--paint-small'),paintCancel:process.argv.includes('--paint-cancel'),paintCancelButton:process.argv.includes('--paint-cancel-button'),paintMenus:process.argv.includes('--paint-menus'),paintSearch:process.argv.includes('--paint-search'),paintReference:process.argv.includes('--paint-reference'),cutout:process.argv.includes('--cutout'),languagePaint:process.argv.includes('--language-paint'),paintBake:process.argv.includes('--paint-bake'),photoActions:process.argv.includes('--photo-actions'),photoKorean:process.argv.includes('--photo-korean'),preferences:process.argv.includes('--preferences'),siblingRetry:process.argv.includes('--sibling-retry'),siblingDelivery:process.argv.includes('--sibling-delivery'),siblingDecisions:process.argv.includes('--sibling-decisions'),siblingTabs:process.argv.includes('--sibling-tabs'),internalTransfer:process.argv.includes('--internal-transfer'),documentsOnly:process.argv.includes('--documents-only'),mixedClose:process.argv.includes('--mixed-close'),transitionGuard:process.argv.includes('--transition-guard'),batch:process.argv.includes('--batch'),languages:process.argv.includes('--languages'),details:process.argv.includes('--english-details'),intro:process.argv.includes('--intro'),english:process.argv.includes('--english'),stagedGrid:process.argv.includes('--staged-grid'),handoff:process.argv.includes('--handoff'),firstFrame:process.argv.includes('--first-frame'),cliPdf,checkpointKeys:process.argv.includes('--checkpoint-keys'),pdfForm:process.argv.includes('--pdf-form'),relaunch:process.argv.includes('--relaunch'),formats:process.argv.includes('--formats'),presets:process.argv.includes('--presets'),dismiss:process.argv.includes('--dismiss'),pdfGestures:process.argv.includes('--pdf-gestures'),coverage:!!process.env.STUDIO_COVERAGE,editCases:process.argv.includes('--editing'),cases:process.argv.includes('--cases')||process.argv.includes('--editing'),newTabs:process.argv.includes('--new-tabs'),upstream:process.argv.includes('--upstream'),chartLanguage:process.argv.includes('--chart-language'),liquify:process.argv.includes('--liquify'),input:process.argv.includes('--input'),paint:process.argv.includes('--paint'),draw:process.argv.includes('--draw'),display:process.argv.includes('--display'),cadDisplay:process.argv.includes('--cad-display'),switchTabs:process.argv.includes('--switch-tabs'),chrome:process.argv.includes('--chrome'),search:process.argv.includes('--search'),formula:process.argv.includes('--formula'),decomposed:process.argv.includes('--decomposed'),legacyGzip:process.argv.includes('--no-streams'),tabs:process.argv.includes('--tabs'),trace:process.argv.includes('--trace'),transfer:process.argv.includes('--transfer'),placedReopen:process.argv.includes('--placed-reopen'),productivity:process.argv.includes('--productivity'),cad:process.argv.includes('--cad-bench'),artifacts:!!process.env.STUDIO_ARTIFACTS,bench:process.argv.includes('--bench'),catalog:!!process.env.STUDIO_CATALOG,palette:process.argv.includes('--palette'),strictPalette:process.argv.includes('--strict-palette'),large:process.argv.includes('--large'),only:process.env.STUDIO_TOOLS?.trim().split(/\s+/).filter(Boolean)||[],native:process.argv.includes('--native'),screens:!!process.env.STUDIO_SNAPSHOTS,film:!!process.env.STUDIO_FILM};
+if(process.argv.includes('--fresh-launch')){
+  if(!workflow||office||!options.native||options.only.length!==1||
+    process.argv.slice(2).some(arg=>!['--flows','--native','--fresh-launch','--relaunch'].includes(arg))){
+    throw Error('Use --flows --native --fresh-launch with one STUDIO_TOOLS editor');
+  }
+  options.relaunch=options.freshLaunch=true;
+}
 if(options.languagePaint&&(!options.native||!options.languages||!workflow||office||!options.screens||
   options.only.length!==1||!['deck','fig','word','film','grid'].includes(options.only[0])||process.argv.includes('--compact'))){
   throw Error('Use --flows --native --languages --language-paint with one supported tool and STUDIO_SNAPSHOTS');
@@ -82,9 +90,6 @@ if(process.argv.includes('--cli-report')){
   const type=options.only[0],index=process.argv.indexOf('--binary');
   if(!office||options.only.length!==1||!['docx','pptx'].includes(type)||index<0||!process.argv[index+1]||
     process.argv.includes('--reference')||cliPdf)throw Error('Use --office --cli-report --binary <folio> with docx or pptx');
-  const {execFileSync}=await import('node:child_process');
-  const {mkdtemp,rm}=await import('node:fs/promises');
-  const {tmpdir}=await import('node:os');
   const root=await mkdtemp(resolve(tmpdir(),'folio-brief-'));
   try{
     const input={
@@ -171,7 +176,7 @@ const server=createServer(async(req,res)=>{
     const request=/^\/vendor\/studio\/([a-z]+)\.gz$/.exec(path);
     if(request){
       const id=request[1],pack=resolve(packs,id+'.ofw');
-      const bytes=options.legacyGzip?await webEngine(id):unpackStudio(await readFile(pack));
+      const bytes=options.legacyGzip?await webEngine(id,1,{folder:packs}):unpackStudio(await readFile(pack));
       res.writeHead(200,{'Content-Type':'application/octet-stream','Cache-Control':'no-store'});
       res.end(bytes);return;
     }
@@ -887,8 +892,8 @@ if(self!==top && ${options.display?'true':'false'}){
   if(e.data?.attemptInactiveFocus!==true)return;
   const canvas=document.querySelector('canvas');
   canvas?.focus({preventScroll:true});
-  parent.postMessage({inactiveFocusProbe:true,blocked:!!canvas&&document.documentElement.inert&&
-   document.activeElement!==canvas},'*');
+  const inert=document.documentElement.inert,focused=document.activeElement===canvas;
+  parent.postMessage({inactiveFocusProbe:true,blocked:!!canvas&&inert&&!focused,inert,focused},'*');
  });
 }
 ${options.input?'('+inputProbe.toString()+')();':''}
@@ -924,10 +929,27 @@ if(self===top && ${options.catalog?'true':'false'}){
 if(document.hidden){
  Object.defineProperties(document,{hidden:{get:()=>false},visibilityState:{get:()=>'visible'}});
  let tasks=new Map(),seq=0;
- window.requestAnimationFrame=fn=>{tasks.set(++seq,fn);return seq};
+ window.requestAnimationFrame=fn=>{
+  tasks.set(++seq,fn);
+  if(tasks.size===1&&self!==top)parent.postMessage('test:request-frame','*');
+  return seq;
+ };
  window.cancelAnimationFrame=k=>tasks.delete(k);
  window.__animate=()=>{const callbacks=tasks;tasks=new Map();callbacks.forEach(f=>f(performance.now()))};
- addEventListener('message',e=>{if(e.data==='test:animate')window.__animate()});
+ addEventListener('message',e=>{if(e.source===parent&&e.data==='test:animate')window.__animate()});
+}
+if(self===top){
+ // A real display coalesces missed frames. Send a synthetic tick only
+ // when the iframe requested a frame, so slow draws cannot starve file RPCs.
+ const requested=new WeakSet();
+ addEventListener('message',e=>{if(e.source&&e.data==='test:request-frame')requested.add(e.source)});
+ window.__animateFrames=()=>{
+  window.__animate?.();
+  for(const frame of document.querySelectorAll('iframe')){
+   const target=frame.contentWindow;
+   if(target&&requested.delete(target))target.postMessage('test:animate','*');
+  }
+ };
 }
 """#
 config.userContentController.addUserScript(.init(source:seed,injectionTime:.atDocumentStart,forMainFrameOnly:false))
@@ -979,10 +1001,16 @@ final class Native: NSObject,WKScriptMessageHandlerWithReply{
   if let width=d["cadWidth"] as? Int, [780,1200].contains(width){
    win.setContentSize(NSSize(width:CGFloat(width),height:760));done("",nil);return
   }
-  if d["prismRows"] as? Bool == true {
+  if d["prismRows"] as? Bool == true || d["prismColor"] as? Bool == true {
    web.takeSnapshot(with:nil){(image,error) in
     guard let raw=image?.tiffRepresentation,let bitmap=NSBitmapImageRep(data:raw) else{done(nil,"3D snapshot failed");return}
     let w=bitmap.pixelsWide,h=bitmap.pixelsHigh
+    if d["prismColor"] as? Bool == true {
+     // Interior of the top face, away from the model tree and silhouettes.
+     guard let c=bitmap.colorAt(x:w*3/5,y:h/2)?.usingColorSpace(.sRGB) else{done(nil,"Missing prism color");return}
+     done([c.redComponent,c.greenComponent,c.blueComponent].map{Int(($0*255).rounded())},nil)
+     return
+    }
     var edges=[[Int]]()
     // Sample the straight sides of the tall gray test prism, away from
     // the top plane, model tree, axis widget, shadows and camera strip.
@@ -1257,17 +1285,48 @@ web.navigationDelegate=observer
 var waiting=false
 Timer.scheduledTimer(withTimeInterval:1.0/30,repeats:true){_ in
  if waiting{return};waiting=true
- web.evaluateJavaScript("window.__animate?.();document.querySelectorAll('iframe').forEach(f=>f.contentWindow?.postMessage('test:animate','*'))"){_,_ in waiting=false}
+ web.evaluateJavaScript("window.__animateFrames?.()"){_,_ in waiting=false}
 }
 web.load(URLRequest(url:fixtureURL))
 DispatchQueue.main.asyncAfter(deadline:.now()+${workflow?680:190}){print("Studio timeout");exit(4)}
 app.run()
 `;
+// Give WebKit a new client for this measurement, without clearing any
+// system or user caches. The second launch reuses the same hidden client.
+async function freshClient(folder){
+  const bundle=resolve(folder,'StudioProbe.app'),source=resolve(folder,'probe.swift');
+  const bin=resolve(bundle,'Contents/MacOS');
+  await mkdir(bin,{recursive:true});
+  await writeFile(source,swift);
+  await writeFile(resolve(bundle,'Contents/Info.plist'),`<plist version="1.0"><dict>
+    <key>CFBundleExecutable</key><string>StudioProbe</string>
+    <key>CFBundleIdentifier</key><string>app.folio.probe.${randomUUID()}</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSBackgroundOnly</key><true/>
+    <key>NSHighResolutionCapable</key><true/>
+  </dict></plist>`);
+  const executable=resolve(bin,'StudioProbe');
+  execFileSync('swiftc',[source,'-o',executable]);
+  execFileSync('codesign',['--force','--timestamp=none','--sign','-',bundle]);
+  return executable;
+}
+let probe;
 server.listen(0,'127.0.0.1');
 try{
   await once(server,'listening');
-  const child=spawn('swift',['-','http://127.0.0.1:'+server.address().port+'/'],{stdio:['pipe','inherit','inherit']});
-  child.stdin.end(swift);
+  const url='http://127.0.0.1:'+server.address().port+'/';
+  let child;
+  if(options.freshLaunch){
+    probe=await mkdtemp(resolve(tmpdir(),'folio-studio-probe-'));
+    child=spawn(await freshClient(probe),[url],{stdio:'inherit'});
+  }else{
+    child=spawn('swift',['-',url],{stdio:['pipe','inherit','inherit']});
+    child.stdin.end(swift);
+  }
   const [code]=await once(child,'exit');
   if(code!==0)throw Error('Studio regression failed');
-}finally{server.close();}
+}finally{
+  server.close();
+  if(probe)await rm(probe,{recursive:true,force:true});
+}

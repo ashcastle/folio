@@ -5,6 +5,8 @@ import * as shelf from './shelf';
 import {language,setLanguage} from '../ui-language';
 
 vi.mock('@tauri-apps/api/core',()=>({isTauri:()=>false}));
+const desktop=vi.hoisted(()=>({gpui:false}));
+vi.mock('../gpui',()=>({get inGpui(){return desktop.gpui;}}));
 vi.mock('./files',async importOriginal=>({
   ...await importOriginal<typeof import('./files')>(),
   loadPack:vi.fn(async()=>({packed:new ArrayBuffer(16),files:{}})),
@@ -86,6 +88,95 @@ it('keeps a slow 3D startup live and distinguishes it from a real engine error',
     await current.receive({type:'ready'});
     expect(stage.hidden).toBe(true);
   }finally{setLanguage(original,false);hidden.mockRestore();vi.useRealTimers();}
+});
+
+it('retries a failed Solid renderer on WebGL2 and sends the requested file only to the live frame',async()=>{
+  const file=new File(['model'],'기어.sc');
+  openStudio('solid',file);
+  const first=current,oldFrame=q<HTMLIFrameElement>('#studio iframe');
+  await first.receive({type:'connected'});
+  await first.receive({type:'failed',message:'Script error.'});
+  const fallback=current,frame=q<HTMLIFrameElement>('#studio iframe');
+  expect(fallback).not.toBe(first);
+  expect(first.close).toHaveBeenCalledOnce();
+  expect(oldFrame.isConnected).toBe(false);
+  expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
+  expect(new URL(frame.src).searchParams.has('webgl')).toBe(true);
+  await first.receive({type:'ready'});
+  expect(q('#studio-progress').hidden).toBe(false);
+  const sent=()=>fallback.postMessage.mock.calls.map(([data])=>data).filter(data=>data.op==='open');
+  await fallback.receive({type:'connected'});
+  await fallback.receive({type:'ready'});
+  await vi.waitFor(()=>expect(sent()).toHaveLength(1));
+  expect(sent()[0].file).toBe(file);
+  await fallback.receive({type:'reply',seq:sent()[0].seq,value:{confirmed:true}});
+  await vi.waitFor(()=>expect(q('#studio-filename').textContent).toBe(file.name));
+  expect(first.postMessage.mock.calls.some(([data])=>data.op==='open')).toBe(false);
+  // A later launch can skip the failed probe. If this device subsequently
+  // rejects WebGL as well, the next attempt should use automatic selection.
+  const launch=()=>{
+    q('#studio-new-tab').click();
+    q('#studio-choose [data-studio=solid]').click();
+    return new URL(q<HTMLIFrameElement>('#studio iframe:not([hidden])').src).searchParams;
+  };
+  expect(launch().has('webgl')).toBe(true);
+  await current.receive({type:'connected'});
+  await current.receive({type:'failed',message:'WebGL2 unavailable'});
+  expect(launch().has('webgl')).toBe(false);
+});
+
+it('stops after one Solid renderer retry and never replaces an initialized or dirty session',async()=>{
+  openStudio('solid');
+  const failed={type:'failed',message:'WebGPU device unavailable'};
+  await current.receive({type:'connected'});
+  await current.receive(failed);
+  await current.receive({type:'connected'});
+  await current.receive(failed);
+  expect(loadPack).toHaveBeenCalledTimes(2);
+  expect(q('#studio-progress').classList.contains('failed')).toBe(true);
+  q('#studio-progress button').click();
+  const live=current;
+  await live.receive({type:'connected'});
+  await live.receive({type:'ready'});
+  await live.receive({type:'dirty',dirty:true});
+  await live.receive(failed);
+  expect(current).toBe(live);
+  expect(live.close).not.toHaveBeenCalled();
+  expect(q('#studio-progress').classList.contains('failed')).toBe(true);
+});
+
+it('keeps a parked Solid bootstrap failure isolated from the current tab',async()=>{
+  openStudio('solid');
+  const parked=current,surface=q<HTMLIFrameElement>('#studio iframe');
+  await parked.receive({type:'connected'});
+  q('#studio-new-tab').click();
+  await parked.receive({type:'failed',message:'Script error.'});
+  expect(loadPack).toHaveBeenCalledOnce();
+  expect(surface.hidden&&surface.isConnected&&surface.inert).toBe(true);
+  q('[role=tab][data-tool=solid]').click();
+  q('#studio-progress button').click();
+  expect(loadPack).toHaveBeenCalledTimes(2);
+  expect(new URL(q<HTMLIFrameElement>('#studio iframe').src).searchParams.has('webgl')).toBe(true);
+});
+
+it.each([
+  ['cad','Script error.',false],
+  ['solid','Invalid WebAssembly payload',false],
+  ['solid','WebGPU device unavailable',true],
+] as const)('leaves %s in place after %s when a renderer retry is unsafe or irrelevant',async(id,message,pending)=>{
+  openStudio(id);
+  const first=current;
+  await first.receive({type:'connected'});
+  if(pending)await first.receive({type:'input-pending'});
+  await first.receive({type:'failed',message});
+  expect(current).toBe(first);
+  expect(loadPack).toHaveBeenCalledOnce();
+  expect(q('#studio-progress').classList.contains('failed')).toBe(true);
+  if(pending){
+    q('#studio-progress button').click();
+    expect(q<HTMLDialogElement>('#studio-confirm').open).toBe(true);
+    expect(first.close).not.toHaveBeenCalled();
+  }
 });
 
 it('can leave a failed tab if a download stopped before producing bytes',async()=>{
@@ -271,6 +362,22 @@ it('does not open another close prompt while a queued cancel is still in transit
   expect(prompt.open).toBe(true);
   prompt.close('leave');
   expect(q('#studio')).toBeNull();
+});
+
+it.each([
+  ['ko',true,'저장됨'],['ko',false,'다운로드 요청됨'],
+  ['en',true,'saved'],['en',false,'download requested'],
+] as const)('reports the completed Studio file action in %s (GPUI %s)',async(lang,gpui,expected)=>{
+  const original=language();
+  desktop.gpui=gpui;
+  try{
+    setLanguage(lang,false);
+    vi.mocked(writeFile).mockResolvedValueOnce('model.obj');
+    openStudio('solid');
+    await current.receive({type:'ready'});
+    await current.receive({type:'save',name:'model.obj',bytes:new ArrayBuffer(16)});
+    await vi.waitFor(()=>expect(q('#studio-status').textContent).toContain(expected));
+  }finally{desktop.gpui=false;setLanguage(original,false);}
 });
 
 it('keeps cancelled bytes for retry after the engine has cleared its dirty flag',async()=>{

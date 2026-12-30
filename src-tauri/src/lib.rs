@@ -47,11 +47,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
-use tauri::{Emitter, Manager};
+use tauri::{Emitter, Manager, Url};
 #[cfg(any(test, not(target_os = "android")))]
 use tauri_plugin_dialog::DialogExt;
 
-const MAX_DOCUMENT_BYTES: usize = 32 * 1024 * 1024;
+use native_conversion::MAX_DOCUMENT_BYTES;
 #[tauri::command]
 async fn leave_android_editor(app: tauri::AppHandle) -> Result<(), String> {
     #[cfg(target_os = "android")]
@@ -623,18 +623,10 @@ fn validate_document_bytes(bytes: &[u8], format: DocumentFormat) -> Result<(), S
         {
             Ok(())
         }
-        DocumentFormat::Docx | DocumentFormat::Hwpx | DocumentFormat::Odt
-            if bytes.starts_with(b"PK\x03\x04") =>
-        {
-            Ok(())
+        DocumentFormat::Docx | DocumentFormat::Hwpx if bytes.starts_with(b"PK\x03\x04") => Ok(()),
+        DocumentFormat::Doc | DocumentFormat::Rtf | DocumentFormat::Odt => {
+            document_import::validate_input(bytes, format.extension())
         }
-        DocumentFormat::Doc
-            if bytes.starts_with(&[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])
-                || document_import::is_rtf_input(bytes) =>
-        {
-            Ok(())
-        }
-        DocumentFormat::Rtf if document_import::is_rtf_input(bytes) => Ok(()),
         DocumentFormat::Hwp if bytes.len() >= 158 && bytes.starts_with(HWP3_SIGNATURE) => {
             if bytes[126..128] != [0, 0] {
                 Err("암호로 보호된 HWP 문서는 편집할 수 없습니다.".to_string())

@@ -15,8 +15,14 @@ test('all README translations link to one another and offer the same runnable co
   for (const name of readmes) {
     const markdown = await readFile(resolve(root, name), 'utf8');
     const doc = JSDOM.fragment(marked.parse(markdown));
-    const switches = [...doc.querySelectorAll('p:first-of-type a')].map(a => a.getAttribute('href'));
+    // Only the introductory paragraph is the language switcher. The first
+    // paragraph inside the release note links to the current GPUI build.
+    const switches = [...doc.querySelector('p').querySelectorAll('a')].map(a => a.getAttribute('href'));
     assert.deepEqual(switches, readmes.filter(other => other !== name), name);
+    const notice = doc.querySelector('blockquote');
+    assert.match(notice.textContent, /Tauri/, name);
+    assert.match(notice.querySelector('a[href="docs/native.md"]').textContent, /GPUI/, name);
+    assert.equal(notice.querySelector('code').textContent, 'npm run desktop', name);
     assert.deepEqual([...doc.querySelectorAll('pre code')].map(el => el.textContent.trim()), commands, name);
     const [downloads, formats] = doc.querySelectorAll('table');
     assert.match(formats.textContent, /HWPX/, name);

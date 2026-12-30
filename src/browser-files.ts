@@ -1,3 +1,4 @@
+import {inGpui, gpuiSave} from './gpui';
 import { documentFormat, DOCUMENT_MIME, MAX_DOCUMENT_BYTES, OPEN_DOCUMENT_FORMATS, isImportFormat, isSpreadsheetFormat, isPresentationImportFormat, type OpenDocumentFormat } from './document-format';
 /** Narrow File System Access types, without requiring experimental lib.dom declarations. */
 export interface BrowserWritableFile {
@@ -19,7 +20,7 @@ interface PickerHost {
 }
 
 export type OpenedBrowserFile = { bytes: Uint8Array; name: string; handle: BrowserFileHandle }
-export type SavedBrowserFile = { name: string; handle: BrowserFileHandle }
+export type SavedBrowserFile = { name: string; handle: BrowserFileHandle | null }
 export type BrowserSaveOptions = { handle?: BrowserFileHandle | null; saveAs?: boolean; suggestedName?: string }
 
 export class BrowserFileAccessUnsupportedError extends Error {
@@ -34,7 +35,7 @@ const types = (format?: OpenDocumentFormat): PickerType[] => (format ? [format] 
 const cancelled = (error: unknown) => !!error && typeof error === 'object' && 'name' in error && error.name === 'AbortError'
 
 export function supportsOpenFilePicker(): boolean { return typeof host().showOpenFilePicker === 'function' }
-export function supportsSaveFilePicker(): boolean { return typeof host().showSaveFilePicker === 'function' }
+export function supportsSaveFilePicker(): boolean { return inGpui || typeof host().showSaveFilePicker === 'function' }
 
 /** Returns null only when the picker was cancelled. Permission and read errors propagate. */
 export async function openBrowserFile(): Promise<OpenedBrowserFile | null> {
@@ -66,6 +67,10 @@ export async function saveBrowserFile(
   data: Uint8Array | (() => Promise<Uint8Array>),
   options: BrowserSaveOptions = {},
 ): Promise<SavedBrowserFile | null> {
+  if (inGpui) {
+    const name = await gpuiSave(suggestedName(options.suggestedName), typeof data === 'function' ? await data() : data)
+    return name ? {name, handle:null} : null
+  }
   let handle = options.saveAs ? undefined : options.handle ?? undefined
   if (!handle) {
     const browser = host()

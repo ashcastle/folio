@@ -1,3 +1,4 @@
+import {inGpui, gpuiSave} from '../gpui';
 import {invoke, isTauri} from '@tauri-apps/api/core';
 import type {Tool} from './catalog';
 export const limit=512*1024*1024;
@@ -11,6 +12,7 @@ export function fileName(input:string) {
 export async function writeFile(file:Output):Promise<string|null> {
   const name=fileName(file.name);
   if (!file.bytes.byteLength||file.bytes.byteLength>limit)throw Error('저장할 파일은 512MB 이하여야 합니다.');
+  if (inGpui) return gpuiSave(name,new Uint8Array(file.bytes));
   if (isTauri()) {
     const encoded=btoa(String.fromCharCode(...new TextEncoder().encode(name)));
     return invoke<string|null>('studio_save',file.bytes,{headers:{'x-officer-name':encoded}});

@@ -1,3 +1,4 @@
+import {inGpui, gpuiSave, notifyGpui} from './gpui';
 import {notice as uiNotice,bindControls,bindRegionNames,language,label as uiLabel,localizeControls} from './ui-language';
 import { installLegalNotices } from './legal-notices';
 import { hasStudio, isAndroid, installMobileLayout } from './platform';
@@ -614,6 +615,7 @@ async function downloadCopy(){
   if(loading||saving||picking||deferForImages())return;
   const currentName=fileName,currentFormat=fileFormat;
   const bytes=await copyDocumentBytes(currentFormat);
+  if(inGpui){await gpuiSave(currentName,bytes);return;}
   const url=URL.createObjectURL(new Blob([bytes.slice().buffer],{type:DOCUMENT_MIME[currentFormat]}));
   const link=document.createElement('a');link.href=url;link.download=currentName;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   toast('현재 내용의 사본을 다운로드했습니다. 원본 저장 위치와 수정 상태는 유지됩니다.');
@@ -1852,6 +1854,7 @@ async function leaveDocument(destination:'home'|'quit'|'external',studioApproved
       startupSession.home();
     }
     else if(destination==='external')await invoke('leave_android_editor');
+    else if(inGpui)await notifyGpui('closed');
     else await getCurrentWindow().destroy();
   }catch(error){
     closing=false;app.inert=false;dirty=wasDirty||dirty;

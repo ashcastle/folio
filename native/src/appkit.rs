@@ -41,7 +41,7 @@ define_class!(
 fn frame() -> NSRect {
     NSRect::new(NSPoint::new(0., 0.), NSSize::new(690., 550.))
 }
-fn attach(view: &NSView, window: &mut Window, cx: &mut App) -> Result<NativeView> {
+pub(crate) fn attach(view: &NSView, window: &mut Window, cx: &mut App) -> Result<NativeView> {
     // SAFETY: The caller supplies a newly allocated detached NSView, on the
     // main thread, retained until after the corresponding NativeView drops.
     unsafe { NativeView::new(NonNull::from(view).cast(), window, cx) }
@@ -144,33 +144,75 @@ impl Text {
         self.locate(NSRange::new(0, 0));
     }
     pub fn layout(&self, layout: &Layout, size: f64) {
+        use objc2::runtime::AnyObject;
+        use objc2_app_kit::{NSFontAttributeName, NSForegroundColorAttributeName};
+        use objc2_foundation::{NSDictionary, NSMutableAttributedString};
+
+        // Stage the formatting off-view. Calling NSTextView twice per span
+        // repeatedly invalidates layout and selection for the entire preview.
+        let attributes = |font: &NSFont, rgb| {
+            let ink = color(rgb);
+            let values: [&AnyObject; 2] = [font, &ink];
+            // SAFETY: these are immutable AppKit attribute keys. Their values
+            // are respectively an NSFont and an NSColor, retained by the map.
+            let keys = unsafe { [NSFontAttributeName, NSForegroundColorAttributeName] };
+            NSDictionary::from_slices(&keys, &values)
+        };
         let visible = self._scroll.contentView().bounds().origin;
-        self.set_text(&layout.text, size, false, true);
-        self.input.setRichText(true);
-        self.input.setTextContainerInset(NSSize::new(32., 27.));
+        // SAFETY: the text view owns its storage on the main thread.
+        let Some(storage) = (unsafe { self.input.textStorage() }) else {
+            self.set_text(&layout.text, size, false, true);
+            return;
+        };
+        let base = attributes(&face("AppleSDGothicNeo-Regular", size), 0x12161d);
+        // SAFETY: all attributes are created by the typed helper above.
+        let formatted = unsafe {
+            NSMutableAttributedString::initWithString_attributes(
+                NSMutableAttributedString::alloc(),
+                &NSString::from_str(&layout.text),
+                Some(&base),
+            )
+        };
+        let mut styles = std::collections::HashMap::new();
+        formatted.beginEditing();
         for mark in &layout.marks {
             let span = NSRange::new(mark.span.start, mark.span.len());
-            let (font, rgb) = match mark.face {
-                Face::Heading(n) => (
-                    NSFont::boldSystemFontOfSize(
-                        size * match n {
-                            1 => 1.8,
-                            2 => 1.45,
-                            _ => 1.15,
-                        },
+            let style = styles.entry(mark.face).or_insert_with(|| {
+                let (font, rgb) = match mark.face {
+                    Face::Heading(n) => (
+                        NSFont::boldSystemFontOfSize(
+                            size * match n {
+                                1 => 1.8,
+                                2 => 1.45,
+                                _ => 1.15,
+                            },
+                        ),
+                        0x103a79,
                     ),
-                    0x103a79,
-                ),
-                Face::Strong => (NSFont::boldSystemFontOfSize(size), 0x101827),
-                Face::Emphasis => (face("Georgia-Italic", size), 0x3d5271),
-                Face::Link => (face("AppleSDGothicNeo-Medium", size), 0x075abe),
-                Face::Quote => (face("AppleSDGothicNeo-Medium", size), 0x4c5b7e),
-                Face::Code => (face("Menlo", size * 0.92), 0x884118),
-                Face::Rule => (face("Menlo", size * 0.75), 0xbfc8d9),
-            };
-            self.input.setFont_range(&font, span);
-            self.input.setTextColor_range(Some(&color(rgb)), span);
+                    Face::Strong => (NSFont::boldSystemFontOfSize(size), 0x101827),
+                    Face::Emphasis => (face("Georgia-Italic", size), 0x3d5271),
+                    Face::Link => (face("AppleSDGothicNeo-Medium", size), 0x075abe),
+                    Face::Quote => (face("AppleSDGothicNeo-Medium", size), 0x4c5b7e),
+                    Face::Code => (face("Menlo", size * 0.92), 0x884118),
+                    Face::Rule => (face("Menlo", size * 0.75), 0xbfc8d9),
+                };
+                attributes(&font, rgb)
+            });
+            // SAFETY: markup::render builds UTF-16 spans over exactly this
+            // string. Apply in parser order to preserve nested formatting.
+            unsafe { formatted.addAttributes_range(style, span) };
         }
+        formatted.endEditing();
+        self.input.setEditable(false);
+        self.input.setRichText(true);
+        self.input.setTextContainerInset(NSSize::new(32., 27.));
+        // Clearing the previous runs first prevents AppKit from shifting
+        // every remaining range on each insertion into a styled document.
+        storage.beginEditing();
+        storage.deleteCharactersInRange(NSRange::new(0, storage.length()));
+        storage.setAttributedString(&formatted);
+        storage.endEditing();
+        self.input.ivars().history.removeAllActions();
         self.input.scrollPoint(visible);
     }
     pub fn focused(&self) -> bool {

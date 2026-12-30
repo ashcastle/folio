@@ -20,7 +20,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04, macos-15, windows-2025]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 90
     env:
       RUSTUP_TOOLCHAIN: '1.93.1'
       CARGO_PROFILE_DEV_DEBUG: '0'
@@ -38,13 +38,14 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - name: Install Linux WebKit and Tauri headers
+      - name: Install Linux GPUI and compatibility test dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev build-essential
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev build-essential pkg-config libfontconfig1-dev libxkbcommon-x11-dev libxkbcommon-dev libx11-xcb-dev libxcb-shape0-dev libxcb-xfixes0-dev libwayland-dev libegl-dev libgl-dev libvulkan1 mesa-vulkan-drivers
       - name: Prepare locked dependencies
         run: |
+          rustup toolchain install 1.100.0 --profile minimal --no-self-update
           rustup toolchain install 1.93.1 --profile minimal --no-self-update
           cargo fetch --locked --manifest-path src-tauri/Cargo.toml
           npm ci --no-audit --no-fund
@@ -52,8 +53,24 @@ jobs:
       - run: npm test -- --maxWorkers=2
       - run: npm run test:release
       - run: npm run release:check -- --source-only
-      - name: Link the desktop app with the built frontend
-        run: cargo build --locked --offline --manifest-path src-tauri/Cargo.toml --bin estimate-editor --features tauri/custom-protocol
+      - name: Build and test the GPUI desktop
+        env:
+          RUSTUP_TOOLCHAIN: '1.100.0'
+        run: |
+          node scripts/native-art.mjs --check
+          node scripts/python.mjs prepare-native.py
+          cargo build --locked --manifest-path native/Cargo.toml --bin folio-desktop
+          cargo test --locked --manifest-path native/Cargo.toml --features visual-tests -- --test-threads=2
+      - name: Check both GPUI frontends
+        if: runner.os == 'macOS'
+        env:
+          RUSTUP_TOOLCHAIN: '1.100.0'
+        run: |
+          rustup component add clippy rustfmt
+          cargo fmt --manifest-path native/Cargo.toml -- --check
+          cargo clippy --locked --manifest-path native/Cargo.toml --all-targets --features visual-tests --no-deps -- -D warnings
+          cargo clippy --locked --manifest-path native/Cargo.toml --all-targets --features portable-check,visual-tests --no-deps -- -D warnings
+          cargo test --manifest-path native/Cargo.toml --locked --features portable-check,visual-tests
       - name: Rust lints
         if: runner.os == 'macOS'
         run: |
@@ -64,7 +81,7 @@ jobs:
           cargo fetch --locked --manifest-path cli/print/Cargo.toml
           cargo clippy --locked --offline --manifest-path cli/print/Cargo.toml --all-targets -- -D warnings
           cargo test --locked --offline --manifest-path cli/print/Cargo.toml --lib
-      - name: Native unit tests
+      - name: Android and compatibility backend unit tests
         run: cargo test --locked --offline --manifest-path src-tauri/Cargo.toml --lib -- --test-threads=2
       - name: Reproduce the source archive
         if: runner.os == 'Linux'

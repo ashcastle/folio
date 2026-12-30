@@ -12,6 +12,8 @@
 
 **[测试版 0.1.0-beta.1](https://github.com/ashcastle/folio/releases/tag/v0.1.0-beta.1)** 已包含文档编辑器和全部 17 款 Studio 创作工具。无需打开终端或安装开发工具。
 
+> 下方的 beta.1 安装包使用 Tauri。在 macOS、Windows 或 Linux 上运行 [GPUI 版本](docs/native.md)，请在当前源码目录执行 `npm run desktop`。使用原生 3D 设计窗口需要安装 Studio 资源包。
+
 | 系统 | 下载 | 安装方法 |
 | --- | --- | --- |
 | macOS · Apple 芯片和 Intel | [**Mac 版 DMG**](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-macOS-universal.dmg) | 打开磁盘映像，将 **Folio** 拖入**应用程序**文件夹。 |
@@ -64,13 +66,13 @@ npm start
 
 ### 运行桌面应用
 
-在 Node.js 的基础上，安装 Git、Python 3.12 或更高版本、Rust 1.93.1 和[适用于当前系统的 Tauri 构建工具](https://v2.tauri.app/start/prerequisites/)。在同一文件夹中运行以下命令。
+在 macOS、Windows 或 Linux 上构建 GPUI 桌面应用还需要 Git、Python 3.12 或更高版本、Rust 1.100.0 和[对应系统的构建工具](docs/native.md)。在同一目录中运行以下命令。
 
 ```sh
 npm run desktop
 ```
 
-该命令会下载锁定版本的 Rust 依赖，在新解压的源码目录中安装 npm 依赖，然后以开发模式启动 Tauri 应用。如需指定 Python 解释器路径，请设置 `OFFICER_PYTHON`。首次编译桌面应用比启动浏览器预览耗时更长。
+在新目录中会自动安装 npm 依赖。首次运行时会编译 Rust 代码，以后只要源代码和引擎未发生变化，就会直接启动已构建的应用。可用 `OFFICER_PYTHON` 指定 Python 路径。
 
 [构建和测试命令（英文）](docs/guide.en.md#build-the-document-editors) · [各平台验证结果（英文）](docs/verification.en.md) · [Linux（英文）](docs/linux-verification.md) · [Android 构建（韩文）](docs/android.md)
 

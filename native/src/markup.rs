@@ -2,7 +2,7 @@
 //! offsets, including for Hangul, supplementary characters and combining marks.
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use std::ops::Range;
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Face {
     Heading(u8),
     Strong,

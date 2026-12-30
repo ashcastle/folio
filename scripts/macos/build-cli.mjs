@@ -8,6 +8,7 @@ import {mkdir,readFile,writeFile,mkdtemp,rm,copyFile,chmod} from 'node:fs/promis
 import {constants} from 'node:fs';
 import {gzipSync} from 'node:zlib';
 import {tmpdir} from 'node:os';
+import {installedStudio} from '../studio-variants.mjs';
 import {root,digest} from '../studio-pins.mjs';
 import {verifyStudioSources} from '../studio-sources.mjs';
 
@@ -20,8 +21,8 @@ const dir=await mkdtemp(join(tmpdir(),'officer-cli-'));
 const write=(name,data)=>writeFile(join(dir,name),data);
 const run=(exe,...args)=>execFileSync(exe,args,{stdio:'inherit'});
 const engines=['word','grid','deck','photo','cad','solid','vector'];
-const manifest=JSON.parse(await readFile('vendor/studio.json','utf8'));
-const version=JSON.parse(await readFile('src-tauri/tauri.conf.json','utf8')).bundle.macOS.bundleVersion;
+const {manifest}=await installedStudio();
+const version=JSON.parse(await readFile('package.json','utf8')).desktopBuild;
 try {
   await verifyStudioSources();
   const rhwpInputs=JSON.parse(await readFile('vendor/rhwp/source/manifest.json','utf8'));

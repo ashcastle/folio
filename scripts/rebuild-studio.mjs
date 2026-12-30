@@ -5,6 +5,7 @@ import {execFileSync} from 'node:child_process';
 import {cp,mkdir,stat,writeFile,readFile,rename} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {pins,expected,backported,integratedChrome,digest,engineStamp,root} from './studio-pins.mjs';
+import {checkStudioBuild} from './studio-variants.mjs';
 import {releaseEnvironment} from './macos/release-env.mjs';
 
 const [mode,scratch,...selected]=process.argv.slice(2);
@@ -12,6 +13,7 @@ if(!['--check','--prepare','--build','--compile'].includes(mode)||!scratch)throw
 const work=resolve(scratch),repos=join(work,'repos');
 const tools=selected.length?selected:expected;
 if(!tools.every(n=>expected.includes(n))||new Set(tools).size!==tools.length)throw Error('Expected distinct engine names from engines/studio/sources.json');
+if(mode==='--build')await checkStudioBuild(tools);
 const env=releaseEnvironment({
   ...process.env,RUSTUP_TOOLCHAIN:'1.100.0',CARGO_PROFILE_RELEASE_OPT_LEVEL:'s',
   CARGO_PROFILE_RELEASE_CODEGEN_UNITS:'16',CARGO_PROFILE_RELEASE_DEBUG:'0',
@@ -22,6 +24,9 @@ const env=releaseEnvironment({
 for(const k of ['CRAFT_I18N_DIR','CRAFT_I18N_REQUIRED','CRAFT_FONTS_DIR','CRAFT_FONTS_REQUIRED'])delete env[k];
 const capture=(exe,...args)=>execFileSync(exe,args,{encoding:'utf8',env}).trim();
 const run=(exe,args,options={})=>execFileSync(exe,args,{cwd:root,stdio:'inherit',env,...options});
+// Keep Python and the host-side lighting generator under the same pinned environment.
+const python=env.OFFICER_PYTHON||(process.platform==='win32'?'python':'python3');
+const patch=(name,...args)=>run(python,['-X','utf8','-B',join(root,'engines/studio',name),...args]);
 const binaryen=process.env.WASM_OPT||join(work,'binaryen-version_134.a/bin/wasm-opt');
 // Preparing native tests applies the same reviewed source changes without compiling WASM.
 if(mode!=='--prepare'){
@@ -63,7 +68,9 @@ for(const id of tools){
     }
     if(!env.AR_wasm32_unknown_unknown&&!env['AR_wasm32-unknown-unknown']&&!env.TARGET_AR){
       const local=cc.endsWith('/clang')?[cc.slice(0,-5)+'llvm-ar']:[];
-      const ar=[...local,...llvm.map(dir=>dir+'llvm-ar'),'llvm-ar'].find(bin=>{
+      // rustup's llvm-tools-preview also supplies a matching archiver.
+      const rustAr=join(capture('rustc','--print','target-libdir'),'..','bin','llvm-ar');
+      const ar=[...local,...llvm.map(dir=>dir+'llvm-ar'),rustAr,'llvm-ar'].find(bin=>{
         try{return /\bLLVM\b/i.test(capture(bin,'--version'));}catch{return false;}
       });
       if(ar)extra.AR_wasm32_unknown_unknown=ar;
@@ -99,15 +106,25 @@ for(const {id,pin,repo,adapter,extra,profile,source,target,pkg,bindgen} of plan)
   // Backports include the native regression cases. Apply to the exact pin,
   // before any Folio-specific command or window integration alters the context.
   if(backported.includes(id))run('git',['apply','--whitespace=error',join(root,'engines/studio/backports',id+'.patch')],{cwd:repo});
-  run('python3',['-B',join(root,'engines/studio',adapter),id,repo]);
-  if(['word','pdf','grid'].includes(id))run('python3',['-B',join(root,'engines/studio/office-ui.py'),id,repo]);
-  if(id==='word'||id==='deck')run('python3',['-B',join(root,'engines/studio/'+id+'-shape.py'),repo]);
-  if(id==='solid')run('python3',['-B',join(root,'engines/studio/solid-web.py'),repo]);
-  if(id==='deck')run('python3',['-B',join(root,'engines/studio/deck-panels.py'),repo]);
-  if(pin.panels)run('python3',['-B',join(root,'engines/studio/panels.py'),id,repo]);
-  if(integratedChrome.includes(id))run('python3',['-B',join(root,'engines/studio/shell.py'),id,repo]);
-  if(id==='solid')run('python3',['-B',join(root,'engines/studio/solid-icons.py'),repo]);
-  if(pin.dwg)run('python3',['-B',join(root,'engines/studio/cad-dwg.py'),repo,join(repos,'dwg')]);
+  patch(adapter,id,repo);
+  if(['word','pdf','grid'].includes(id))patch('office-ui.py',id,repo);
+  if(id==='word'||id==='deck')patch(id+'-shape.py',repo);
+  if(id==='solid'){
+    patch('solid-web.py',repo);
+    patch('solid-pipelines/apply.py',repo);
+    patch('solid-pipelines/bake.py',repo);
+    patch('solid-web-oit.py',repo);
+  }
+  if(id==='texture'){
+    patch('texture-pipelines/apply.py',repo);
+    patch('texture-icons.py',repo);
+  }
+  if(id==='effect'||id==='film')patch(id+'-pipelines/apply.py',repo);
+  if(id==='deck')patch('deck-panels.py',repo);
+  if(pin.panels)patch('panels.py',id,repo);
+  if(integratedChrome.includes(id))patch('shell.py',id,repo);
+  if(id==='solid')patch('solid-icons.py',repo);
+  if(pin.dwg)patch('cad-dwg.py',repo,join(repos,'dwg'));
   if(pin.pkcs7){
     // A second manifest in the same revision pins the same dependency to a
     // pre-release. Apply both dependency updates to the isolated build only.

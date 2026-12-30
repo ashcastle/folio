@@ -3,6 +3,9 @@ use gpui::{App, KeyBinding, Menu, MenuItem, NativeView, WindowHandle, actions};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Op {
+    Home,
+    Tool(&'static str),
+    DropWorkspace,
     New(Kind),
     Open,
     Save,
@@ -47,6 +50,7 @@ macro_rules! commands{
 }
 
 commands!(
+    HomeScreen:"cmd-shift-h"=>Op::Home,Tools:"cmd-shift-p"=>Op::Tool("chooser"),
     NewText:"cmd-n"=>Op::New(Kind::Text),NewTab:"cmd-t"=>Op::New(Kind::Markdown),
     Open:"cmd-o"=>Op::Open,Save:"cmd-s"=>Op::Save,SaveAs:"cmd-shift-s"=>Op::SaveAs,
     Print:"cmd-p"=>Op::Print,Close:"cmd-w"=>Op::Close,Quit:"cmd-q"=>Op::Quit,
@@ -90,6 +94,8 @@ fn menus(cx: &mut App) {
             MenuItem::action("Folio 종료", Quit),
         ]),
         Menu::new("파일").items([
+            MenuItem::action("시작 화면", HomeScreen),
+            MenuItem::action("창작 도구", Tools),
             MenuItem::action("새 텍스트 파일", NewText),
             MenuItem::action("새 Markdown 문서", NewTab),
             MenuItem::action("열기…", Open),
@@ -127,4 +133,12 @@ fn menus(cx: &mut App) {
             MenuItem::action("이전 항목", PreviousItem),
         ]),
     ]);
+}
+
+// Editor-specific shortcuts (including Cmd+S) belong to the active engine.
+pub fn reserve_workspace(view: &NativeView) {
+    view.reserve_action::<Quit>();
+    view.reserve_action::<HomeScreen>();
+    view.reserve_action::<Next>();
+    view.reserve_action::<Previous>();
 }

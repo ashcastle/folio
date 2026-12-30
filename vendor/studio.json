@@ -80,14 +80,14 @@
     "vendor/studio/vector.ofw": "8b88d028979ec75fd324c2ab4e1658a149dac6e3e47a9fc26281dc81a5e995f4",
     "vendor/studio/fig.ofw": "eb06ba9a2790898fafaf2a77a32fdf5223ffbbd0c92a7dc5dd093bc4f4a75eae",
     "vendor/studio/design.ofw": "d1561e1489f798ad87d995362ebae4dac18548e7cded5bf6a349b8a773ae021a",
-    "vendor/studio/film.ofw": "3268345d9936525cef36653550337c21040f772891176884f15bd4b22a549733",
+    "vendor/studio/film.ofw": "42073d1dbe1aef39b472ba12c5c311a7955e28a093ffa7311c2589de87cb72de",
     "vendor/studio/ani.ofw": "1e47b72d2fae3b13db4599f0273d19ed693ea4c7a515f0ca12f24eed1b3ce638",
-    "vendor/studio/effect.ofw": "307a45a2fdb345f7c31cf11f10130b7b10e71b60735a9e93b6d54d73ac34b8d8",
+    "vendor/studio/effect.ofw": "0d38aae6de1b1df7526771b1c186921cb73b1f95ef4663f3ba08b0cc2eda56ef",
     "vendor/studio/sound.ofw": "17c87e28cf44c25a3ab69137b0d1f9e273a962106cea450a23cf10fa6f5ddec6",
     "vendor/studio/cad.ofw": "560b3edfacd0a4dd5916f801e5912b5c40406c6ad0384edf10fb6ea9f0e26912",
-    "vendor/studio/solid.ofw": "f4ed9201f6591e9bcf1ea089f5222ad926309deb8b179eda5d8e3f517af934f3",
+    "vendor/studio/solid.ofw": "372f0fa83b56f2219af1496b1a57e5596f8850ccc4b5cd5f3cb035355fd68b44",
     "vendor/studio/material.ofw": "c9252afc7a545e4322b2f1570a1cd4bbc983a326abcc12cceaa41971351621b8",
-    "vendor/studio/texture.ofw": "1c1c5ad2f4ae90c974d7552abdc574264cea45f18e47751663f2dd2bd577fed4",
+    "vendor/studio/texture.ofw": "fe5bd77fba93d92237070ef9bca93803982d07339191ed2eabc643a490c345b5",
     "vendor/studio/grid.ofw": "ba82e0075ee6b901718eeb7c27b0a91e65e1b64837262797ba6052f04ce53a88",
     "vendor/studio/deck.ofw": "e27df4d085fb4f6584f084c571c11a2234780f715c1455d7b63a2bbfce11cf4c",
     "vendor/studio/word.ofw": "89495ed0c50ada1d646be0b689ec7b7ccff68b18484fe0b3ba331b28c8d9578d",
@@ -114,26 +114,26 @@
     "texture": {
       "version": "0.7.4",
       "revision": "a05b554834badcc130d277a89924712728eb3d25",
-      "inputs": "5b8c376973e8e6d8dd14a41cdb99536d6c7fe064a67824a3d188a2c759c11728",
+      "inputs": "684dce8ecfc4556870176425c52e2f92b696a9f792ca01907758c5c44005a658",
       "abi": "officerCall",
-      "wasm": "08f657297652635af1b3fb8b9da95456c1d2b22d428b408b20bcfda4615fc0ca",
-      "bytes": 42993636
+      "wasm": "2bda5ce3ca292ce80858c36a2cbc5cdf2e458fa6d7c075b4091c7f47691a4be8",
+      "bytes": 43001189
     },
     "solid": {
       "version": "0.71.0",
       "revision": "b294063f26b7ab30f7e0ca9e6365f7a8d9397359",
-      "inputs": "573383a7dc670e8261d61fab2a932d6f58621f08cdd55bd625f06e4c87dcff63",
+      "inputs": "8c8e370d0096ef33eb7cb8501d3a69e623735076ec260bfd4ab59527340170d5",
       "abi": "officerExport",
-      "wasm": "93ea18488a0243fbb8aac08d0b29e1e5c26d5c23b72c33b3c883f530540d45c6",
-      "bytes": 283057758
+      "wasm": "82bbf8951d4bba3218a37d1d008c80372d9c5b82469f575a35cdc333358590cb",
+      "bytes": 283868993
     },
     "film": {
       "version": "0.21.1",
       "revision": "5a1dcee991cd920338c7fa9eb81d4581a9d2da61",
-      "inputs": "db8dcf6fecdd6a5fa29ba5b849693e1b376cdf8b2e285196163b0656aab0f144",
+      "inputs": "58ec2fa29da0e9e6f23afe58cf676e682d0428eaba6865945708010d88e26514",
       "abi": "officerSnapshot",
-      "wasm": "ef0fd445d03ad740c270da577326071b60ac26865e5c9972f0072ad15b3163d9",
-      "bytes": 71460052
+      "wasm": "3d9817e81ab159cee20b5dfe5d56485a398e7326956399734418fd185301d4e3",
+      "bytes": 71466766
     },
     "cad": {
       "version": "0.22.1",
@@ -146,10 +146,10 @@
     "effect": {
       "version": "0.27.1",
       "revision": "dfa38e9280a9ca421931f1f651d6f3b1c2763ef2",
-      "inputs": "073fd3b5ab09b9099150964effe26cdc83cc7171ee6aeaead11a2b7b28f5d788",
+      "inputs": "c9d3b6224802faf504adc281fcfc13112a6b1dce1b5ceaa0daf31c6ab161b55a",
       "abi": "officerSnapshot",
-      "wasm": "3f0b7a09eab0641a774e11af6c3d23298f91ea8e7288b5946a27521176d097c0",
-      "bytes": 66795580
+      "wasm": "67b2ac189ab572c6245aa64ad3e6776473dbb30146704b5a0fcc681fbb3259e1",
+      "bytes": 66791330
     },
     "ani": {
       "version": "0.4.0",

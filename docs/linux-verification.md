@@ -1,5 +1,7 @@
 # Rechecking Folio on Linux
 
+> The desktop results below cover the beta.1 Tauri host. Use the [GPUI desktop instructions](native.md) for current builds. The standalone engine tests remain separate.
+
 [Verification guide](verification.en.md) · [검수 현황과 다음 작업](verification-status.md) · [Build sources](../engines/studio/README.md)
 
 Two separate checks cover different parts of Folio. The native run builds the pinned editor crates and replays a fixed selection of Rust tests. The desktop run drives the Linux Folio executable through X11 and WebKitGTK. A passing Rust test cannot establish that the packaged WebAssembly editor painted a usable window.

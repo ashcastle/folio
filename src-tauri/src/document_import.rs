@@ -1,7 +1,6 @@
-use crate::{validate_document_bytes, DocumentFormat};
-
-#[cfg(any(target_os = "macos", test))]
-mod legacy;
+#[cfg(any(target_os = "macos", test, not(folio_tauri)))]
+#[path = "document_import/legacy.rs"]
+pub(crate) mod legacy;
 
 #[derive(serde::Serialize)]
 pub(crate) struct DocumentImportResult {
@@ -12,6 +11,7 @@ pub(crate) struct DocumentImportResult {
 /// Match the browser's UTF-8/CP949 fallback without interpreting legacy Korean
 /// bytes as UTF-8. UTF-16 is accepted only with a BOM or the HTML/XML marker
 /// recognized by the frontend; malformed code units and binary NULs are rejected.
+#[cfg(folio_tauri)]
 pub(super) fn utf16_payload(bytes: &[u8]) -> Option<(&[u8], bool)> {
     if bytes.starts_with(&[0xff, 0xfe]) {
         Some((&bytes[2..], true))
@@ -26,6 +26,7 @@ pub(super) fn utf16_payload(bytes: &[u8]) -> Option<(&[u8], bool)> {
     }
 }
 
+#[cfg(folio_tauri)]
 pub(super) fn valid_byte_text(bytes: &[u8]) -> bool {
     // Bytes >= 0x80 may belong to CP949/EUC-KR. The frontend owns decoding.
     // A fixed-size reduction gives LLVM an independent, vectorizable loop.
@@ -40,11 +41,13 @@ pub(super) fn valid_byte_text(bytes: &[u8]) -> bool {
 
 /// Validate aligned UTF-16 blocks without materializing a second copy. The
 /// only state carried to the next block is a pending high surrogate.
+#[cfg(folio_tauri)]
 pub(super) struct Utf16Text {
     little: bool,
     needs_low: bool,
 }
 
+#[cfg(folio_tauri)]
 impl Utf16Text {
     pub(super) fn new(little: bool) -> Self {
         Self {
@@ -100,6 +103,7 @@ impl Utf16Text {
     }
 }
 
+#[cfg(folio_tauri)]
 pub(crate) fn is_text_input(bytes: &[u8]) -> bool {
     if let Some((payload, little_endian)) = utf16_payload(bytes) {
         let mut stream = Utf16Text::new(little_endian);
@@ -120,6 +124,7 @@ pub(crate) fn is_rtf_input(bytes: &[u8]) -> bool {
 /// Imports a byte copy only. LibreOffice Writer is preferred when installed;
 /// the system fallback reports its fidelity limits. Neither engine receives the
 /// source filename or overwrite capability, and callers save a new DOCX.
+#[cfg(folio_tauri)]
 #[tauri::command]
 pub(crate) async fn convert_document_import(
     bytes: Vec<u8>,
@@ -128,17 +133,35 @@ pub(crate) async fn convert_document_import(
     convert(&bytes, &format).await
 }
 
-pub(crate) async fn convert(bytes: &[u8], format: &str) -> Result<DocumentImportResult, String> {
-    let format = match format.to_ascii_lowercase().as_str() {
-        "doc" => DocumentFormat::Doc,
-        "rtf" => DocumentFormat::Rtf,
-        "odt" => DocumentFormat::Odt,
+pub(crate) fn validate_input(bytes: &[u8], format: &str) -> Result<(), String> {
+    if bytes.is_empty() {
+        return Err("빈 파일은 열 수 없습니다.".into());
+    }
+    if bytes.len() > crate::MAX_DOCUMENT_BYTES {
+        return Err("32 MB 이하의 문서 파일만 지원합니다.".into());
+    }
+    let matches = match format {
+        "doc" => {
+            bytes.starts_with(&[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])
+                || is_rtf_input(bytes)
+        }
+        "rtf" => is_rtf_input(bytes),
+        "odt" => bytes.starts_with(b"PK\x03\x04"),
         _ => return Err("DOC, RTF, ODT 파일만 DOCX로 가져올 수 있습니다.".into()),
     };
-    validate_document_bytes(bytes, format)?;
+    if matches {
+        Ok(())
+    } else {
+        Err(format!("파일 내용이 .{format} 형식과 일치하지 않습니다."))
+    }
+}
+
+pub(crate) async fn convert(bytes: &[u8], format: &str) -> Result<DocumentImportResult, String> {
+    let format = format.to_ascii_lowercase();
+    validate_input(bytes, &format)?;
     #[cfg(target_os = "macos")]
     {
-        native::convert(bytes, format).await
+        native::convert(bytes, &format).await
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -150,13 +173,13 @@ pub(crate) async fn convert(bytes: &[u8], format: &str) -> Result<DocumentImport
 mod native {
     use super::*;
     use crate::native_conversion::{libreoffice_available, native as converter, OutputKind};
-    #[cfg(test)]
+    #[cfg(all(test, folio_tauri))]
     use crate::{
         native_conversion::native::{wait as wait_for_conversion, ConversionProcess},
         MAX_DOCUMENT_BYTES,
     };
     use std::{fs, path::Path};
-    #[cfg(test)]
+    #[cfg(all(test, folio_tauri))]
     use std::{fs::File, process::Command, time::Duration};
 
     async fn run_textutil(
@@ -174,23 +197,23 @@ mod native {
 
     pub(super) async fn convert(
         bytes: &[u8],
-        format: DocumentFormat,
+        format: &str,
     ) -> Result<DocumentImportResult, String> {
         convert_with_engine(bytes, format, libreoffice_available()).await
     }
 
     async fn convert_with_engine(
         bytes: &[u8],
-        format: DocumentFormat,
+        format: &str,
         use_libreoffice: bool,
     ) -> Result<DocumentImportResult, String> {
         // Both engines are gated identically; a rejected input or failed Writer
         // conversion must never be retried through a less capable converter.
         legacy::preflight(bytes, format)?;
-        let input_format = if format == DocumentFormat::Doc && is_rtf_input(bytes) {
+        let input_format = if format == "doc" && is_rtf_input(bytes) {
             "rtf"
         } else {
-            format.extension()
+            format
         };
         if use_libreoffice {
             let bytes = converter::convert(bytes, input_format, OutputKind::Docx).await?;
@@ -213,7 +236,7 @@ mod native {
         })
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, folio_tauri))]
     mod tests {
         use super::*;
 
@@ -313,9 +336,7 @@ mod native {
         fn textutil_fallback_reports_loss_and_uses_the_same_protection_gate() {
             tauri::async_runtime::block_on(async {
                 let source = br"{\rtf1\ansi Fallback \u-10916?\u-20992?}";
-                let result = convert_with_engine(source, DocumentFormat::Rtf, false)
-                    .await
-                    .unwrap();
+                let result = convert_with_engine(source, "rtf", false).await.unwrap();
                 assert_eq!(result.warnings.len(), 1);
                 assert!(result.warnings[0].contains("표·그림·머리말"));
                 assert!(crate::is_zip_package(
@@ -325,11 +346,9 @@ mod native {
                 ));
                 for use_libreoffice in [false, true] {
                     let protected = br"{\rtf1\ansi\formprot Protected}";
-                    assert!(
-                        convert_with_engine(protected, DocumentFormat::Rtf, use_libreoffice)
-                            .await
-                            .is_err()
-                    );
+                    assert!(convert_with_engine(protected, "rtf", use_libreoffice)
+                        .await
+                        .is_err());
                 }
             });
         }
@@ -444,7 +463,7 @@ mod native {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, folio_tauri))]
 mod tests {
     use super::*;
 

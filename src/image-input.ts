@@ -1,4 +1,5 @@
 import { Extension, type Editor } from '@tiptap/core';
+import {encodeBase64} from './base64';
 import { Fragment, Slice } from '@tiptap/pm/model';
 import { Plugin, PluginKey, TextSelection, type Transaction } from '@tiptap/pm/state';
 import { closeHistory } from '@tiptap/pm/history';
@@ -60,9 +61,7 @@ function readFile(file: File, signal: AbortSignal): Promise<ArrayBuffer> {
   });
 }
 function dataUrl(bytes: Uint8Array, mime: string): string {
-  const chunks: string[] = [];
-  for (let offset = 0; offset < bytes.length; offset += 32768) chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + 32768)));
-  return `data:${mime};base64,${btoa(chunks.join(''))}`;
+  return `data:${mime};base64,${encodeBase64(bytes)}`;
 }
 function dimensions(src: string, signal: AbortSignal): Promise<{ width: number; height: number }> {
   return new Promise((resolve, reject) => {

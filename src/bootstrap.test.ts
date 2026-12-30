@@ -31,6 +31,29 @@ beforeEach(() => {
 afterEach(() => { dispose?.(); dispose = undefined; document.body.replaceChildren(); localStorage.removeItem('folio.ui.language'); });
 
 describe('lightweight first screen', () => {
+  it.each(['DOC','rtf','odt'])('opens a GPUI-validated %s copy with offline WordCraft',async extension=>{
+    const name='문서 사본.'+extension;
+    const url='/_file/a2f1d5bb-eef3-4123-88cf-00dde02bb790';
+    const request=new URLSearchParams({folio:'word',url,name});
+    const openStudio=vi.fn();
+    const source=new Blob(['approved snapshot']);
+    const fetch=vi.fn(async()=>({ok:true,blob:async()=>source}));
+    vi.doMock('./studio/workspace',()=>({openStudio}));
+    vi.stubGlobal('location',new URL('http://127.0.0.1:3445/#'+request));
+    vi.stubGlobal('fetch',fetch);
+    try{
+      await boot();
+      await vi.waitFor(()=>expect(openStudio).toHaveBeenCalledWith('word',expect.any(File)));
+      expect(fetch).toHaveBeenCalledExactlyOnceWith(url);
+      expect(openStudio.mock.calls[0][1]).toMatchObject({name,size:source.size});
+      expect(mocks.imported).not.toHaveBeenCalled();
+      expect(mocks.invoke).not.toHaveBeenCalled();
+    }finally{
+      vi.doUnmock('./studio/workspace');
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('폴더와 한글 파일명을 함께 찾고 키보드로 최근 문서를 열 수 있다',async()=>{
     mocks.native=true;
     const name='회의록.md'.normalize('NFD');

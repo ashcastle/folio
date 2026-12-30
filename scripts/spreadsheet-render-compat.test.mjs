@@ -1,6 +1,22 @@
 import {expect,it} from 'vitest';
-import {setScrolledTransform,cancelRemovedSelection,formulaHangul,preserveSheetComposition,focusedSheetRender,spreadsheetRenderCompat} from './spreadsheet-render-compat.mjs';
+import {setScrolledTransform,cancelRemovedSelection,formulaHangul,preserveSheetComposition,focusedSheetRender,spreadsheetRenderCompat,workbenchDelay} from './spreadsheet-render-compat.mjs';
 import {readFileSync} from 'node:fs';
+
+it('시트 본문과 렌더러가 모두 준비된 경우에만 첫 화면의 고정 대기를 생략한다',()=>{
+  const path='node_modules/@univerjs/ui/lib/es/index.js',source=readFileSync(path,'utf8');
+  const plugin=spreadsheetRenderCompat(),output=plugin.transform(source,path).code;
+  expect(output).toContain('}, workbenchDelay(contentElement, this._renderManagerService.getRenderAll()));');
+  expect(()=>plugin.transform(source.replace('this._changeRenderUnit(key, contentElement)','unknown()'),path)).toThrow('workbench mount');
+  const content={isConnected:true,clientWidth:800,clientHeight:600},renders=new Map();
+  expect(workbenchDelay(content,renders)).toBe(300);
+  renders.set('input',{unitId:'editor',isMainScene:false});
+  expect(workbenchDelay(content,renders)).toBe(300);
+  renders.set('book',{unitId:'book',isMainScene:true});
+  expect(workbenchDelay(content,renders)).toBe(0);
+  for(const hidden of [{isConnected:false},{clientWidth:0},{clientHeight:0}]){
+    expect(workbenchDelay({...content,...hidden},renders)).toBe(300);
+  }
+});
 
 it('터치 뒤 늦게 온 포커스도 실제로 누른 수식 입력줄 캔버스에 전달한다',()=>{
   const surface=()=>({id:'univer-doc-main-canvas'});

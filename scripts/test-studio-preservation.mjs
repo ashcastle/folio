@@ -6,13 +6,14 @@ import { join } from 'node:path'
 import { runInThisContext } from 'node:vm'
 import { strFromU8, strToU8, zipSync, unzipSync } from 'fflate'
 import { unpackStudio } from './studio-pack.mjs'
+import { installedStudio } from './studio-variants.mjs'
 import { digest } from './studio-pins.mjs'
 import { queryTableFixture } from '../spreadsheet/src/test-support/query-table.ts'
 
 globalThis.self = globalThis
 globalThis.officerHeadless = true
 globalThis.officerFont = new Uint8Array(readFileSync('public/studio/BIZUDPGothic-Regular.ttf'))
-const files = JSON.parse(readFileSync('vendor/studio.json','utf8')).files
+const {manifest:{files}} = await installedStudio(process.env.STUDIO_ENGINE_DIR)
 const open = (tool, type) => {
   const script = 'public/studio/'+tool+'.js'
   const pack = 'vendor/studio/'+tool+'.ofw'

@@ -1,8 +1,6 @@
-//! Validate legacy inputs before invoking a macOS conversion engine.
+//! Inspect legacy inputs before conversion, including offline WordCraft.
 use super::is_rtf_input;
-#[cfg(target_os = "macos")]
-use super::DocumentFormat;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", not(folio_tauri)))]
 use crate::native_conversion::preflight_odf;
 use crate::native_conversion::{
     bad, u16_at, u32_at, EXTERNAL, INVALID, MAX_ENTRIES, MAX_EXPANDED, PROTECTED,
@@ -227,7 +225,7 @@ fn check_rtf_field(bytes: &[u8]) -> Result<(), String> {
         if local || value[..end].starts_with(b"#") {
             return Ok(());
         }
-        let url = tauri::Url::parse(std::str::from_utf8(&value[..end]).map_err(|_| EXTERNAL)?)
+        let url = crate::Url::parse(std::str::from_utf8(&value[..end]).map_err(|_| EXTERNAL)?)
             .map_err(|_| EXTERNAL)?;
         return if matches!(url.scheme(), "https" | "http" | "mailto") {
             Ok(())
@@ -395,12 +393,12 @@ fn preflight_rtf(bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(target_os = "macos")]
-pub(super) fn preflight(bytes: &[u8], format: DocumentFormat) -> Result<(), String> {
+#[cfg(any(target_os = "macos", not(folio_tauri)))]
+pub(crate) fn preflight(bytes: &[u8], format: &str) -> Result<(), String> {
     match format {
-        DocumentFormat::Doc if !is_rtf_input(bytes) => preflight_doc(bytes),
-        DocumentFormat::Doc | DocumentFormat::Rtf => preflight_rtf(bytes),
-        DocumentFormat::Odt => preflight_odf(bytes, b"application/vnd.oasis.opendocument.text"),
+        "doc" if !is_rtf_input(bytes) => preflight_doc(bytes),
+        "doc" | "rtf" => preflight_rtf(bytes),
+        "odt" => preflight_odf(bytes, b"application/vnd.oasis.opendocument.text"),
         _ => bad(),
     }
 }

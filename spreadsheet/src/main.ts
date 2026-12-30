@@ -127,11 +127,6 @@ function assertAvailable(){if(opening)throw new Error('문서를 여는 중입�
 async function settle(){await commitCellEditing(univerAPI,workbook(),composing);await univerAPI.getFormula().onCalculationResultApplied(15000);}
 async function replace(data:Partial<IWorkbookData>){
   const started=performance.now(),phases:Record<string,number>={};
-  // Subscribe before creating the model: waiting after a paint misses a fast
-  // calculation and unnecessarily enters Univer's 500ms idle watchdog. On the
-  // very first document, sheet-scoped plugins register only during creation.
-  const calculated=univerAPI.getActiveWorkbook()?univerAPI.getFormula().onCalculationResultApplied(15000):undefined;
-  calculated?.catch(()=>{});
   let formulaBarReady=false;
   await replaceWorkbookAtomically(univerAPI,instances,history,data,async candidate=>{
     const renderManager=univer.__getInjector().get(IRenderManagerService);
@@ -152,7 +147,9 @@ async function replace(data:Partial<IWorkbookData>){
       selectionSubscribed=true;
     }
     syncTables(candidate);
-    const calculation=calculated??univerAPI.getFormula().onCalculationResultApplied(15000);
+    // The pinned formula session resolves immediately at idle. Wait after
+    // submitting this model so a previous workbook cannot satisfy the wait.
+    const calculation=univerAPI.getFormula().onCalculationResultApplied(15000);
     phases.create=Math.round(performance.now()-started);
     await Promise.all([
       calculation.then(()=>{phases.calculation=Math.round(performance.now()-started);}),
@@ -285,7 +282,7 @@ const bridge={
       if(applying)throw new Error('AI 변경안을 적용 중입니다. 잠시 후 저장하세요.');
       await settle();
     }
-    const current=revision;
+    const current=revision,name=fileName;
     let bytes:Uint8Array;
     try{
       bytes=sourceBytes&&!dirty?sourceBytes.slice():await exportSpreadsheet(structuredClone(workbook().save()));
@@ -294,7 +291,7 @@ const bridge={
       throw error;
     }
     if(!recovery)exported={bytes:bytes.slice(),revision:current};
-    return {bytes,revision:current,name:fileName};
+    return {bytes,revision:current,name};
   },
   notifySaved(savedRevision:number,name?:string){if(savedRevision!==revision||composing||pendingCellEdit())return false;dirty=false;if(name)fileName=name;if(exported?.revision===revision)sourceBytes=exported.bytes.slice();stateChanged();return true;},
   command,

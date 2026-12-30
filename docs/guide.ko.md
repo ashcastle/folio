@@ -69,7 +69,7 @@ AI는 선택 기능입니다. 실행하면 요청·문서 문맥·선택한 첨�
 
 ## 개발 실행
 
-Node.js 24.x(24.15.0 이상), Python 3.12 이상, Git, Rust 1.93.1과 [운영체제별 Tauri 빌드 도구](https://v2.tauri.app/start/prerequisites/)를 준비하세요. Python은 macOS·Linux에서 `python3`, Windows에서 `python`으로 실행합니다. 경로를 직접 지정하려면 `OFFICER_PYTHON`을 설정하세요.
+Node.js 24.x(24.15.0 이상), Python 3.12 이상, Git, Rust 1.100.0과 [운영체제별 GPUI 빌드 도구](native.md)를 준비하세요. Python은 macOS·Linux에서 `python3`, Windows에서 `python`으로 실행합니다. 경로를 직접 지정하려면 `OFFICER_PYTHON`을 설정하세요.
 
 프로젝트 최상위 폴더에서 아래 명령을 실행하세요. 압축 파일로 받았더라도 소스 검사에 `git`이 필요합니다. `npm run build`는 문서 편집기와 제3자 고지를 생성합니다. 고지 검사에서 Rust 의존성을 오프라인으로 조회하므로 먼저 `cargo fetch`를 실행합니다.
 
@@ -77,17 +77,15 @@ Node.js 24.x(24.15.0 이상), Python 3.12 이상, Git, Rust 1.93.1과 [운영체
 npm ci
 cargo fetch --locked --manifest-path src-tauri/Cargo.toml
 npm run build
-cargo build --locked --offline --manifest-path src-tauri/Cargo.toml --bin estimate-editor --features tauri/custom-protocol
+npm run build:desktop
 npm test -- --maxWorkers=2
-cargo test --locked --offline --manifest-path src-tauri/Cargo.toml --lib
+cargo test --locked --manifest-path native/Cargo.toml
 npm run test:release
 npm run release:check -- --source-only
 ```
 
-`cargo build`로 생성한 개발용 실행 파일은 기본 설정에서 Linux의 `./src-tauri/target/debug/estimate-editor` 또는 Windows의 `.\src-tauri\target\debug\estimate-editor.exe`입니다. 설치 프로그램은 만들지 않습니다.
-
-- 데스크톱 개발 앱은 `npm run tauri -- dev`로 실행합니다. Apple Silicon Mac이 주 개발 환경입니다.
-- Vite 개발 서버는 `npm run dev`로 실행합니다. 로컬 파일 접근, 일부 변환, 로그인과 시스템 인쇄 기능에는 데스크톱 앱이 필요합니다.
+- `npm run desktop`으로 GPUI 앱을 실행합니다. 빌드 결과는 기본적으로 `native/target/release/bundle`에 있습니다. 운영체제별 실행 파일과 설치 방법은 [데스크톱 빌드 안내](native.md)를 참조하세요.
+- `npm run dev`는 브라우저에서 편집기를 확인하는 Vite 개발 서버를 엽니다.
 - [Android 개발 빌드](android.md)는 문서 편집기 전용입니다. Windows·Linux는 [검증 범위](verification.md)를 먼저 확인하세요.
 - `npm run bench:rust`로 문서 열기와 저장, 파일 형식 검사, 로컬 AI 응답 처리 시간을 측정합니다. [측정 방법과 한계](verification.md#rust-성능-비교)를 확인하세요.
 
@@ -100,21 +98,16 @@ npm run studio:install -- /path/to/Folio-Studio-0.1.0-beta.1.zip
 npm run studio:verify
 ```
 
-**Windows·Linux 데스크톱**에서는 엔진을 추가한 뒤 실행 중인 앱을 닫고 아래 두 명령으로 화면과 실행 파일을 다시 빌드하세요. 빌드 시점에 엔진 17개가 있어야 앱에 창작 도구 명령이 포함됩니다. 빌드를 마치면 [개발 실행](#개발-실행)에 나온 경로에서 새 실행 파일을 여세요.
-
-```sh
-npm run build
-cargo build --locked --offline --manifest-path src-tauri/Cargo.toml --bin estimate-editor --features tauri/custom-protocol
-```
+**Windows·Linux 데스크톱**에서는 엔진 17개를 추가한 뒤 `npm run desktop`으로 다시 실행하세요. 첫 빌드에서 전용 3D 설계 실행 파일도 만듭니다.
 
 - **macOS**에서는 `npm run build:mac`으로 앱을 빌드합니다. Apple Silicon Mac에서 CLI도 설치하려면 같은 엔진 세트로 [Mac 앱과 CLI 패키지 만들기](open-source-release.md#mac에서-전체-앱과-cli를-로컬로-빌드할-때)를 따르세요.
-- **개발 중**이라면 실행 중인 명령을 중지하고 데스크톱 앱은 `npm run tauri -- dev`, Vite 개발 서버는 `npm run dev`로 다시 실행합니다.
+- **개발 중**이라면 실행 중인 명령을 중지하고 데스크톱 앱은 `npm run desktop`, Vite 개발 서버는 `npm run dev`로 다시 실행합니다.
 - **정적 웹사이트**는 `npm run build:web`으로 빌드하면 `dist`에 창작 엔진도 포함됩니다.
 
 이제 시작 화면과 **파일 → 창작 도구**에서 편집기를 열 수 있습니다.
 
 [문서 에이전트](agent-harness.md) · [Mac 편집·저장 기록](verification-20261222.4.md) · [전문 도구와의 기능 차이](creative-coverage.md)
 
-### Rust 시험판
+### GPUI 데스크톱
 
-전체 기능을 담은 Mac 앱은 Tauri와 WebKit을 사용합니다. 별도 [Rust·GPUI 시험판](native.md)은 한 줄짜리 메뉴와 탭, 문단·셀 편집, 한글 입력과 저장을 시험합니다. 기존 앱이나 기본 파일 연결을 바꾸지 않고 빌드할 수 있습니다.
+시작 화면, 탭, 문단·셀 편집과 저장은 [Rust와 GPUI](native.md)가 담당합니다. 3D 설계는 별도 네이티브 창에서 열립니다. 고급 편집기와 나머지 창작 도구는 Mac에서는 앱 안의 WebKit 탭에서, Windows와 Linux에서는 기본 브라우저에서 실행됩니다. 이전 버전의 AI 로그인은 GPUI에서 지원하지 않습니다.

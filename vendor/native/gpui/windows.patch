@@ -1,0 +1,199 @@
+diff --git a/src/destination_list.rs b/src/destination_list.rs
+index d6967c0..86c0fb9 100644
+--- a/src/destination_list.rs
++++ b/src/destination_list.rs
+@@ -1,3 +1,4 @@
++// Modified by Folio for Windows compatibility. See vendor/native/gpui.
+ use std::{path::PathBuf, sync::Arc};
+ 
+ use itertools::Itertools;
+@@ -5,7 +6,6 @@ use smallvec::SmallVec;
+ use windows::{
+     Win32::{
+         Foundation::PROPERTYKEY,
+-        Globalization::u_strlen,
+         System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, StructuredStorage::PROPVARIANT},
+         UI::{
+             Controls::INFOTIPSIZE,
+@@ -100,8 +100,8 @@ fn create_destination_list() -> anyhow::Result<(ICustomDestinationList, Vec<Smal
+             // see https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ishelllinkw-getdescription
+             let mut buffer = [0u16; INFOTIPSIZE as usize];
+             unsafe { shell_link.GetDescription(&mut buffer)? };
+-            let len = unsafe { u_strlen(buffer.as_ptr()) };
+-            String::from_utf16_lossy(&buffer[..len as usize])
++            let len = buffer.iter().position(|&unit| unit == 0).unwrap_or(buffer.len());
++            String::from_utf16_lossy(&buffer[..len])
+         };
+         let args = description.split('\n').map(PathBuf::from).collect();
+ 
+diff --git a/src/direct_write.rs b/src/direct_write.rs
+--- a/src/direct_write.rs
++++ b/src/direct_write.rs
+@@ -1,3 +1,4 @@
++// Modified by Folio for Windows compatibility. See vendor/native/gpui.
+ use std::{
+     borrow::Cow,
+     ffi::{c_uint, c_void},
+@@ -421,17 +422,46 @@
+         } else {
+             gpui::font_name_with_fallbacks_shared(&family, &system_ui_font_name)
+         };
+-        let fontset = unsafe { collection.GetFontSet().log_err()? };
+         let font_family_h = HSTRING::from(family.as_str());
+-        let font = unsafe {
+-            fontset
+-                .GetMatchingFonts(
++        // A collection can expose a font set without implementing the
++        // family-matching operation. Both calls must work to use this path.
++        let matching = unsafe {
++            collection.GetFontSet().and_then(|set| {
++                set.GetMatchingFonts(
+                     &font_family_h,
+                     font_weight_to_dwrite(weight),
+                     DWRITE_FONT_STRETCH_NORMAL,
+                     font_style_to_dwrite(style),
+                 )
+-                .log_err()?
++            })
++        };
++        let Ok(font) = matching else {
++            let mut index = 0;
++            let mut exists = Default::default();
++            let font_face = unsafe {
++                collection.FindFamilyName(&font_family_h, &mut index, &mut exists).ok()?;
++                if !exists.as_bool() {
++                    return None;
++                }
++                let family = collection.GetFontFamily(index).ok()?;
++                let font = family.GetFirstMatchingFont(
++                    font_weight_to_dwrite(weight),
++                    DWRITE_FONT_STRETCH_NORMAL,
++                    font_style_to_dwrite(style),
++                ).ok()?;
++                font.CreateFontFace().ok()?.cast().ok()?
++            };
++            return Some(FontInfo {
++                font_family_h,
++                font_face,
++                features: unsafe { Self::generate_font_features(factory, features).log_err()? },
++                fallbacks: fallbacks.as_ref().and_then(|fallbacks| {
++                    Self::generate_font_fallbacks(fallbacks, factory, system_font_collection)
++                        .log_err()
++                        .flatten()
++                }),
++                font_collection: collection.clone(),
++            });
+         };
+         let total_number = unsafe { font.GetFontCount() };
+         for index in 0..total_number {
+diff --git a/src/events.rs b/src/events.rs
+index b28715e..52fecb5 100644
+--- a/src/events.rs
++++ b/src/events.rs
+@@ -1,3 +1,4 @@
++// Modified by Folio for Windows compatibility. See vendor/native/gpui.
+ use std::{cell::Cell, rc::Rc, sync::atomic::Ordering};
+ 
+ use anyhow::Context as _;
+@@ -887,9 +888,9 @@ impl WindowsWindowInner {
+         self.state.scale_factor.set(new_scale_factor);
+         self.state.border_offset.update(handle).log_err();
+ 
+-        self.state
+-            .direct_manipulation
+-            .set_scale_factor(new_scale_factor);
++        if let Some(gestures) = &self.state.direct_manipulation {
++            gestures.set_scale_factor(new_scale_factor);
++        }
+ 
+         if is_maximized {
+             // Get the monitor and its work area at the new DPI
+@@ -1366,7 +1367,9 @@ impl WindowsWindowInner {
+     }
+ 
+     fn handle_dm_pointer_hit_test(&self, wparam: WPARAM) -> Option<isize> {
+-        self.state.direct_manipulation.on_pointer_hit_test(wparam);
++        if let Some(gestures) = &self.state.direct_manipulation {
++            gestures.on_pointer_hit_test(wparam);
++        }
+         None
+     }
+ 
+@@ -1388,9 +1391,10 @@ impl WindowsWindowInner {
+         };
+         let mut request_frame = self.state.callbacks.request_frame.take()?;
+ 
+-        self.state.direct_manipulation.update();
+-
+-        let events = self.state.direct_manipulation.drain_events();
++        let events = self.state.direct_manipulation.as_ref().map(|gestures| {
++            gestures.update();
++            gestures.drain_events()
++        }).unwrap_or_default();
+         if !events.is_empty() {
+             if let Some(mut func) = self.state.callbacks.input.take() {
+                 for event in events {
+diff --git a/src/window.rs b/src/window.rs
+index 24677fa..e2f903d 100644
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -1,3 +1,4 @@
++// Modified by Folio for Windows compatibility. See vendor/native/gpui.
+ #![deny(unsafe_op_in_unsafe_fn)]
+ 
+ use std::{
+@@ -65,7 +66,7 @@ pub struct WindowsWindowState {
+     pub last_reported_capslock: Cell<Option<Capslock>>,
+     pub hovered: Cell<bool>,
+     pub last_visibility: Cell<Option<WindowVisibility>>,
+-    pub direct_manipulation: DirectManipulationHandler,
++    pub direct_manipulation: Option<DirectManipulationHandler>,
+ 
+     pub(crate) renderer: RefCell<GraphicsRenderer>,
+     /// Set when the next `draw_window` call must be treated as a forced
+@@ -159,8 +160,11 @@ impl WindowsWindowState {
+         let fullscreen = None;
+         let initial_placement = None;
+ 
++        // Gesture support is optional. Keep standard keyboard, mouse and wheel input
++        // available even on systems with an incomplete Direct Manipulation service.
+         let direct_manipulation = DirectManipulationHandler::new(hwnd, scale_factor)
+-            .context("initializing Direct Manipulation")?;
++            .context("initializing Direct Manipulation")
++            .log_err();
+ 
+         Ok(Self {
+             origin: Cell::new(origin),
+diff --git a/src/platform.rs b/src/platform.rs
+--- a/src/platform.rs
++++ b/src/platform.rs
+@@ -1,3 +1,4 @@
++// Modified by Folio for Windows compatibility. See vendor/native/gpui.
+ use std::{
+     cell::{Cell, RefCell},
+     ffi::{OsStr, OsString},
+@@ -252,8 +253,22 @@
+             .context("CreateWindowExW did not run correctly")?;
+         let handle = result?;
+ 
+-        let disable_direct_composition = std::env::var("GPUI_DISABLE_DIRECT_COMPOSITION")
+-            .is_ok_and(|value| value == "true" || value == "1");
++        // Wine can create a D3D11 device but fail the composition swap chain.
++        // Pick the window swap chain before attaching the GPU so we only
++        // initialize GPUI once. Respect explicit settings on every system.
++        let disable_direct_composition = match std::env::var_os("GPUI_DISABLE_DIRECT_COMPOSITION") {
++            Some(value) => value == "true" || value == "1",
++            None => {
++                use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
++                // SAFETY: ntdll is loaded for the lifetime of the process.
++                // Both names are static and we never call the returned pointer.
++                unsafe {
++                    GetModuleHandleW(w!("ntdll.dll")).is_ok_and(|module| {
++                        GetProcAddress(module, s!("wine_get_version")).is_some()
++                    })
++                }
++            }
++        };
+         let background_executor = BackgroundExecutor::new(dispatcher.clone());
+         let foreground_executor = ForegroundExecutor::new(dispatcher);
+         let system_notifications = SystemNotificationState::new(&foreground_executor);

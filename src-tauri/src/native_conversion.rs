@@ -1,6 +1,5 @@
 //! Shared bounded package inspection and isolated, local Office conversion.
-#[cfg(target_os = "macos")]
-use crate::MAX_DOCUMENT_BYTES;
+pub(crate) const MAX_DOCUMENT_BYTES: usize = 32 * 1024 * 1024;
 use quick_xml::{events::Event, Reader};
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -228,12 +227,11 @@ pub(crate) fn odp_xml(part: &ZipPart<'_>, names: &HashSet<&str>) -> Result<(), S
                         continue;
                     }
                     let href = decoded_href(&value)?;
-                    if tag == "a" {
-                        if let Ok(url) = tauri::Url::parse(&href) {
-                            if matches!(url.scheme(), "https" | "http" | "mailto") {
-                                continue;
-                            }
-                        }
+                    if tag == "a"
+                        && crate::Url::parse(&href)
+                            .is_ok_and(|url| matches!(url.scheme(), "https" | "http" | "mailto"))
+                    {
+                        continue;
                     }
                     let relative = href
                         .strip_prefix("./")
@@ -417,7 +415,7 @@ fn check_output_parts(parts: &[ZipPart<'_>]) -> Result<(), String> {
                         }
                         let url = attrs
                             .get("Target")
-                            .and_then(|v| tauri::Url::parse(v).ok())
+                            .and_then(|v| crate::Url::parse(v).ok())
                             .ok_or(EXTERNAL)?;
                         if !matches!(url.scheme(), "https" | "http" | "mailto") {
                             return Err(EXTERNAL.into());
@@ -433,7 +431,7 @@ fn check_output_parts(parts: &[ZipPart<'_>]) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, folio_tauri))]
 mod protection_tests {
     use super::*;
 
@@ -716,7 +714,7 @@ pub(crate) mod native {
         .join("");
         fs::write(profile.join("user/registrymodifications.xcu"), format!("<?xml version=\"1.0\"?><oor:items xmlns:oor=\"http://openoffice.org/2001/registry\"><item oor:path=\"/org.openoffice.Office.Common/Security/Scripting\">{properties}</item></oor:items>")).map_err(|_| ERROR)?;
         fs::write(&input, bytes).map_err(|_| ERROR)?;
-        let profile_url = tauri::Url::from_directory_path(&profile).map_err(|_| ERROR)?;
+        let profile_url = crate::Url::from_directory_path(&profile).map_err(|_| ERROR)?;
         let child = Command::new(SANDBOX)
             .args(["-p", &sandbox_profile(&root)?, LIBREOFFICE])
             .arg(format!("-env:UserInstallation={profile_url}"))
@@ -744,7 +742,7 @@ pub(crate) mod native {
         read_output(&output, kind)
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, folio_tauri))]
     mod tests {
         use super::*;
 
@@ -829,15 +827,24 @@ pub(crate) mod native {
         }
 
         fn assert_terminated(pid: u32) {
-            let output = Command::new("/bin/ps")
-                .args(["-o", "stat=", "-p", &pid.to_string()])
-                .output()
-                .unwrap();
-            let status = String::from_utf8_lossy(&output.stdout);
-            assert!(
-                status.trim().is_empty() || status.trim().starts_with('Z'),
-                "owned helper is still running: {status}"
-            );
+            // wait() reaps the group leader. Its helpers can still be exiting
+            // when macOS first reports their status under heavy CPU load.
+            let deadline = std::time::Instant::now() + Duration::from_secs(2);
+            loop {
+                let output = Command::new("/bin/ps")
+                    .args(["-o", "stat=", "-p", &pid.to_string()])
+                    .output()
+                    .unwrap();
+                let status = String::from_utf8_lossy(&output.stdout);
+                if status.trim().is_empty() || status.trim().starts_with('Z') {
+                    return;
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "owned helper {pid} is still running: {status}"
+                );
+                std::thread::sleep(Duration::from_millis(10));
+            }
         }
 
         #[test]

@@ -1,20 +1,26 @@
 """Run offline with npm run test:release. No developer credentials or documents."""
 
 import io
+import importlib.util
 import json
 import os
 from pathlib import Path
+import plistlib
 import stat
+import struct
 import subprocess
 import tarfile
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import xml.etree.ElementTree as ET
 import zipfile
 from audit_rust import classify, report_for
 from benchmark_rust import samples, summarize
+from desktop_binary import MAC_MODELER, bundle_architecture, check_mac_build_paths, mac_modeler, required_glibc
+from desktop_assets import frame_digest
 from linux import run_native
+from macos.installer_plugins import installer_documents
 from public_source import (
     MAX_SIZE,
     RHWP_BINARY,
@@ -510,6 +516,232 @@ class SourceTests(unittest.TestCase):
             path.write_bytes(b"changed during staging")
             with self.assertRaises(ValueError):
                 write_source(folder, folder / "stale.tgz", "1.0.0", entries)
+
+
+class DesktopTests(unittest.TestCase):
+    def test_3d_window_requires_both_visible_holes_in_the_test_plate(self):
+        from linux.check_gpui import plate_has_two_bores
+        width, height = 112, 65
+        pixels = bytearray([50]) * (width * height)
+
+        def rectangle(x, y, w, h, lightness):
+            for row in range(y, y + h):
+                start = row * width + x
+                pixels[start:start + w] = bytes([lightness]) * w
+
+        self.assertFalse(plate_has_two_bores(pixels, width, height))
+        rectangle(12, 12, 80, 44, 205)
+        rectangle(22, 22, 6, 4, 90)
+        self.assertFalse(plate_has_two_bores(pixels, width, height))
+        rectangle(66, 38, 8, 5, 90)
+        self.assertTrue(plate_has_two_bores(pixels, width, height))
+        rectangle(68, 40, 1, 20, 50)
+        self.assertFalse(plate_has_two_bores(pixels, width, height))
+
+    def test_model_window_capture_only_retries_a_missing_frame(self):
+        spec = importlib.util.spec_from_file_location('model_check', ROOT / 'engines/studio/native-solid/check.py')
+        model = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(model)
+        no_frame = RuntimeError('ui.screenshot: no frame was presented (window hidden?); use ui.render')
+        with tempfile.TemporaryDirectory() as temp, patch.object(model.time, 'sleep'):
+            output = Path(temp) / '화면.png'
+            output.write_bytes(b'\x89PNG\r\n\x1a\n')
+            request = Mock(side_effect=[no_frame, None])
+            model.capture_window(request, output)
+            self.assertEqual(request.call_count, 2)
+            for call in request.call_args_list:
+                self.assertEqual((call.args, call.kwargs), (('ui.screenshot',), {'path': str(output)}))
+            request = Mock(side_effect=no_frame)
+            with self.assertRaisesRegex(RuntimeError, 'no frame'):
+                model.capture_window(request, output)
+            self.assertEqual(request.call_count, 3)
+            request = Mock(side_effect=RuntimeError('ui.screenshot: write failed'))
+            with self.assertRaisesRegex(RuntimeError, 'write failed'):
+                model.capture_window(request, output)
+            request.assert_called_once()
+            output.write_bytes(b'')
+            with self.assertRaisesRegex(RuntimeError, 'Invalid window screenshot'):
+                model.capture_window(Mock(), output)
+
+    def test_mac_modeler_is_a_matching_private_bundle(self):
+        with tempfile.TemporaryDirectory() as temp:
+            app = Path(temp) / '한글 폴더/Folio.app'
+            contents = app / MAC_MODELER / 'Contents'
+            exe = contents / 'MacOS/folio-solid'
+            exe.parent.mkdir(parents=True)
+            exe.touch()
+            versions = dict(CFBundleVersion='20261230.1', CFBundleShortVersionString='0.1.0',
+                            LSMinimumSystemVersion='11.0')
+            info = dict(versions, CFBundleExecutable='folio-solid', CFBundlePackageType='APPL',
+                        CFBundleIdentifier='com.estimate.editor.model')
+            plist = contents / 'Info.plist'
+            plist.write_bytes(plistlib.dumps(info))
+            self.assertEqual(mac_modeler(app, versions), exe)
+            for change in [dict(CFBundleIdentifier='com.estimate.editor'), dict(CFBundleVersion='1'),
+                           dict(CFBundleExecutable='folio-desktop'), dict(LSMinimumSystemVersion='99.0'),
+                           dict(CFBundleDocumentTypes=[{'CFBundleTypeExtensions': ['step']}])]:
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    plist.write_bytes(plistlib.dumps({**info, **change}))
+                    mac_modeler(app, versions)
+
+    def test_finder_models_do_not_change_installer_document_defaults(self):
+        items = json.loads((ROOT / 'native/desktop.json').read_bytes())['fileAssociations']
+        types = [{'CFBundleTypeExtensions': item['ext'], 'CFBundleTypeName': item['name']}
+                 for item in items]
+        info = {'CFBundleDocumentTypes': types}
+        self.assertIn('solidcraft', [ext for item in items for ext in item['ext']])
+        selected = [item['extension'] for item in installer_documents(info)]
+        self.assertCountEqual(selected, 'docx hwp hwpx xlsx xls csv ods tsv doc rtf odt txt pdf pptx ppt odp md'.split())
+        for ext in ('HTML', 'DOCX'):
+            with self.assertRaises(RuntimeError):
+                installer_documents({'CFBundleDocumentTypes': [
+                    *types, {'CFBundleTypeExtensions': [ext], 'CFBundleTypeName': 'invalid'}
+                ]})
+        with self.assertRaises(RuntimeError):
+            installer_documents({'CFBundleDocumentTypes': types[1:]})
+        with self.assertRaises(RuntimeError):
+            installer_documents({**info, 'CFBundleURLTypes': ['http']})
+
+    @patch('sys.platform', 'linux')
+    def test_linux_packaging_stages_large_files_on_the_build_volume(self):
+        spec = importlib.util.spec_from_file_location('package_desktop', Path(__file__).with_name('package-desktop.py'))
+        package = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(package)
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(package.scratch_parent('/work/build-1.0', 'linux'), '/work/build-1.0')
+            self.assertEqual(package.scratch_parent('/work/build', 'windows'), '/work/build')
+            self.assertIsNone(package.scratch_parent('/work/user files', 'linux'))
+            self.assertIsNone(package.scratch_parent('/work/%macro', 'linux'))
+            os.environ['TMPDIR'] = '/opt/tmp'
+            self.assertIsNone(package.scratch_parent('/work/build', 'linux'))
+
+    def test_linux_recognizes_designs_without_claiming_generic_archives(self):
+        spec = importlib.util.spec_from_file_location('package_desktop', Path(__file__).with_name('package-desktop.py'))
+        package = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(package)
+        with tempfile.TemporaryDirectory() as folder:
+            share = Path(folder) / 'usr/share'
+            package.linux_associations(Path(folder))
+            desktop = (share / 'applications/com.estimate.editor.desktop').read_text(encoding='utf8')
+            self.assertIn('Exec=folio-desktop %F', desktop)
+            self.assertNotIn('application/zip', desktop)
+            definitions = ET.parse(share / 'mime/packages/com.estimate.editor.xml').getroot()
+            patterns = {glob.get('pattern'): item.get('type') for item in definitions
+                        for glob in item.findall('{*}glob')}
+            self.assertEqual(patterns['*.solidcraft'], 'application/x-solidcraft')
+            self.assertEqual(patterns['*.step'], 'model/step')
+            self.assertEqual(patterns['*.stp'], 'model/step')
+            self.assertNotIn('*.sc', patterns)
+            for mime in set(patterns.values()):
+                self.assertIn(mime + ';', desktop)
+
+    def test_linux_minimum_covers_both_binaries_and_only_required_versions(self):
+        with patch('desktop_binary.subprocess.run') as readelf:
+            readelf.side_effect = [
+                subprocess.CompletedProcess([], 0, 'Name: GLIBC_2.9  Flags: none\nName: GLIBC_2.34  Flags: none'),
+                subprocess.CompletedProcess([], 0, 'Name: GLIBC_2.39  Flags: none\nName: GLIBC_2.41  Flags: WEAK'),
+            ]
+            self.assertEqual(required_glibc(Path('image')), '2.39')
+            self.assertEqual([call.args[0][-1].name for call in readelf.call_args_list], ['folio-desktop', 'folio-solid'])
+        with patch('desktop_binary.subprocess.run', return_value=subprocess.CompletedProcess([], 0, '')):
+            with self.assertRaisesRegex(ValueError, 'glibc requirements'):
+                required_glibc(Path('image'))
+
+    def test_windows_checks_processor_before_install_and_removes_only_its_files(self):
+        spec = importlib.util.spec_from_file_location('package_desktop', Path(__file__).with_name('package-desktop.py'))
+        package = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(package)
+        for arm in (False, True):
+            with self.subTest(arm=arm), tempfile.TemporaryDirectory() as folder:
+                bundle = Path(folder)
+                for tool in ('folio-desktop.exe', 'folio-solid.exe'):
+                    self.binary(bundle / tool, True, arm)
+                script = package.nsis_script(bundle)
+                self.assertEqual('Target amd64-unicode' in script, not arm)
+                guard = '${IsNativeARM64}' if arm else '${RunningX64}'
+                self.assertLess(script.index(guard), script.index('SetOutPath'))
+                self.assertIn('SetErrorLevel 1633', script)
+                self.assertIn(r'CreateShortcut "$SMPROGRAMS\Folio (GPUI).lnk" "$INSTDIR\folio-desktop.exe"', script)
+                self.assertIn(r'CurrentVersion\Uninstall\Folio.GPUI"', script)
+                self.assertNotIn(r'CurrentVersion\Uninstall\Folio"', script)
+                self.assertNotIn(r'"Software\Folio"', script)
+                self.assertNotIn(r'"$SMPROGRAMS\Folio.lnk"', script)
+                self.assertNotIn('RMDir /r', script)
+                self.assertIn(r'Delete "$INSTDIR\folio-solid.exe"', script)
+                self.assertIn(r'\folio-desktop.exe\SupportedTypes" ".solidcraft"', script)
+
+    def test_windows_portable_preserves_folder_and_engine_bytes(self):
+        spec = importlib.util.spec_from_file_location('package_desktop', Path(__file__).with_name('package-desktop.py'))
+        package = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(package)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            bundle = root / 'stage'
+            (bundle / 'resources/studio').mkdir(parents=True)
+            output = root / 'out'
+            output.mkdir()
+            for tool in ('folio-desktop.exe', 'folio-solid.exe'):
+                self.binary(bundle / tool, True, True)
+            data = b'OFB1' + bytes(range(256))
+            (bundle / 'resources/studio/solid.ofw').write_bytes(data)
+            package.portable_windows(bundle, output, root)
+            with zipfile.ZipFile(output / 'Folio-portable.zip') as archive:
+                name = 'Folio/resources/studio/solid.ofw'
+                self.assertEqual(set(archive.namelist()), {'Folio/folio-desktop.exe', 'Folio/folio-solid.exe', name})
+                self.assertEqual(archive.read(name), data)
+                self.assertEqual(archive.getinfo(name).compress_type, zipfile.ZIP_STORED)
+
+    def test_staged_studio_frame_matches_the_exact_reviewed_policy(self):
+        src = (ROOT / 'public/studio/frame.html').read_bytes()
+        expected = json.loads((ROOT / 'vendor/studio.json').read_bytes())['files']['public/studio/frame.html']
+        for mac, scheme in ((True, b'folio://localhost '), (False, b'')):
+            frame = src.replace(b'tauri://localhost ', scheme)
+            self.assertEqual(frame_digest(frame, mac), expected)
+            self.assertNotEqual(frame_digest(frame + b'x', mac), expected)
+            with self.assertRaisesRegex(ValueError, 'frame policy'):
+                frame_digest(frame + frame, mac)
+
+    def test_mac_path_check_scans_beyond_modeler_constants(self):
+        with tempfile.TemporaryDirectory() as directory:
+            file = Path(directory) / 'modeler'
+            literals = b'/Users/\\Users\\Windows' + b'/var/folders//appdata/local/temp'
+            file.write_bytes(literals * 2)
+            check_mac_build_paths(file)
+            for prefix in (b'/Users/', b'/private/tmp/', b'/var/folders/'):
+                file.write_bytes(literals + prefix + b'checkout/src/lib.rs')
+                with self.assertRaisesRegex(ValueError, 'Build paths'):
+                    check_mac_build_paths(file)
+
+    @staticmethod
+    def binary(path, windows, arm):
+        data = bytearray(128)
+        if windows:
+            data[:2] = b"MZ"
+            struct.pack_into("<I", data, 60, 64)
+            struct.pack_into("<4sH18xH", data, 64, b"PE\0\0", 0xaa64 if arm else 0x8664, 0x20b)
+        else:
+            data[:6] = b"\x7fELF\x02\x01"
+            struct.pack_into("<H", data, 18, 183 if arm else 62)
+        path.write_bytes(data)
+        path.chmod(0o755)
+
+    def test_native_modeler_and_shell_must_target_the_same_cpu(self):
+        for windows in (True, False):
+            for arm in (True, False):
+                with self.subTest(windows=windows, arm=arm), tempfile.TemporaryDirectory() as folder:
+                    base = Path(folder)
+                    suffix = ".exe" if windows else ""
+                    shell = base / ("folio-desktop" + suffix)
+                    helper = base / ("folio-solid" + suffix)
+                    self.binary(shell, windows, arm)
+                    self.binary(helper, windows, arm)
+                    self.assertEqual(bundle_architecture(base, windows), "aarch64" if arm else "x86_64")
+                    self.binary(helper, windows, not arm)
+                    with self.assertRaisesRegex(ValueError, "different CPUs"):
+                        bundle_architecture(base, windows)
+                    helper.write_bytes(b"missing")
+                    with self.assertRaisesRegex(ValueError, "unsupported"):
+                        bundle_architecture(base, windows)
 
 
 class StudioTests(unittest.TestCase):

@@ -110,3 +110,7 @@ dialog.recent-dialog{width:min(656px,94vw);max-width:94vw;min-width:0;max-height
 .titlebar .resume-studio:hover,.titlebar .resume-studio:focus-visible{background:#1269dc;outline:1px solid #fff}
 .titlebar .resume-studio[hidden],#studio[hidden]{display:none!important}
 
+
+/* The GPUI parent already owns the caption, window buttons and resizing. */
+.gpui-host .titlebar {display:none !important}
+.gpui-host #studio[open] {grid-template-rows:0 auto auto auto minmax(0,1fr) auto}

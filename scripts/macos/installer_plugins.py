@@ -6,6 +6,9 @@ import subprocess
 from pathlib import Path
 
 WEB_EXTENSIONS = {'html', 'htm', 'xhtml', 'xht', 'shtml', 'mhtml', 'webarchive', 'url', 'webloc', 'http', 'https'}
+# The installer offers these existing document defaults. Finder can also use
+# Folio to open models, without taking over a user's CAD or other file types.
+DOCUMENT_EXTENSIONS = frozenset('docx hwp hwpx xlsx xls csv ods tsv doc rtf odt txt pdf pptx ppt odp md'.split())
 
 
 def preflight_fixtures(work, test):
@@ -29,17 +32,30 @@ def preflight_fixtures(work, test):
     return folder
 
 
+def installer_documents(info):
+    if info.get('CFBundleURLTypes'):
+        raise RuntimeError('Folio must not claim web URL schemes')
+    types = []
+    seen = set()
+    for association in info['CFBundleDocumentTypes']:
+        for extension in association['CFBundleTypeExtensions']:
+            extension = extension.lower()
+            if extension in WEB_EXTENSIONS:
+                raise RuntimeError('The Folio app must not declare browser file associations: ' + extension)
+            if extension in seen:
+                raise RuntimeError('Duplicate file association: ' + extension)
+            seen.add(extension)
+            if extension in DOCUMENT_EXTENSIONS:
+                types.append({'extension': extension, 'name': association['CFBundleTypeName']})
+    if DOCUMENT_EXTENSIONS - seen:
+        raise RuntimeError('Missing document associations: ' + ', '.join(sorted(DOCUMENT_EXTENSIONS - seen)))
+    return types
+
+
 def build_plugins(app, work, cli):
     source = Path(__file__).with_name('OfficerAssociations.m')
     info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
-    types = []
-    for association in info['CFBundleDocumentTypes']:
-        for extension in association['CFBundleTypeExtensions']:
-            if extension.lower() in WEB_EXTENSIONS:
-                raise RuntimeError('The Folio app must not declare browser file associations: ' + extension)
-            types.append({'extension': extension, 'name': association['CFBundleTypeName']})
-    assert len(types) == len({item['extension'] for item in types}) == 17
-    assert not info.get('CFBundleURLTypes'), 'Folio must not claim web URL schemes'
+    types = installer_documents(info)
     plugins = work / 'plugins'
     plugins.mkdir()
     runs = []

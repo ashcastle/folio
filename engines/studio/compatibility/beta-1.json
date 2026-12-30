@@ -1,0 +1,235 @@
+{
+  "sources": {
+    "solid": [
+      "0.30.1",
+      "acaa73a5638206cf123c56b4c0a5113c83a8bf0149dee6a66b929b00fe444403"
+    ],
+    "photo": [
+      "0.24.6",
+      "70021a1f6c209a2aed6f408faa65baafe6c84981c2ad9200513ebeefaa9348d8"
+    ],
+    "cad": [
+      "0.22.1",
+      "822b417c3f4b176cdff55dbd35748d801ac70863cdfaf99ae61c6c3df490267c"
+    ],
+    "film": [
+      "0.21.1",
+      "76ac2218397c3a1452dd3b9c7f434be1040820e9d4eff0d6c25f272276200854"
+    ],
+    "texture": [
+      "0.7.4",
+      "a3e9927b5a2dd6300a9a847c2fddf391c42ce369cb29d1bd953a4c3f77eb7d58"
+    ],
+    "sound": [
+      "0.21.0",
+      "ab702786b24d2fcfde729825b606500f7ff602bd5c41552599e052a82eadd4e7"
+    ],
+    "effect": [
+      "0.26.0",
+      "90a61a506926a33ea283c4949bbb3eb0856373e91dae989dd5ce2b213e663c9a"
+    ]
+  },
+  "files": {
+    "public/studio/solid.js": "f0a910fdc70aa42ee78ca730483209d09e7912e48d995b9079a55bb192ce4270",
+    "public/studio/BIZUDPGothic-Regular.ttf": "258d7156c165f2ff774b6efee637c22c3b950de0d8a10e501137061bc8085d01",
+    "public/studio/photo.js": "55dceca4c962f50a9373353233b7e1cd56644e5685c8116133b8eaf7522783d8",
+    "public/studio/cad.js": "1ae86f4c9f0b3cae5db16dbcef28aae9934ba31bfef94d2e8d8ff26b77225e3d",
+    "public/studio/film.js": "16527167a38213285c97a3fff95e72f6d7f8baf2fe0e4bd0095f49f2f0c0cd6c",
+    "public/studio/film-audio.js": "a4e97c04b278ff856d817998a488fbb8ec4146e071cca6b17d7a4853f4b1a631",
+    "public/studio/texture.js": "a0f5c09f9e638bcb26e5177357b763c6ccbd32a2b4439034deaf0fa9738ccc9a",
+    "public/studio/Phosphor.ttf": "06b91e022b7ee899a63efced879392a74f0bacbda54e4467e9f663220d173a10",
+    "public/studio/studio_small_09_512.hdr": "7c78ad9afae6e9a7b8b0c4cdd8ad0e161780269a8ef9e97688e3259f6f9f17c2",
+    "public/studio/sound.js": "ce9aac625ecac395302d449c2717ee482fc830991e7787df201398db17b5d93f",
+    "public/studio/effect.js": "df9455e3afc0c0aef7ef6c9700422b1aa1428e5b8e73496d9828c2a869a498e5",
+    "public/studio/effect-worker.js": "10792fa19328e456f5083573578d5394347f8678036d5c3d3e685edb8d4eaa30",
+    "public/studio/effect-audio.js": "a98af5d50f912757ed65e01d9c29ec8a28afdc198c98c9f11458d29480778671",
+    "public/studio/NOTICE.txt": "c56edcc39fc2a265e95bf049f1383ff9b1290743ab1e5768c287e24e6501c3ca",
+    "public/studio/ani.js": "ffc3e1e1afbf78425d7f20807f2306a005b26c104cd66e4716acab99c4333155",
+    "public/studio/design.js": "92cf606f087a4b458f165f3b03e845da2874780e12737bc96f4f05e3e7aa816c",
+    "public/studio/material.js": "98d0901b277b80f916f929e2f8d270d8a372d2a448424a14209f2a8dd8348181",
+    "public/studio/light.js": "200dd390ca41fdc21587185743a37f2724d7a818866e359abf4b4ad3bac7d8d9",
+    "public/studio/fig.js": "de7d93fe5f9adf8b80c7565e154ba8b91eb5f9cdd0df79a9ae808c1f6fa2c3ad",
+    "public/studio/grid.js": "bb1e20c164841212dad3d1a65ff103e0d908ea01d1ec7468b0f93d4970b0daf3",
+    "public/studio/deck.js": "27435c18d226566d9298aab911bb277b16d5d1c6f70970d3f3e01fe149523372",
+    "public/studio/vector.js": "7295bed0704496e6ba750ff1fdd9f7c4528dbeb22b3bdb2c0a71cb59a766a9ce",
+    "public/studio/word.js": "54a51f4649e1373da88ce6839d5ee75e181085a1604f9c84795ad8553f448d7e",
+    "public/studio/pdf.js": "9790451a9fad8cd173ebf847fb453f93c7a10fc357759ad8458864dc91c63c2f",
+    "public/studio/frame.html": "5af711bd4d431f12d93be603d5ba02877a0e447792ad6db4df801eb5507f3528",
+    "public/studio/frame.js": "1f11376db0dc0aec31113614ae16f327104fb8b2b3868ba4e78dd36a895881b1",
+    "public/studio/commands.js": "06640f3a76a61d768f4e25ec55fc66bcbf0cca47d63e23140b9e8964e0b83c84",
+    "public/studio/photo-job.js": "26d840903ea0956a8730145533cf4170053649c52fc979e290382bc390cf9749",
+    "public/studio/ko/ani.json": "b968c03a4b240e76ac7d04aaa7e5f0c8f08823cbb6a7830d60161faef279bc89",
+    "public/studio/ko/cad.json": "0ef5ad6faa1445c5c60225ef7c335746e221460bd34aa89e7327e55b5d44b47d",
+    "public/studio/ko/deck.json": "7c4b7520f3294041ad06354dff7b3ad6bdd479ee1dce0bc7b711874e30d87967",
+    "public/studio/ko/design.json": "39a5d06d5f2a1b2270b09b5f05f2993c977ab7571bf4f9cc34af9d4c5833e1a4",
+    "public/studio/ko/effect.json": "ad0bb826db51889fe7d8ac882815c4bef8a10f3566370840725c2cced779853a",
+    "public/studio/ko/fig.json": "c611cffb2a992327c30ae20350704baa079df9f43d8d3052edb576875ecb0239",
+    "public/studio/ko/film.json": "88a4f39b0fb174fb7c464989087e1451048e22a74dc3d3dd592ec7e8c950daea",
+    "public/studio/ko/grid.json": "8211abe1d1acaef9a8a31383a6e94dfd86b700bab033a1df50d0474bd15f0780",
+    "public/studio/ko/light.json": "f47dd99029c7111db16450cac154154d99118f93ceb707088de35c16d2b30dad",
+    "public/studio/ko/material.json": "feebc5aa27f9e388f4a13daa29c731d58046710b3e6c806b911b4cf6911146f2",
+    "public/studio/ko/pdf.json": "9ffecf2e21887f010bfac95088f9cff5e4afeba28b9c8912265ac3d6c776ecb4",
+    "public/studio/ko/photo.json": "4c377043dc6256ced13d917ef7faea0675e041a04515b178c0006748c729f9ff",
+    "public/studio/ko/solid.json": "555c6df768e85c398452fed8a4ff92d6f64ad0b1d49b0fc92e54c1625fcaa0e3",
+    "public/studio/ko/sound.json": "9d3e94307aee394642e19687b2835f7285e035e80ddd7cc6c2cb89ddbac55763",
+    "public/studio/ko/texture.json": "0c9ff75d76d68c3106d6f75715cd2a9348925aa20e8165d0732b2bb8599e9642",
+    "public/studio/ko/vector.json": "0aa3108088c34d7a7254318c7970e130e35c37171c679100462e61065e3ad146",
+    "public/studio/ko/word.json": "2852fef8c591077a10248e4f2720e260a5c01fb5b238ddc08ea8abc970dad6f6",
+    "vendor/studio/photo.ofw": "cf2166fea212c134d74324e94f6a7fd91570069241cd92a6443a998308db0dca",
+    "vendor/studio/light.ofw": "05c1a7b35dd4fa4ce4f49ab6f989ef2c2f7ee1aa742635c552827bece795154f",
+    "vendor/studio/vector.ofw": "8b88d028979ec75fd324c2ab4e1658a149dac6e3e47a9fc26281dc81a5e995f4",
+    "vendor/studio/fig.ofw": "eb06ba9a2790898fafaf2a77a32fdf5223ffbbd0c92a7dc5dd093bc4f4a75eae",
+    "vendor/studio/design.ofw": "d1561e1489f798ad87d995362ebae4dac18548e7cded5bf6a349b8a773ae021a",
+    "vendor/studio/film.ofw": "3268345d9936525cef36653550337c21040f772891176884f15bd4b22a549733",
+    "vendor/studio/ani.ofw": "1e47b72d2fae3b13db4599f0273d19ed693ea4c7a515f0ca12f24eed1b3ce638",
+    "vendor/studio/effect.ofw": "307a45a2fdb345f7c31cf11f10130b7b10e71b60735a9e93b6d54d73ac34b8d8",
+    "vendor/studio/sound.ofw": "17c87e28cf44c25a3ab69137b0d1f9e273a962106cea450a23cf10fa6f5ddec6",
+    "vendor/studio/cad.ofw": "560b3edfacd0a4dd5916f801e5912b5c40406c6ad0384edf10fb6ea9f0e26912",
+    "vendor/studio/solid.ofw": "f4ed9201f6591e9bcf1ea089f5222ad926309deb8b179eda5d8e3f517af934f3",
+    "vendor/studio/material.ofw": "c9252afc7a545e4322b2f1570a1cd4bbc983a326abcc12cceaa41971351621b8",
+    "vendor/studio/texture.ofw": "1c1c5ad2f4ae90c974d7552abdc574264cea45f18e47751663f2dd2bd577fed4",
+    "vendor/studio/grid.ofw": "ba82e0075ee6b901718eeb7c27b0a91e65e1b64837262797ba6052f04ce53a88",
+    "vendor/studio/deck.ofw": "e27df4d085fb4f6584f084c571c11a2234780f715c1455d7b63a2bbfce11cf4c",
+    "vendor/studio/word.ofw": "89495ed0c50ada1d646be0b689ec7b7ccff68b18484fe0b3ba331b28c8d9578d",
+    "vendor/studio/pdf.ofw": "25912d00e77476834c8be2ce8c51b6d208ab4fed4d64ab7a1d66051e94c50262",
+    "public/studio/runtime-notices.txt": "6a795986399ce6b4618f0d48a4b748c5e12b13eb25aa1b3e8ddf0cada9c55f1f"
+  },
+  "adapted": {
+    "sound": {
+      "version": "0.21.0",
+      "revision": "9961a48c61cda8573565232478f28daec45827c4",
+      "inputs": "877c4a2455fe30b6109b90fa74de670164989da61ecccc4dce5bb5432bbc0254",
+      "abi": "officerExport",
+      "wasm": "61d09a498bcc4a3d91f9a99efeb9b08c6ad5c6a38df0044ac9d52d3df19027da",
+      "bytes": 32819406
+    },
+    "photo": {
+      "version": "0.24.6",
+      "revision": "f1707fe6d3c058b392aa10fcef045ddaaa404780",
+      "inputs": "aab5dc9dc56369aae4117aff990c49943513eccbd9c9a49a087485da6a32cf29",
+      "abi": "officerCall",
+      "wasm": "82d529dcd666e82ec7352baa1c4d95b644e4004a8cdc6aefe1c984380f501b50",
+      "bytes": 104867237
+    },
+    "texture": {
+      "version": "0.7.4",
+      "revision": "a05b554834badcc130d277a89924712728eb3d25",
+      "inputs": "5b8c376973e8e6d8dd14a41cdb99536d6c7fe064a67824a3d188a2c759c11728",
+      "abi": "officerCall",
+      "wasm": "08f657297652635af1b3fb8b9da95456c1d2b22d428b408b20bcfda4615fc0ca",
+      "bytes": 42993636
+    },
+    "solid": {
+      "version": "0.71.0",
+      "revision": "b294063f26b7ab30f7e0ca9e6365f7a8d9397359",
+      "inputs": "573383a7dc670e8261d61fab2a932d6f58621f08cdd55bd625f06e4c87dcff63",
+      "abi": "officerExport",
+      "wasm": "93ea18488a0243fbb8aac08d0b29e1e5c26d5c23b72c33b3c883f530540d45c6",
+      "bytes": 283057758
+    },
+    "film": {
+      "version": "0.21.1",
+      "revision": "5a1dcee991cd920338c7fa9eb81d4581a9d2da61",
+      "inputs": "db8dcf6fecdd6a5fa29ba5b849693e1b376cdf8b2e285196163b0656aab0f144",
+      "abi": "officerSnapshot",
+      "wasm": "ef0fd445d03ad740c270da577326071b60ac26865e5c9972f0072ad15b3163d9",
+      "bytes": 71460052
+    },
+    "cad": {
+      "version": "0.22.1",
+      "revision": "6b727a48f340aa5d1885e1b54084150acc72f87b",
+      "inputs": "b166847c68c704f816e9294d89ed7e08b887c3cb735a2f48a36e907bf086a639",
+      "abi": "officerCad",
+      "wasm": "c2eb2908c4fc4ea1f9f04df812c7d59f68d8d7c111faca6ecc1c41ea399eb746",
+      "bytes": 44823366
+    },
+    "effect": {
+      "version": "0.27.1",
+      "revision": "dfa38e9280a9ca421931f1f651d6f3b1c2763ef2",
+      "inputs": "073fd3b5ab09b9099150964effe26cdc83cc7171ee6aeaead11a2b7b28f5d788",
+      "abi": "officerSnapshot",
+      "wasm": "3f0b7a09eab0641a774e11af6c3d23298f91ea8e7288b5946a27521176d097c0",
+      "bytes": 66795580
+    },
+    "ani": {
+      "version": "0.4.0",
+      "revision": "b7c4984d8405c4acc3a69d625372a918288a9334",
+      "inputs": "c8579896d8a27926e7acb60cd1a7e392614ebb4ff0f7f67810d000b843a3b099",
+      "abi": "officerCall",
+      "wasm": "d95f5ea951cbadee87ce016c987c6c8d105b50cbf0837df429a8423a66b319c7",
+      "bytes": 22287970
+    },
+    "design": {
+      "version": "0.23.0",
+      "revision": "ccbf05b31021b9dcc8bb98e069ea01e9041bd825",
+      "inputs": "8b49ac89cb94a5056c12b745c52ef9ce988a5ca3111f4ac8b175e2f52056ef6a",
+      "abi": "officerCall",
+      "wasm": "641791308d53890766d9e8b5f2e0977146c6ffa0b633f787dc69f044c35de99c",
+      "bytes": 111604427
+    },
+    "material": {
+      "version": "0.5.1",
+      "revision": "0fdb194ed159209a980e29fe563b34874ba871f3",
+      "inputs": "43c4dffad9a972c6976688abe49cd0ec760f20fafad217f9d9cf25c4f670b9a5",
+      "abi": "officerCall",
+      "wasm": "065a698cc0b49c6c540b07f6cd17123fc8368fc1b4fec9b0377a5720bccfef2a",
+      "bytes": 67322357
+    },
+    "light": {
+      "version": "0.23.0",
+      "revision": "4598831402be75496b99fe1525661db741660fab",
+      "inputs": "c08984299ed1ff3a7a396949dfb6a4645103eee9ce152b400b97470c4d0eccd9",
+      "abi": "officerCall",
+      "wasm": "4362150331dbf82ebe8c5d223e9396f0e6303963252ee639de890649a3838b6b",
+      "bytes": 55351890
+    },
+    "fig": {
+      "version": "0.21.0",
+      "revision": "ee4ddeba452d1325578c4a249b31f4c650211bf6",
+      "inputs": "804a5e0ebdb339567f85a8e9f967d2890ad056e1895b87c944c3c8dc0b8bfe49",
+      "abi": "officerCall",
+      "wasm": "6dc165f0b8f065a8004b410aeb4411c31c13e089afc682dc0ec3cefdd17c87bc",
+      "bytes": 41894151
+    },
+    "grid": {
+      "version": "0.20.0",
+      "revision": "75bd528a468fd42a1ad2855fd82a1d691c35bcec",
+      "inputs": "a346b07bc7777c1af5dd989cd4f973b997b0dbc1027b6e32bfd3a3d78a505300",
+      "abi": "officerCall",
+      "wasm": "4319638fa71f49d1d2e64e2dcc868d689cbdb50ea3aa74349a1296a119ac5fae",
+      "bytes": 29878943
+    },
+    "deck": {
+      "version": "0.20.0",
+      "revision": "d188f9f875820488b7f6bf67b1f32e23b11fd184",
+      "inputs": "90e0b3663f43fd4318b7434a81599e17bf3fa40651f2b81c6a8444088f772525",
+      "abi": "officerCall",
+      "wasm": "8987305885bdd071c926eddcb3c7759b2785ec3bc183890734ca8c1712758177",
+      "bytes": 47863056
+    },
+    "vector": {
+      "version": "0.25.3",
+      "revision": "a12ab85c05c863a093fd5d123ced00d52bffaa21",
+      "inputs": "3f2930a572b246d85c6a8e587dc1fb6492323a31d8fddf35929bb6af617bce2f",
+      "abi": "officerCall",
+      "wasm": "7bfb0355de1931b56bffcd5867f330c7cc2ce132de86983b9116c5114d252a86",
+      "bytes": 152879207
+    },
+    "word": {
+      "version": "0.22.0",
+      "revision": "25b8a8e2b402992201295acba2aa7e3a127ea2be",
+      "inputs": "6354d741568286be29d120d19a16ccd2e11047a1af10f9ba8802f53b570848c8",
+      "abi": "officerCall",
+      "wasm": "45dc847eebc7e2e4502ce54e10962d722cb1bce0632975328a5bb84100ffaddd",
+      "bytes": 84277590
+    },
+    "pdf": {
+      "version": "0.23.1",
+      "revision": "63e484838dbfcf5af5aee11b5d12344f4d859684",
+      "inputs": "78786e407f8688c549e810def9f183ff50cc202d44b8300284efe9e5c8cb14b6",
+      "abi": "officerCall",
+      "wasm": "2ae3e888e474d039ca602277a742c918fbc7e31b630ec8114b680fdd2191b7e2",
+      "bytes": 87209530
+    }
+  }
+}

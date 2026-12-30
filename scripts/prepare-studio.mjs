@@ -1,6 +1,7 @@
 // Rebuild only when updating an engine. Regular builds verify the pinned local packs offline.
 import {expected,pins,engineStamp,digest as hash,extraFiles,checkStudioBindings} from './studio-pins.mjs';
 import {mkdir,readFile,writeFile,mkdtemp,rm,readdir,lstat} from 'node:fs/promises';
+import {installedStudio} from './studio-variants.mjs';
 import {verifyStudioSources} from './studio-sources.mjs';
 import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -22,7 +23,6 @@ const engines={
 const dest='public/studio/', packs='vendor/studio/';
 if(process.argv[2]!=='--from'){
   const root=app;
-  const manifest=join(root,'vendor/studio.json');
   const args=process.argv.slice(2);
   if(args.some(arg=>!['--allow-missing','--full'].includes(arg)))throw Error('Unknown Studio check option');
   const folder=join(root,packs);
@@ -37,13 +37,14 @@ if(process.argv[2]!=='--from'){
   if(!documentsOnly&&present!==expected.length)
     throw Error('Expected all '+expected.length+' Studio packs. Run npm run studio:install -- /path/to/archive.zip');
   await verifyStudioSources();
-  const {sources,files,adapted}=JSON.parse(await readFile(manifest,'utf8'));
+  const {manifest:{sources,files,adapted},beta}=await installedStudio(folder);
   if(JSON.stringify(sources)!==JSON.stringify(engines))throw Error('Studio manifest and engine versions disagree');
   if(!adapted||Object.keys(adapted).length!==expected.length)throw Error('Incomplete source-built studio');
   for(const id of expected){
     if(!files[packs+id+'.ofw']||!files[dest+id+'.js'])throw Error('Missing engine '+id);
     const info=adapted[id],pin=pins[id];
-    if(info?.abi!==pin.abi||info.version!==pin.version||info.revision!==pin.revision||info.inputs!==await engineStamp(id))
+    const stamps={solidPipelines:!beta,texturePipelines:!beta,effectPipelines:!beta,filmPipelines:!beta};
+    if(info?.abi!==pin.abi||info.version!==pin.version||info.revision!==pin.revision||info.inputs!==await engineStamp(id,stamps))
       throw Error('Engine patch or version changed. Rebuild and repackage '+id);
     const glue=await readFile(join(root,dest+id+'.js'),'utf8');
     checkStudioBindings(id,glue);

@@ -2,7 +2,7 @@
 //! packaged file's SHA-256 before allocating or decoding the editor module.
 const MAX_BYTES: usize = 320 * 1024 * 1024;
 const MAX_BLOCK: usize = 4 * 1024 * 1024;
-const BAD: &str = "편집기 파일이 손상되었습니다. Officer 설치 파일을 확인하세요.";
+pub(super) const BAD: &str = "편집기 파일이 손상되었습니다. Folio 설치 파일을 확인하세요.";
 
 fn number(data: &[u8], offset: usize) -> Result<usize, &'static str> {
     let raw = data.get(offset..offset + 4).ok_or(BAD)?;
@@ -20,10 +20,15 @@ pub fn size(data: &[u8]) -> Result<usize, &'static str> {
     Ok(n)
 }
 
-fn portable(mut compressed: &[u8], mut out: &mut [u8]) -> bool {
-    brotli_decompressor::BrotliDecompress(&mut compressed, &mut out).is_ok()
-        && out.is_empty()
-        && compressed.is_empty()
+pub(super) fn portable(compressed: &[u8], out: &mut [u8]) -> bool {
+    // OFB1 already provides the exact source and destination slices. Calling
+    // the slice decoder also keeps the hot loop in the optimized Brotli crate
+    // when the rest of the desktop editor is built with debug assertions.
+    let result = brotli_decompressor::brotli_decode(compressed, out);
+    matches!(
+        result.result,
+        brotli_decompressor::BrotliResult::ResultSuccess
+    ) && result.decoded_size == out.len()
 }
 
 #[cfg(target_os = "macos")]
@@ -32,7 +37,7 @@ mod apple {
     use std::sync::OnceLock;
 
     #[link(name = "compression")]
-    extern "C" {
+    unsafe extern "C" {
         fn compression_decode_buffer(
             out: *mut u8,
             capacity: usize,
@@ -96,22 +101,23 @@ mod apple {
 }
 
 pub fn decode_into(data: &[u8], output: &mut [u8]) -> Result<(), &'static str> {
-    #[cfg(target_os = "macos")]
-    let decoder = apple::decode;
-    #[cfg(not(target_os = "macos"))]
-    let decoder = portable;
-    decode_with(data, output, decoder)
+    decode_with(data, output, decode_block)
 }
 
-fn decode_with(
+#[cfg(target_os = "macos")]
+pub(super) use apple::decode as decode_block;
+#[cfg(not(target_os = "macos"))]
+pub(super) use portable as decode_block;
+
+// Validate all block boundaries before starting workers or writing a response.
+pub(super) fn blocks(
     data: &[u8],
-    output: &mut [u8],
-    decoder: fn(&[u8], &mut [u8]) -> bool,
-) -> Result<(), &'static str> {
+    output_size: usize,
+) -> Result<(usize, Vec<std::ops::Range<usize>>), &'static str> {
     let n = size(data)?;
     let count = number(data, 8)?;
     let step = number(data, 12)?;
-    if n != output.len()
+    if n != output_size
         || !(1..=80).contains(&count)
         || !(1..=MAX_BLOCK).contains(&step)
         || n.div_ceil(step) != count
@@ -120,18 +126,36 @@ fn decode_with(
     }
     let mut tasks = Vec::with_capacity(count);
     let mut at = 16 + count * 4;
-    for (i, target) in output.chunks_mut(step).enumerate() {
+    for i in 0..count {
         let len = number(data, 16 + 4 * i)?;
         if len == 0 {
             return Err(BAD);
         }
         let end = at.checked_add(len).ok_or(BAD)?;
-        tasks.push((data.get(at..end).ok_or(BAD)?, target));
+        if end > data.len() {
+            return Err(BAD);
+        }
+        tasks.push(at..end);
         at = end;
     }
     if at != data.len() {
         return Err(BAD);
     }
+    Ok((step, tasks))
+}
+
+pub(super) fn decode_with(
+    data: &[u8],
+    output: &mut [u8],
+    decoder: impl Fn(&[u8], &mut [u8]) -> bool + Sync,
+) -> Result<(), &'static str> {
+    let (step, spans) = blocks(data, output.len())?;
+    let count = spans.len();
+    let mut tasks = spans
+        .into_iter()
+        .map(|range| &data[range])
+        .zip(output.chunks_mut(step))
+        .collect::<Vec<_>>();
     // Assign the largest independent blocks first. Static runs can leave
     // cores idle when the pack mixes dense geometry and easily decoded text.
     let workers = std::thread::available_parallelism()
@@ -200,6 +224,15 @@ mod tests {
         out.fill(0);
         decode_with(&data, &mut out, portable).unwrap();
         assert_eq!(&out, b"\0asm\x01\0\0\0");
+    }
+    #[test]
+    fn portable_requires_both_a_complete_stream_and_the_exact_output_length() {
+        let data = sample();
+        let first = &data[24..33];
+        assert!(portable(first, &mut [0; 5]));
+        assert!(!portable(first, &mut [0; 4]));
+        assert!(!portable(first, &mut [0; 6]));
+        assert!(!portable(&first[..first.len() - 1], &mut [0; 5]));
     }
     #[test]
     fn work_order_preserves_block_offsets_and_propagates_errors() {

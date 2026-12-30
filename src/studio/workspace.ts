@@ -4,6 +4,7 @@ import {toolHelp} from './help';
 import {studioMessage} from './feedback';
 import {ribbonState,type Ribbon} from './ribbon';
 import {isTauri} from "@tauri-apps/api/core";
+import {inGpui} from '../gpui';
 import {useDesktopCtrlQuit} from "../platform";
 import {icon} from '../xp-icons';
 import {illustrateChoices,xpPicture} from '../xp-art';
@@ -71,6 +72,9 @@ export function preferences(entries:unknown):Preferences {
   }).map(([key,value])=>[key,safeSettings(value)]);
 }
 
+// Keep a proven renderer choice only for the lifetime of this WebView.
+// A fresh launch should probe the current driver again.
+let preferSolidWebGL=false;
 // A single modal owns the live canvases. Going back parks the modal in
 // place so the browser never unloads a document or loses its undo history.
 let studioSession:{root:HTMLDialogElement;resume:(...args:Parameters<typeof openStudio>)=>void}|undefined;
@@ -460,7 +464,8 @@ export function openStudio(initial?:Tool,file?:File,previous='home',insert?:(fil
         const en=language()==='en';
         const detail=retry?(en?' · Previous copy, without later edits':' · 이후 수정을 제외한 이전 사본')
           :changingTab?(en?' · The tab is still open':' · 편집 탭은 열려 있습니다'):'';
-        report(projectLabel(name)+(en?(isTauri()?' saved':' download requested'):(isTauri()?' 저장됨':' 다운로드 요청됨'))+detail);
+        const native=inGpui||isTauri();
+        report(projectLabel(name)+(en?(native?' saved':' download requested'):(native?' 저장됨':' 다운로드 요청됨'))+detail);
         if(insert&&/\.(png|jpe?g)$/i.test(name)&&pending.bytes.byteLength<=10*1024*1024){
           exported=new File([pending.bytes],name,{type:extension(name)==='png'?'image/png':'image/jpeg'});
           button('place').hidden=false;button('place').title=language()==='en'?'Insert '+name+' at the cursor':name+'을 문서의 커서 위치에 삽입';
@@ -561,7 +566,7 @@ export function openStudio(initial?:Tool,file?:File,previous='home',insert?:(fil
         ?info.info+' Find a command ('+paletteKey+') to run it or record a sequence. Choose Keep to save a draft on this device.'+(insert?' Export a PNG or JPEG up to 10 MB to insert it in your document.':'')
         :info.info+' 명령 찾기('+paletteKey+')에서 작업을 실행하거나 순서대로 기록할 수 있습니다. 열려 있는 작업 하나를 보관하려면 보관을 누르세요.'+(insert?' 내보내기에서 PNG 또는 JPEG로 10MB 이하의 그림을 넣을 수 있습니다.':'');
     }
-    function start(id:Tool,first?:File,shortcut?:string){
+    function start(id:Tool,first?:File,shortcut?:string,webgl=id==='solid'&&preferSolidWebGL){
       dispose();
       workspace=undefined;groups=undefined;tool=id;select.value=id;
       const channel=new MessageChannel(),active=channel.port1;
@@ -617,6 +622,7 @@ export function openStudio(initial?:Tool,file?:File,previous='home',insert?:(fil
       const key='officer.studio.preferences.'+id;
       const fail=(error:unknown)=>{
         if(active!==port)return;
+        if(webgl&&starting&&!link)preferSolidWebGL=false;
         // A crashed renderer cannot announce the end of a running bake.
         // Retain the discard decision, but let the user close or retry it.
         stopWaiting();issue=ready||issue||baking;
@@ -636,7 +642,8 @@ export function openStudio(initial?:Tool,file?:File,previous='home',insert?:(fil
         retry.hidden=false;
         stage.textContent=progressText();
       });
-      retry.onclick=()=>check(()=>start(id,first,shortcut));
+      let retryWebGL=false;
+      retry.onclick=()=>check(()=>start(id,first,shortcut,retryWebGL));
       const batchOnly=initialBatch!==undefined&&id==='photo';
       const pack=loadPack(id,controller.signal,batchOnly);
       void pack.catch(fail);
@@ -663,6 +670,7 @@ export function openStudio(initial?:Tool,file?:File,previous='home',insert?:(fil
             }
             case 'prefs':try{localStorage.setItem(key,JSON.stringify(preferences(data.entries)));}catch{/* optional */}break;
             case 'ready':
+              if(webgl)preferSolidWebGL=true;
               stopWaiting();ready=true;progress.hidden=!(id==='photo'&&first&&!batchOnly);retry.hidden=true;syncLanguage();
               link={id,api,signal:controller.signal};
               if(batchOnly){
@@ -727,7 +735,16 @@ export function openStudio(initial?:Tool,file?:File,previous='home',insert?:(fil
               if(ctrlQuit&&host.active(page)&&!document.querySelector('dialog[open]:not(#studio)'))host.invoke('quit');
               break;
             case 'close':close();break;
-            case 'failed':fail(data.message);break;
+            case 'failed':
+              // WebKit may only report "Script error." when WebGPU fails in
+              // the opaque frame. Try Solid's WebGL2 backend once, before any
+              // project is delivered. A parked tab can retry when selected.
+              if(id==='solid'&&starting&&!link&&!webgl&&!guard()&&typeof data.message==='string'&&
+                /^(?:Script error\.?)$|\b(?:WebGPU|GPUDevice|GPUAdapter|GPUCanvasContext)\b/i.test(data.message)){
+                retryWebGL=true;
+                if(host.active(page)){start(id,first,shortcut,true);break;}
+              }
+              fail(data.message);break;
             case 'film-preview':
               if(preview&&preview.seq===data.seq){
                 const suffix=data.result==='ready'?'미리보기 준비됨':data.result==='waiting'?'미리보기가 지연됩니다. 재생 위치를 확인하세요.':'재생 위치를 선택하세요.';
@@ -739,7 +756,7 @@ export function openStudio(initial?:Tool,file?:File,previous='home',insert?:(fil
         }catch(error){fail(error);}
       };
       view.addEventListener('load',()=>view.contentWindow?.postMessage('officer:connect','*',[channel.port2]),{once:true});
-      view.src='/studio/frame.html?engine='+id+'&empty&lang='+frameLanguage+(ctrlQuit?'&ctrl-quit':'')+(id==='light'?'&store=memory&workers=0':id==='deck'||(id==='cad'||id==='texture')&&!first?'&blank':batchOnly?'&batch':'');
+      view.src='/studio/frame.html?engine='+id+'&empty&lang='+frameLanguage+(webgl?'&webgl':'')+(ctrlQuit?'&ctrl-quit':'')+(id==='light'?'&store=memory&workers=0':id==='deck'||(id==='cad'||id==='texture')&&!first?'&blank':batchOnly?'&batch':'');
       host.frames.prepend(view);
     }
     function command(id:string){

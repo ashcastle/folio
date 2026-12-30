@@ -2,8 +2,9 @@
 use crate::{
     actions::Op,
     appkit::Edit,
-    desk::{Desk, Tab},
+    desk::{Desk, Surface, Tab},
     document::Kind,
+    home,
 };
 use gpui::{
     Background, ClickEvent, Context, Div, ElementId, FontWeight, Image, ImageFormat, Img,
@@ -292,7 +293,12 @@ fn strip(desk: &Desk, cx: &Context<Desk>) -> Div {
         .bg(rgb(FACE))
         .border_b_1()
         .border_color(rgb(EDGE));
-    for (i, (name, width)) in MENUS.iter().enumerate() {
+    let is_doc = desk.surface == Surface::Document;
+    for (i, (name, width)) in MENUS
+        .iter()
+        .enumerate()
+        .take(if is_doc { MENUS.len() } else { 0 })
+    {
         bar = bar.child(
             tap(("menu", i), Op::ShowMenu(i), cx)
                 .h_full()
@@ -311,6 +317,37 @@ fn strip(desk: &Desk, cx: &Context<Desk>) -> Div {
                 .child(*name),
         );
     }
+    bar = bar.child(
+        tap("show-home", Op::Home, cx)
+            .h_full()
+            .px(px(8.))
+            .gap(px(4.))
+            .when(!is_doc, |b| b.child(art("folder-open")))
+            .when(desk.surface == Surface::Home, |b| {
+                b.text_color(rgb(0x114587)).font_weight(FontWeight::BOLD)
+            })
+            .hover(|s| s.bg(rgb(HOVER)))
+            .child("시작"),
+    );
+    if desk.workspace.is_some() {
+        bar = bar.child(
+            tap("workspace", Op::Tool("resume"), cx)
+                .h_full()
+                .px(px(7.))
+                .gap(px(5.))
+                .when(desk.surface == Surface::Workspace, |b| {
+                    b.bg(rgb(0xffffff)).font_weight(FontWeight::BOLD)
+                })
+                .hover(|s| s.bg(rgb(HOVER)))
+                .child("편집기")
+                .child(
+                    tap("close-workspace", Op::DropWorkspace, cx)
+                        .size(px(16.))
+                        .hover(|s| s.bg(rgb(0xcd3d24)).text_color(rgb(0xffffff)))
+                        .child("×"),
+                ),
+        );
+    }
     let mut tabs = row()
         .id("tabs")
         .flex_1()
@@ -319,7 +356,7 @@ fn strip(desk: &Desk, cx: &Context<Desk>) -> Div {
         .overflow_x_scroll()
         .track_scroll(&desk.tab_scroll);
     for (i, tab) in desk.tabs.iter().enumerate() {
-        let selected = desk.active == i;
+        let selected = is_doc && desk.active == i;
         tabs = tabs.child(
             tap(("tab", tab.id), Op::Tab(i), cx)
                 .on_mouse_up(
@@ -384,7 +421,7 @@ fn strip(desk: &Desk, cx: &Context<Desk>) -> Div {
         }
     }
     tail.child(
-        tap("add", Op::New(Kind::Markdown), cx)
+        tap("add", Op::Home, cx)
             .w(px(26.))
             .h_full()
             .text_size(px(18.))
@@ -490,7 +527,7 @@ fn toolbar(tab: &Tab, cx: &Context<Desk>) -> Div {
     if tab.doc.path.is_some() && !tab.doc.kind.plain() {
         b = b.child(divider()).child(action(
             "text-compat",
-            "전체 편집기로 열기",
+            "페이지 · 서식 편집",
             Op::Compatibility,
             false,
             cx,
@@ -803,6 +840,11 @@ fn entries(menu: usize, t: &Tab) -> Vec<MenuRow> {
     match menu {
         0 => {
             v.extend([
+                ("시작 화면", "⇧⌘H", Home),
+                ("새 Word 문서", "", New(Kind::Word)),
+                ("새 한글 문서", "", New(Kind::Hwpx)),
+                ("새 스프레드시트", "", New(Kind::Sheet)),
+                ("새 프레젠테이션", "", New(Kind::Slides)),
                 ("새 텍스트 파일", "⌘N", New(Kind::Text)),
                 ("새 Markdown 문서", "⌘T", New(Kind::Markdown)),
                 ("열기…", "⌘O", Open),
@@ -827,7 +869,7 @@ fn entries(menu: usize, t: &Tab) -> Vec<MenuRow> {
                 v.extend([
                     RULE,
                     ("Finder에 표시", "", Reveal),
-                    ("전체 편집기로 열기", "", Compatibility),
+                    ("페이지 · 서식 편집", "", Compatibility),
                 ]);
             }
             v.extend([
@@ -1044,6 +1086,7 @@ impl Render for Desk {
             .id("window")
             .track_focus(&self.menu_focus)
             .on_key_down(cx.listener(Desk::keys))
+            .map(|root| crate::drop_files::listen(root, w, cx, Self::load))
             .relative()
             .size_full()
             .flex()
@@ -1083,14 +1126,40 @@ impl Render for Desk {
                     )
                     .child(popup(i, t, self, size.height.into(), cx));
             }
-        } else {
+        } else if let Some(workspace) = self
+            .workspace
+            .as_ref()
+            .filter(|_| self.surface == Surface::Workspace)
+        {
             frame = frame.child(
                 div()
-                    .size_full()
-                    .bg(rgb(FACE))
-                    .p(px(14.))
-                    .child(self.status.clone()),
+                    .w_full()
+                    .flex_1()
+                    .min_h_0()
+                    .bg(rgb(0xffffff))
+                    .overflow_hidden()
+                    .child(workspace.view.clone()),
             );
+        } else {
+            frame = frame
+                .child(home::render(
+                    &self.history,
+                    size.width.into(),
+                    cx,
+                    Desk::home_action,
+                ))
+                .child(
+                    row()
+                        .h(px(23.))
+                        .px(px(4.))
+                        .bg(rgb(FACE))
+                        .child(bevel().flex_1().child(if self.status.is_empty() {
+                            "준비됨".to_string()
+                        } else {
+                            self.status.clone()
+                        }))
+                        .child(bevel().child("Folio · GPUI")),
+                );
         }
         frame
     }

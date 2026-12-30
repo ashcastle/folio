@@ -1,0 +1,89 @@
+"""Read target information from the shipped files, independent of the build host."""
+import os
+import mmap
+from pathlib import Path
+import plistlib
+import re
+import struct
+import subprocess
+
+
+MAC_MODELER = Path('Contents/Helpers/Folio 3D.app')
+
+
+def mac_modeler(app: Path, parent: dict) -> Path:
+    """Check the private 3D app before composing or installing the Mac bundle."""
+    child = app / MAC_MODELER
+    info = plistlib.loads((child / 'Contents/Info.plist').read_bytes())
+    executable = child / 'Contents/MacOS/folio-solid'
+    if (child.is_symlink() or executable.is_symlink() or not executable.is_file()
+            or info.get('CFBundleIdentifier') != 'com.estimate.editor.model'
+            or info.get('CFBundleExecutable') != executable.name
+            or info.get('CFBundlePackageType') != 'APPL' or info.get('CFBundleDocumentTypes')
+            or any(info.get(key) != parent[key] for key in
+                   ('CFBundleShortVersionString', 'CFBundleVersion', 'LSMinimumSystemVersion'))):
+        raise ValueError('Missing or incompatible Folio 3D helper application')
+    return executable
+
+
+def check_mac_build_paths(binary: Path) -> None:
+    # The modeler includes *literal* path separators for detecting Windows
+    # names and classifying temporary files. Only those exact adjacent strings
+    # are expected. A concrete user, checkout or temporary path is an error.
+    prefixes = {b'/Users/': b'\\Users\\', b'/var/folders/': b'/appdata/local/temp',
+                b'/private/tmp/': None}
+    # A universal image can exceed 1 GiB. Scan the mapping without copying it.
+    with binary.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        for prefix, literal in prefixes.items():
+            start = 0
+            while (offset := data.find(prefix, start)) != -1:
+                start = offset + len(prefix)
+                if literal is None or data[start:start + len(literal)] != literal:
+                    raise ValueError('Build paths in the executable')
+
+
+def architecture(binary: Path, windows: bool) -> str:
+    bad = ValueError(f'Invalid or unsupported Folio binary: {binary}')
+    if binary.is_symlink() or not binary.is_file():
+        raise bad
+    with binary.open('rb') as stream:
+        header = stream.read(64)
+        if len(header) != 64:
+            raise bad
+        if windows:
+            if header[:2] != b'MZ':
+                raise bad
+            stream.seek(struct.unpack_from('<I', header, 60)[0])
+            image = stream.read(26)
+            if len(image) != 26 or image[:4] != b'PE\0\0' or image[24:26] != b'\x0b\x02':
+                raise bad
+            cpu = {0x8664: 'x86_64', 0xaa64: 'aarch64'}.get(struct.unpack_from('<H', image, 4)[0])
+        else:
+            if header[:6] != b'\x7fELF\x02\x01' or (os.name == 'posix' and not binary.stat().st_mode & 0o111):
+                raise bad
+            cpu = {62: 'x86_64', 183: 'aarch64'}.get(struct.unpack_from('<H', header, 18)[0])
+    if not cpu:
+        raise bad
+    return cpu
+
+
+def bundle_architecture(bundle: Path, windows: bool) -> str:
+    suffix = '.exe' if windows else ''
+    cpu = architecture(bundle / ('folio-desktop' + suffix), windows)
+    if cpu != architecture(bundle / ('folio-solid' + suffix), windows):
+        raise ValueError('The GPUI editor and 3D modeler target different CPUs')
+    return cpu
+
+
+def required_glibc(bundle: Path) -> str:
+    """Use the loader's version requirements, including those from the modeler."""
+    versions = []
+    for name in ('folio-desktop', 'folio-solid'):
+        result = subprocess.run(['readelf', '--wide', '--version-info', bundle / name],
+                                capture_output=True, text=True, check=True,
+                                env={**os.environ, 'LC_ALL': 'C'})
+        found = re.findall(r'\bName: GLIBC_(\d+(?:\.\d+)+)\s+Flags: none\b', result.stdout)
+        if not found:
+            raise ValueError(f'Cannot identify glibc requirements for {name}')
+        versions.extend(found)
+    return max(versions, key=lambda value: tuple(map(int, value.split('.'))))

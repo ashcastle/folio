@@ -248,6 +248,26 @@ describe('OOXML objects and sections', () => {
     expect(all(all(inline, 'tbl')[0], 'tblpPr')).toHaveLength(0)
   })
 
+  it('reuses repeated table formatting while keeping each cell’s source attributes and edits', async () => {
+    const rows = Array.from({ length: 12 }, (_, i) =>
+      `<w:tr><w:tc><w:tcPr x:group="${i % 2}"><w:tcW w:w="1200" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>${i}</w:t></w:r></w:p></w:tc></w:tr>`).join('')
+    const imported = await importDocx(await bodyFixture(`<w:tbl><w:tblGrid><w:gridCol w:w="1200"/></w:tblGrid>${rows}</w:tbl>`))
+    const cells = find(imported.content, 'tableCell')
+    cells[4].attrs!.backgroundColor = '#12ab34'
+    const parser = vi.spyOn(DOMParser.prototype, 'parseFromString')
+    try {
+      const output = await mainXml(await exportDocx(imported.content, imported))
+      const properties = all(output, 'tcPr')
+      expect(properties.map(el => el.getAttributeNS('urn:test:unmodeled', 'group'))).toEqual(cells.map((_, i) => String(i % 2)))
+      expect(all(properties[4], 'shd')[0].getAttributeNS(W, 'fill')).toBe('12ab34')
+      expect(all(output, 'shd')).toHaveLength(1)
+      // Two source variants plus a single edited cell. Count XML operations,
+      // not wall time, so the check is independent of machine speed.
+      const generated = parser.mock.calls.filter(([xml]) => xml.includes('<w:tcPr><w:tcW'))
+      expect(generated.length).toBeLessThanOrEqual(3)
+    } finally { parser.mockRestore() }
+  })
+
   it('keeps source final section columns and intermediate portrait settings when changing final page geometry', async () => {
     const imported = await importDocx(await source())
     const output = await exportDocx(imported.content, { source: imported.source, page: { ...imported.page, width: 320, height: 220 } })

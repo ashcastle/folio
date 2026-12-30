@@ -1,3 +1,4 @@
+import {inGpui,notifyGpui} from './gpui';
 import {notice as uiNotice,bindControls,initializeLanguage,label as uiLabel,language,setLanguage} from './ui-language';
 import { hasStudio, isAndroid, installMobileLayout, useDesktopCtrlQuit } from './platform';
 import { dismissMobileLayer } from './mobile-back';
@@ -186,7 +187,7 @@ function closeStartWindow(){
   }else if(native)void startupSession.requestQuit?.().catch(showError);
   else showStatus('브라우저 탭을 닫으면 종료됩니다.');
 }
-screen.querySelector<HTMLButtonElement>('#startup-close')!.onclick=closeStartWindow;
+screen.querySelector<HTMLButtonElement>('#startup-close')!.onclick=inGpui?()=>void notifyGpui('home'):closeStartWindow;
 
 async function loadEditor() {
   startupSession.atLauncher=false;
@@ -259,6 +260,7 @@ screen.querySelector<HTMLButtonElement>('#startup-open')!.onclick = () => { void
 async function launchStudio(id?:Tool, file?: File,batch?:File[],shelf=false) {
   if(!withStudio || busy || disposed || document.querySelector('dialog[open]')) return;
   try {
+    if(inGpui && id==='solid' && !file && !shelf && !batch){await notifyGpui('solid');return;}
     const {openStudio}=await import('./studio/workspace');
     if(!busy && screen.isConnected)openStudio(id,file,'home',undefined,shelf,batch);
   } catch(error){showError(error);}
@@ -408,7 +410,7 @@ function desktopQuitKey(event: KeyboardEvent) {
   event.stopPropagation();
   if (!event.repeat) void startupSession.requestQuit?.().catch(showError);
 }
-if (desktop) {
+if (desktop || inGpui) {
   window.addEventListener('keydown', desktopQuitKey, true);
   // One native close listener owns startup, suspended canvases and the editor.
   startupSession.requestQuit=async(studioApproved)=>{
@@ -432,9 +434,14 @@ if (desktop) {
     // Saving a host document can take long enough for a parked canvas to
     // change. Validate the reviewed pages again at the point of closing.
     if(editor)await editor.quitEditor(studioApproved??(()=>!document.getElementById('studio')));
-    else if(!studioApproved||studioApproved())await getCurrentWindow().destroy();
+    else if(!studioApproved||studioApproved()){
+      if(inGpui)await notifyGpui('closed');
+      else await getCurrentWindow().destroy();
+    }
     else showError(new Error(uiLabel('열어 둔 작업이 바뀌었습니다. 변경 내용을 확인하고 다시 종료하세요.')));
   };
+}
+if (desktop) {
   const win=getCurrentWindow();
   if(win.onCloseRequested)void win.onCloseRequested(event=>{
     event.preventDefault();
@@ -488,3 +495,55 @@ if (native) void listenForOpenedDocuments({
 export function disposeStartup() { disposed = true; window.removeEventListener('keydown', desktopQuitKey, true); handoff?.remove(); startupSession.sheetProgress=undefined; releaseLabels(); removeHomeListeners(); explorer?.destroy(); titlebar.destroy(); stopNative?.(); stopMenu?.(); stopClose?.(); startupSession.requestQuit=undefined; startupSession.remember=undefined; startupSession.menuMode=undefined; startupSession.setTitle=undefined; }
 if (import.meta.hot) import.meta.hot.dispose(disposeStartup);
 window.dispatchEvent(new Event('officer-startup-ready'));
+
+// A native tab can be activated repeatedly. Preserve the current document,
+// undo stacks and parked Studio frames when a new tool is requested.
+type ToolRequest={action:string;url?:string;name?:string};
+async function handleToolRequest({action,url,name}:ToolRequest) {
+  if(busy||disposed||document.querySelector('dialog[open]:not(#studio)'))return;
+  const workspace=document.querySelector<HTMLDialogElement>('#studio[open]');
+  if(action==='quit'){await startupSession.requestQuit?.();return;}
+  if(['save','save-as','open','home','print','new-tab','undo','redo'].includes(action)){
+    if(workspace)workspace.dispatchEvent(new CustomEvent('studio-command',{detail:action}));
+    else if(editor)await editor.runStartupAction(action);
+    else if(action==='open')await chooseFile();
+    else if(action==='home')await notifyGpui('home');
+    return;
+  }
+  if(workspace){
+    workspace.dispatchEvent(new CustomEvent('studio-command',{detail:'return'}));
+    if(workspace.open)return;
+  }
+  if(url && name && /^\/_file\/[a-f0-9-]{36}$/i.test(url)){
+    const response=await fetch(url);
+    if(!response.ok)throw Error('파일을 열지 못했습니다.');
+    const file=new File([await response.blob()],name);
+    // GPUI recognises versioned assemblies (e.g. frame.asm.12) and preflights
+    // legacy Word snapshots before issuing a single-use loopback grant.
+    const target=action==='solid'?'solid':
+      action==='word'&&/\.(?:doc|rtf|odt)$/i.test(name)?'word':toolFor(name);
+    if(!target)return importFile(file);
+    const {openStudio}=await import('./studio/workspace');
+    openStudio(target,file);
+  }else if(action==='templates'){
+    if(editor)await editor.runStartupAction('new-template');
+    else await create('new-template');
+  }else if(action==='chooser'||action==='batch'||ids.includes(action as Tool)){
+    const {openStudio}=await import('./studio/workspace');
+    openStudio(action==='chooser'?undefined:action==='batch'?'photo':action as Tool,undefined,'home',undefined,false,action==='batch'?[]:undefined);
+  }
+}
+if(inGpui){
+  document.documentElement.classList.add('gpui-host');
+  let pending=Promise.resolve();
+  Object.assign(window,{folioCommand:(request:ToolRequest)=>{
+    pending=pending.then(()=>handleToolRequest(request)).catch(showError);
+    return pending;
+  }});
+  void notifyGpui('ready')?.catch(showError);
+}else if(location.hostname==='127.0.0.1' && location.hash.startsWith('#folio=')){
+  // GPUI on Linux/Windows serves the static tools privately on loopback.
+  const query=new URLSearchParams(location.hash.slice(1));
+  history.replaceState(null,'',location.pathname);
+  void handleToolRequest({action:query.get('folio')||'editor',url:query.get('url')||undefined,name:query.get('name')||undefined}).catch(showError);
+}

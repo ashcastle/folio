@@ -28,13 +28,6 @@ function prepare(name, args = [], cwd = root) {
   }
 }
 
-if (desktop) {
-  console.log('Preparing desktop dependencies…');
-  if (spawnSync('cargo', ['--version']).error) {
-    throw Error('Install Rust and the Tauri prerequisites from the README, or use npm start for the browser preview.');
-  }
-  execFileSync('cargo', ['fetch', '--locked', '--manifest-path', 'src-tauri/Cargo.toml'], {cwd:root, stdio:'inherit'});
-}
 if (!existsSync(join(root, 'node_modules'))) {
   console.log('Installing locked dependencies for the first run…');
   run([npm, 'ci', '--include=dev', '--no-audit', '--no-fund']);
@@ -42,7 +35,7 @@ if (!existsSync(join(root, 'node_modules'))) {
   throw Error('Incomplete dependencies. Run npm ci in the project folder, then try again.');
 }
 if (desktop) {
-  run([npm, 'run', 'tauri', '--', 'dev']);
+  run([script('build-desktop.mjs'), '--run', ...process.argv.slice(2).filter(arg => arg !== '--desktop')]);
 } else {
   await startBrowser();
 }

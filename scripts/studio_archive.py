@@ -22,11 +22,31 @@ EVIDENCE = (
     "engines/studio/provenance.json",
 )
 LIMIT = 96 * MIB
+BETA_MANIFEST = "engines/studio/compatibility/beta-1.json"
+BETA_DIGEST = "467edfd6e5f4318a033fb693170a1702af5dadd03cc0c6920394380193573277"
+BETA_ZIP = "bd277309a975d204a21453f4e6506a30fab211dc24397009f255e4e909a92059"
 
 
-def pack_map(root):
+def beta_manifest(root):
+    file = root / BETA_MANIFEST
+    if is_link(file) or sha_file(file) != BETA_DIGEST:
+        raise ValueError("Unexpected archived Studio manifest")
+    return file
+
+
+def installed_manifest(root, folder):
+    """Match the installed release as a unit. Never add per-file exceptions."""
+    solid = folder / "solid.ofw"
+    if solid.is_file() and solid.stat().st_size == 70_115_351 and (root / BETA_MANIFEST).is_file():
+        old = beta_manifest(root)
+        if sha_file(solid) == json.loads(old.read_bytes())["files"][FOLDER + "solid.ofw"]:
+            return old
+    return root / "vendor/studio.json"
+
+
+def pack_map(root, manifest_path=None):
     pins = json.loads((root / "engines/studio/sources.json").read_bytes())
-    manifest = json.loads((root / "vendor/studio.json").read_bytes())
+    manifest = json.loads((manifest_path or root / "vendor/studio.json").read_bytes())
     records = {file: value for file, value in manifest["files"].items() if file.startswith(FOLDER)}
     if len(pins) != 17 or set(records) != {FOLDER + key + ".ofw" for key in pins}:
         raise ValueError("Incomplete or unexpected pack manifest")
@@ -88,10 +108,17 @@ def install(root, path):
     folder = root / FOLDER
     if is_link(folder) or is_link(folder.parent) or not folder.is_dir():
         raise ValueError("Invalid Studio destination")
-    pack = pack_map(root)
+    # Only the original, byte-identical public ZIP can choose the beta
+    # inventory. Its contents must still pass every ordinary member check.
+    records = evidence(root)
+    archived = (records["vendor/studio.json"] != BETA_DIGEST and path.stat().st_size == 398_450_992
+                and sha_file(path) == BETA_ZIP)
+    if archived:
+        records["vendor/studio.json"] = BETA_DIGEST
+    pack = pack_map(root, beta_manifest(root) if archived else None)
     with tempfile.TemporaryDirectory(dir=folder.parent, prefix=".studio-import-") as work:
         stage = Path(work)
-        validate_archive(path, {**pack, **evidence(root)}, stage)
+        validate_archive(path, {**pack, **records}, stage)
         # Validate everything before creating a file. Hard links are exclusive and keep
         # rollback from removing a different file installed by another process.
         for name, expected in pack.items():

@@ -14,6 +14,9 @@ use std::{
 };
 use zip::{ZipArchive, ZipWriter};
 
+mod blank;
+pub use blank::blank;
+
 const MAX_XML: usize = 24 * 1024 * 1024;
 const MAX_TREE: usize = 1_000_000;
 const SST: &str = "xl/sharedStrings.xml";
@@ -21,12 +24,19 @@ type Archive<'a> = ZipArchive<Cursor<&'a [u8]>>;
 type Span = Range<usize>;
 type Change = (Span, String);
 
-struct Run {
+enum Run {
+    Text(TextRun),
+    SoftBreak(Span),
+}
+
+struct TextRun {
     body: Span,
-    // Inserting text in a self-closing element requires preserving its prefix.
-    empty_name: Option<Box<str>>,
+    tag: Span,
+    empty: bool,
     space: Option<Span>,
     len: usize,
+    kind: Kind,
+    slide_style: Option<Span>,
 }
 struct Shared {
     at: Span,
@@ -40,8 +50,18 @@ struct Strings {
 }
 enum Target {
     Text(Vec<Run>),
-    Number(Span),
-    Shared { slot: Span, index: usize },
+    BlankCell {
+        cell: Span,
+        numeric_type: Option<Span>,
+    },
+    Number {
+        slot: Span,
+        value: Span,
+    },
+    Shared {
+        slot: Span,
+        index: usize,
+    },
     Locked,
 }
 struct Point {
@@ -87,25 +107,38 @@ fn load(zip: &mut Archive<'_>, key: &str, budget: &mut u64) -> Result<String> {
     *budget -= cap;
     Ok(xml)
 }
+fn editable_text(node: Node<'_, '_>, kind: Kind) -> bool {
+    node.children().all(|ch| {
+        ch.is_text()
+            || (kind == Kind::Hwpx
+                && element(ch, "lineBreak")
+                && ch.tag_name().namespace() == node.tag_name().namespace()
+                && !ch.has_children()
+                && ch.attributes().len() == 0)
+    })
+}
 fn append_run(
     node: Node<'_, '_>,
     xml: &str,
     runs: &mut Vec<Run>,
     value: &mut String,
-    space: bool,
+    kind: Kind,
 ) -> Result<()> {
     ensure!(
-        node.children().all(|n| n.is_text()),
+        editable_text(node, kind),
         "특수 문자가 포함된 텍스트 개체입니다."
     );
     let raw = &xml[node.range()];
     let end = node.range().end;
-    let (body, empty_name, tag_end) = if raw.ends_with("/>") {
-        let name = raw[1..]
-            .split([' ', '/', '\t', '\r', '\n'])
-            .next()
-            .context("텍스트 태그 오류")?;
-        (end - 2..end, Some(Box::from(name)), end - 2)
+    let start = node.range().start + 1;
+    let tag = start
+        ..start
+            + raw[1..]
+                .find([' ', '/', '>', '\t', '\r', '\n'])
+                .context("텍스트 태그 오류")?;
+    let empty = raw.ends_with("/>");
+    let (body, tag_end) = if empty {
+        (end - 2..end, end - 2)
     } else {
         let finish = node.range().start + raw.rfind("</").context("텍스트 태그 오류")?;
         let mut quote = None;
@@ -126,10 +159,9 @@ fn append_run(
             .context("텍스트 태그 오류")?;
         let open = node.range().start + tag;
         ensure!(open < finish, "텍스트 태그 오류");
-        (open + 1..finish, None, open)
+        (open + 1..finish, open)
     };
-    let text = node.text().unwrap_or_default();
-    let space = if space {
+    let space = if kind != Kind::Hwpx {
         let existing = node.attributes().find(|a| {
             a.name() == "space" && a.namespace() == Some("http://www.w3.org/XML/1998/namespace")
         });
@@ -141,13 +173,30 @@ fn append_run(
     } else {
         None
     };
-    runs.push(Run {
+    let slide_style = if kind == Kind::Slides {
+        node.prev_sibling_element()
+            .filter(|n| element(*n, "rPr"))
+            .map(|n| n.range())
+    } else {
+        None
+    };
+    let before = value.len();
+    for child in node.children() {
+        if child.is_text() {
+            value.push_str(child.text().unwrap_or_default());
+        } else {
+            value.push('\n');
+        }
+    }
+    runs.push(Run::Text(TextRun {
         body,
-        empty_name,
+        tag,
+        empty,
         space,
-        len: text.chars().count(),
-    });
-    value.push_str(text);
+        len: value[before..].chars().count(),
+        kind,
+        slide_style,
+    }));
     Ok(())
 }
 fn texts(container: Node<'_, '_>, xml: &str) -> Result<(Vec<Run>, String)> {
@@ -158,7 +207,7 @@ fn texts(container: Node<'_, '_>, xml: &str) -> Result<(Vec<Run>, String)> {
             && n.parent()
                 .is_some_and(|p| element(p, "si") || element(p, "r") || element(p, "is"))
     }) {
-        append_run(n, xml, &mut runs, &mut value, true)?;
+        append_run(n, xml, &mut runs, &mut value, Kind::Sheet)?;
     }
     Ok((runs, value))
 }
@@ -188,7 +237,10 @@ fn shared_strings(xml: &str) -> Result<Strings> {
         unique,
     })
 }
-fn sheet_names(zip: &mut Archive<'_>, budget: &mut u64) -> Result<HashMap<String, String>> {
+fn sheet_names(
+    zip: &mut Archive<'_>,
+    budget: &mut u64,
+) -> Result<HashMap<String, (usize, String)>> {
     let mut out = HashMap::new();
     if zip.index_for_name("xl/_rels/workbook.xml.rels").is_none() {
         return Ok(out);
@@ -202,7 +254,11 @@ fn sheet_names(zip: &mut Archive<'_>, budget: &mut u64) -> Result<HashMap<String
         .filter_map(|n| Some((n.attribute("Id")?, n.attribute("Target")?)))
         .collect();
     let workbook = parse(&book)?;
-    for sheet in workbook.descendants().filter(|n| element(*n, "sheet")) {
+    for (order, sheet) in workbook
+        .descendants()
+        .filter(|n| element(*n, "sheet"))
+        .enumerate()
+    {
         if let (Some(name), Some(id)) = (
             sheet.attribute("name"),
             sheet.attributes().find(|a| a.name() == "id"),
@@ -213,7 +269,7 @@ fn sheet_names(zip: &mut Archive<'_>, budget: &mut u64) -> Result<HashMap<String
             } else {
                 format!("xl/{target}")
             };
-            out.insert(path, name.chars().take(80).collect());
+            out.insert(path, (order, name.chars().take(80).collect()));
         }
     }
     Ok(out)
@@ -259,6 +315,21 @@ fn cells(
                 format!("={}", f.text().unwrap_or("")).into(),
                 Target::Locked,
             )
+        } else if node.attribute("r").is_some()
+            && node.attribute("t").unwrap_or("n") == "n"
+            && node.attributes().all(|a| matches!(a.name(), "r" | "s" | "t"))
+            && node.children().all(|c| c.is_text() && c.text().is_some_and(|s| s.trim().is_empty()))
+            // Avoid surfacing thousands of style-only placeholder cells in
+            // existing workbooks. A cleared number retains </c> and its style.
+            && (node.attributes().len() == 1 || !xml[node.range()].ends_with("/>"))
+        {
+            (
+                "".into(),
+                Target::BlankCell {
+                    cell: node.range(),
+                    numeric_type: node.attribute_node("t").map(|a| a.range()),
+                },
+            )
         } else if let Some(inline) = node.children().find(|n| element(*n, "is")) {
             let (runs, value) = texts(inline, xml)?;
             if runs.is_empty() {
@@ -285,7 +356,13 @@ fn cells(
                     };
                     (entry.value.clone(), target)
                 }
-                "n" => (text.into(), Target::Number(v.range())),
+                "n" => (
+                    text.into(),
+                    Target::Number {
+                        slot: v.range(),
+                        value: v.parent_element().context("셀 값 오류")?.range(),
+                    },
+                ),
                 _ => (text.into(), Target::Locked),
             }
         } else {
@@ -301,6 +378,31 @@ fn cells(
         )?;
     }
     Ok(())
+}
+
+// Only infer numbers that can round-trip through a spreadsheet unchanged.
+// Identifiers with leading zeroes, high-precision values and formula-like
+// text must remain literal strings.
+fn fill_cell(xml: &str, text: &str) -> Result<String> {
+    let name = xml[1..].split_ascii_whitespace().next().unwrap_or("c");
+    let prefix = name.strip_suffix('c').unwrap_or("");
+    let start = xml
+        .strip_suffix("/>")
+        .or_else(|| xml.rsplit_once("</")?.0.trim_end().strip_suffix('>'))
+        .context("빈 셀 형식 오류")?
+        .trim_end();
+    if text.bytes().filter(u8::is_ascii_digit).count() <= 15
+        && text
+            .parse::<f64>()
+            .is_ok_and(|n| n.is_finite() && n.to_string() == text)
+    {
+        Ok(format!("{start}><{prefix}v>{text}</{prefix}v></{name}>"))
+    } else {
+        let escaped = quick_xml::escape::escape(text);
+        Ok(format!(
+            r#"{start} t="inlineStr"><{prefix}is><{prefix}t xml:space="preserve">{escaped}</{prefix}t></{prefix}is></{name}>"#
+        ))
+    }
 }
 
 fn paragraphs(
@@ -330,7 +432,7 @@ fn paragraphs(
         )
     };
     // Follow paragraph identity instead of recursively flattening a nested
-    // table or text box into its parent. Never cross a manual break.
+    // table or text box into its parent. Preserve hard breaks as field boundaries.
     let mut parent = None;
     for n in tree.descendants().filter(Node::is_element) {
         match n.tag_name().name() {
@@ -345,14 +447,19 @@ fn paragraphs(
                     parent = at;
                 }
                 if at.is_some()
-                    && n.children().all(|ch| ch.is_text())
+                    && editable_text(n, kind)
                     && n.parent()
                         .is_some_and(|p| matches!(p.tag_name().name(), "run" | "r"))
                 {
-                    append_run(n, xml, &mut runs, &mut text, kind != Kind::Hwpx)?;
+                    append_run(n, xml, &mut runs, &mut text, kind)?;
                 } else {
                     flush(&mut runs, &mut text)?;
                 }
+            }
+            "lineBreak" if kind == Kind::Hwpx && n.parent().is_some_and(|p| element(p, "t")) => {}
+            "br" | "cr" if !runs.is_empty() && inline_break(n, kind) => {
+                runs.push(Run::SoftBreak(n.range()));
+                text.push('\n');
             }
             "p" | "tab" | "br" | "cr" | "lineBreak" | "fldChar" | "drawing" | "object"
             | "footnoteRef" | "fld" | "pic" | "tbl" | "control" | "instrText" => {
@@ -407,7 +514,6 @@ pub fn open(kind: Kind, bytes: &[u8]) -> Result<(Package, Vec<Field>)> {
         }
     }
     ensure!(!parts.is_empty(), "편집할 문서 본문을 찾지 못했습니다.");
-    parts.sort_by_key(|p| p.0);
     if kind != Kind::Hwpx {
         ensure!(
             names.contains("[content_types].xml"),
@@ -438,6 +544,8 @@ pub fn open(kind: Kind, bytes: &[u8]) -> Result<(Package, Vec<Field>)> {
     } else {
         HashMap::new()
     };
+    // A user may reorder worksheet tabs without changing their ZIP filenames.
+    parts.sort_by_key(|(n, name)| (labels.get(name).map_or(usize::MAX, |(i, _)| *i), *n));
     for (n, name) in parts {
         let part: Arc<str> = name.into();
         let xml = load(&mut zip, &part, &mut budget)?;
@@ -447,7 +555,7 @@ pub fn open(kind: Kind, bytes: &[u8]) -> Result<(Package, Vec<Field>)> {
             Kind::Slides => format!("슬라이드 {n}"),
             Kind::Sheet => labels
                 .get(&*part)
-                .cloned()
+                .map(|(_, name)| name.clone())
                 .unwrap_or_else(|| format!("시트 {n}")),
             Kind::Hwpx => format!("{}구역", n.saturating_add(1)),
             _ => bail!("문서 형식을 확인하세요."),
@@ -467,18 +575,97 @@ pub fn open(kind: Kind, bytes: &[u8]) -> Result<(Package, Vec<Field>)> {
     Ok((package, fields))
 }
 
+// Only ordinary, inline separators between two text runs can be deleted
+// as a newline. Page/column breaks, decorated breaks and fields stay intact.
+fn inline_break(n: Node<'_, '_>, kind: Kind) -> bool {
+    let neighbor = match kind {
+        Kind::Word
+            if element(n, "br")
+                && n.attributes().len() == 1
+                && n.attributes().any(|attr| {
+                    attr.name() == "type"
+                        && attr.value() == "textWrapping"
+                        && attr.namespace() == n.tag_name().namespace()
+                }) =>
+        {
+            "t"
+        }
+        Kind::Word if element(n, "cr") && n.attributes().len() == 0 => "t",
+        Kind::Slides if element(n, "br") && n.attributes().len() == 0 => "r",
+        _ => return false,
+    };
+    let same = |v: Node<'_, '_>| {
+        element(v, neighbor) && v.tag_name().namespace() == n.tag_name().namespace()
+    };
+    !n.has_children()
+        && n.prev_sibling_element().is_some_and(same)
+        && n.next_sibling_element().is_some_and(same)
+}
+
+impl TextRun {
+    fn encode(&self, xml: &str, text: &str) -> Result<String> {
+        let tag = &xml[self.tag.clone()];
+        let prefix = tag.strip_suffix('t').context("텍스트 태그 오류")?;
+        let mut escaped = quick_xml::escape::escape(text).into_owned();
+        // Word breaks live inside the run. DrawingML breaks are paragraph
+        // children, so carry the current run's styling into the next line.
+        if text.contains('\n') && self.kind != Kind::Sheet {
+            let separator = match self.kind {
+                Kind::Word if prefix.is_empty() => r#"</t><cr/><t xml:space="preserve">"#.into(),
+                Kind::Word => format!(
+                    r#"</{tag}><{prefix}br {prefix}type="textWrapping"/><{tag} xml:space="preserve">"#
+                ),
+                Kind::Slides => {
+                    let style = self
+                        .slide_style
+                        .as_ref()
+                        .map_or("", |range| &xml[range.clone()]);
+                    format!("</{tag}></{prefix}r><{prefix}br/><{prefix}r>{style}<{tag}>")
+                }
+                Kind::Hwpx => format!("<{prefix}lineBreak/>"),
+                _ => bail!("지원하지 않는 줄바꿈 형식입니다."),
+            };
+            ensure!(
+                text.matches('\n').count().saturating_mul(separator.len()) <= MAX_XML,
+                "줄바꿈이 너무 많습니다."
+            );
+            escaped = escaped.replace('\n', &separator);
+        }
+        if self.empty {
+            Ok(format!(">{escaped}</{tag}>"))
+        } else {
+            Ok(escaped)
+        }
+    }
+}
+
 // Distribute the insertion into the run containing the start of the edit.
 // A deletion spanning several runs never discards their formatting elements.
-fn edit_runs(runs: &[Run], field: &Field, changes: &mut Vec<Change>) -> Result<()> {
+fn edit_runs(xml: &str, runs: &[Run], field: &Field, changes: &mut Vec<Change>) -> Result<()> {
     let (start, removed, insert) = delta(&field.original, &field.value);
     let finish = start + removed;
     let mut offset = 0;
     let mut old = field.original.char_indices();
     let mut inserted = false;
     for (idx, run) in runs.iter().enumerate() {
+        let run = match run {
+            Run::Text(run) => run,
+            Run::SoftBreak(range) => {
+                ensure!(
+                    old.next().is_some_and(|(_, ch)| ch == '\n'),
+                    "줄바꿈 원본이 변경되었습니다."
+                );
+                if (start..finish).contains(&offset) {
+                    changes.push((range.clone(), String::new()));
+                }
+                offset += 1;
+                continue;
+            }
+        };
         let end = offset + run.len;
         let text: String = old.by_ref().take(run.len).map(|(_, ch)| ch).collect();
-        let add = !inserted && start >= offset && (start < end || idx + 1 == runs.len());
+        let boundary = matches!(runs.get(idx + 1), None | Some(Run::SoftBreak(_)));
+        let add = !inserted && start >= offset && (start < end || (start == end && boundary));
         if add || (end > start && offset < finish) {
             let mut new: String = text.chars().take(start.saturating_sub(offset)).collect();
             if add {
@@ -487,7 +674,9 @@ fn edit_runs(runs: &[Run], field: &Field, changes: &mut Vec<Change>) -> Result<(
             }
             new.extend(text.chars().skip(finish.saturating_sub(offset)));
             if text != new {
-                if (new.starts_with(char::is_whitespace) || new.ends_with(char::is_whitespace))
+                if (new.starts_with(char::is_whitespace)
+                    || new.ends_with(char::is_whitespace)
+                    || new.contains('\n'))
                     && let Some(space) = &run.space
                 {
                     let attr = if space.is_empty() {
@@ -497,13 +686,7 @@ fn edit_runs(runs: &[Run], field: &Field, changes: &mut Vec<Change>) -> Result<(
                     };
                     changes.push((space.clone(), attr.to_string()));
                 }
-                let escaped = quick_xml::escape::escape(&new);
-                let content = if let Some(name) = &run.empty_name {
-                    format!(">{escaped}</{name}>")
-                } else {
-                    escaped.into_owned()
-                };
-                changes.push((run.body.clone(), content));
+                changes.push((run.body.clone(), run.encode(xml, &new)?));
             }
         }
         offset = end;
@@ -546,8 +729,21 @@ impl Package {
             }
             let out = edits.entry(&point.part).or_default();
             match &point.target {
-                Target::Text(runs) => edit_runs(runs, field, out)?,
-                Target::Number(slot) => {
+                Target::Text(runs) => edit_runs(&self.xml[&point.part], runs, field, out)?,
+                Target::BlankCell { cell, numeric_type } => {
+                    let mut original = self.xml[&point.part][cell.clone()].to_string();
+                    if let Some(span) = numeric_type {
+                        original.replace_range(span.start - cell.start..span.end - cell.start, "");
+                    }
+                    out.push((cell.clone(), fill_cell(&original, &field.value)?));
+                }
+                Target::Number { slot, value } => {
+                    if field.value.is_empty() {
+                        // Remove the value node, retaining cell identity and
+                        // formatting. A numeric zero would change formulas.
+                        out.push((value.clone(), String::new()));
+                        continue;
+                    }
                     let value = field.value.trim();
                     ensure!(
                         value == field.value.as_ref()
@@ -561,7 +757,7 @@ impl Package {
                     let table = self.strings.as_ref().context("문자열표 오류")?;
                     let entry = &table.entries[*index];
                     let mut changes = Vec::new();
-                    edit_runs(&entry.runs, field, &mut changes)?;
+                    edit_runs(&self.xml[SST], &entry.runs, field, &mut changes)?;
                     additions.push_str(&rewrite(&self.xml[SST], entry.at.clone(), changes)?);
                     ensure!(additions.len() <= MAX_XML, "문자열표가 너무 큽니다.");
                     out.push((slot.clone(), (table.entries.len() + added).to_string()));
@@ -618,6 +814,62 @@ mod tests {
             z.write_all(v.as_bytes())?;
         }
         Ok(z.finish()?.into_inner().into())
+    }
+    #[test]
+    fn blank_cells_keep_numbers_distinct_from_identifiers_and_formulas() -> Result<()> {
+        let mut doc = Document::blank(Kind::Sheet, 1)?;
+        assert_eq!(doc.fields[0].label, "Sheet1 · A1");
+        assert_eq!(doc.fields.last().unwrap().label, "Sheet1 · H32");
+        let values = [
+            "-42.5",
+            "00123",
+            "1234567890123456",
+            "=SUM(A1:A2)",
+            "공백 & <기호>",
+        ];
+        for (i, value) in values.iter().enumerate() {
+            doc.update(i, value.to_string());
+        }
+        let bytes = doc.bytes()?;
+        let mut z = ZipArchive::new(Cursor::new(bytes.as_ref()))?;
+        let xml = load(&mut z, "xl/worksheets/sheet1.xml", &mut 100_000)?;
+        assert!(xml.contains(r#"<c r="A1"><v>-42.5</v></c>"#));
+        assert_eq!(xml.matches(r#" t="inlineStr""#).count(), 4);
+        assert!(!xml.contains("<f>"));
+        let reopened = Document::decode("숫자.xlsx".into(), bytes)?;
+        for (i, value) in values.iter().enumerate() {
+            assert_eq!(reopened.fields[i].value.as_ref(), *value);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn clearing_numbers_keeps_cell_addresses_and_number_styles() -> Result<()> {
+        let raw = book(&[(
+            "xl/worksheets/sheet1.xml",
+            r#"<worksheet><sheetData><row r="1"><c r="A1"><v>25</v></c><c r="B1" s="7" t="n"><v>13</v></c></row></sheetData></worksheet>"#,
+        )])?;
+        let mut doc = Document::decode("값.xlsx".into(), raw)?;
+        doc.update(0, String::new());
+        doc.update(1, String::new());
+        let bytes = doc.bytes()?;
+        let mut z = ZipArchive::new(Cursor::new(bytes.as_ref()))?;
+        let xml = load(&mut z, "xl/worksheets/sheet1.xml", &mut 12_000)?;
+        assert!(!xml.contains("<v>"));
+        assert!(xml.contains(r#"<c r="B1" s="7" t="n"></c>"#));
+        let mut cleared = Document::decode("빈칸.xlsx".into(), bytes)?;
+        assert_eq!(cleared.fields.len(), 2);
+        assert!(cleared.fields.iter().all(|f| f.value.is_empty()));
+        cleared.update(0, "0035".into());
+        cleared.update(1, "55".into());
+        let restored = cleared.bytes()?;
+        let mut z = ZipArchive::new(Cursor::new(restored.as_ref()))?;
+        let xml = load(&mut z, "xl/worksheets/sheet1.xml", &mut 12_000)?;
+        assert!(xml.contains(r#"<c r="B1" s="7"><v>55</v></c>"#));
+        let fresh = Document::decode("복원.xlsx".into(), restored)?;
+        assert_eq!(fresh.fields[0].value.as_ref(), "0035");
+        assert_eq!(fresh.fields[1].value.as_ref(), "55");
+        Ok(())
     }
     #[test]
     fn preserve_shared_strings_formulas_styles_and_media() -> Result<()> {
