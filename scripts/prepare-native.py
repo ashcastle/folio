@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 import runpy
 import shutil
-import subprocess
 import tarfile
 import tempfile
 
@@ -45,7 +44,7 @@ def prepare_windows():
         with tarfile.open(archive) as sources:
             sources.extractall(tmp, filter='data')
         directory = Path(tmp) / package
-        subprocess.run(['git', 'apply', str(patch)], cwd=directory, check=True)
+        core['apply_patch'](directory, patch)
         (directory / marker).write_text(stamp)
         with tempfile.TemporaryDirectory(dir=deps) as stage:
             target = Path(stage) / package
@@ -66,7 +65,7 @@ with tempfile.TemporaryDirectory(prefix='folio-core-') as tmp:
         archive.extractall(work, filter='data')
     lock = (work / 'Cargo.lock').read_bytes()
     for patch, _ in patches:
-        subprocess.run(['git', 'apply', str(source / 'patches' / patch)], cwd=work, check=True)
+        core['apply_patch'](work, source / 'patches' / patch)
     core['check_lock'](manifest, lock, core['digest'](work / 'Cargo.lock'))
     # A path dependency only needs the Rust library. The cdylib duplicates it.
     project = work / 'Cargo.toml'

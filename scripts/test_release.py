@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import runpy
 import stat
 import struct
 import subprocess
@@ -147,6 +148,20 @@ class SourceTests(unittest.TestCase):
                     collect(ROOT)
                 with self.assertRaisesRegex(ValueError, "growth"):
                     verify_source(archive, tag)
+
+    def test_native_patches_preserve_reviewed_lock_with_git_autocrlf(self):
+        core = runpy.run_path(str(ROOT / "scripts/rebuild-rhwp-core.py"))
+        manifest = json.loads(core["MANIFEST"].read_bytes())
+        config = dict(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="core.autocrlf", GIT_CONFIG_VALUE_0="true")
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, config):
+            work = Path(temp)
+            with tarfile.open(core["BASE"] / "source" / manifest["archive"]) as archive:
+                archive.extractall(work, filter="data")
+            lock = work / "Cargo.lock"
+            original = lock.read_bytes()
+            for name, _ in core["PATCHES"]:
+                core["apply_patch"](work, core["BASE"] / "patches" / name)
+            self.assertEqual(lock.read_bytes(), core["verify_lock"](manifest, original))
 
     def test_rhwp_profile_matches_the_rebuilt_archive(self):
         archive = "vendor/rhwp/source/rhwp-d531bd372-core.tar.gz"

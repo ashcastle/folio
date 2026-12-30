@@ -57,14 +57,20 @@ def check_lock(manifest, lock, patched):
     if patched != review['cargoLockSha256'] or patched != manifest['verification'].get('patchedLockSha256'):
         raise SystemExit('Review the patched RHWP lockfile before release')
 
+def apply_patch(directory, patch, *, lock_only=False):
+    # Extracted archives are outside the checkout, so .gitattributes cannot
+    # protect the reviewed bytes from Git for Windows' automatic CRLF conversion.
+    options = ['--include=Cargo.lock', '--allow-empty'] if lock_only else []
+    subprocess.run(['git', '-c', 'core.autocrlf=false', 'apply', *options, str(patch)],
+                   cwd=directory, check=True)
+
 def verify_lock(manifest, lock):
     # Reconstruct the actual WASM lockfile without invoking Cargo or the network.
     with tempfile.TemporaryDirectory(prefix='officer-rhwp-lock-') as directory:
         path = Path(directory) / 'Cargo.lock'
         path.write_bytes(lock)
         for patch, _ in PATCHES:
-            subprocess.run(['git', '-c', 'core.autocrlf=false', 'apply', '--include=Cargo.lock',
-                            '--allow-empty', str(BASE / 'patches' / patch)], cwd=directory, check=True)
+            apply_patch(directory, BASE / 'patches' / patch, lock_only=True)
         check_lock(manifest, lock, digest(path))
         return path.read_bytes()
 
@@ -137,7 +143,7 @@ def main():
             tar.extractall(work, filter='data')
         lock = (work / 'Cargo.lock').read_bytes()
         for patch, _ in PATCHES:
-            subprocess.run(['git', 'apply', str(BASE / 'patches' / patch)], cwd=work, check=True)
+            apply_patch(work, BASE / 'patches' / patch)
         patched = digest(work / 'Cargo.lock')
         if not args.install:
             check_lock(manifest, lock, patched)
