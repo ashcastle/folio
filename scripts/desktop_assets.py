@@ -51,5 +51,12 @@ def check_resources(resources: Path, *, mac=False):
     for name in ['FolioSans-Regular.ttf', 'conversion.json', 'FolioSans-NOTICE.txt', 'NotoSans-OFL.txt']:
         if sha_file(required(fonts / name)) != sha_file(ROOT / 'public/pdfjs/fonts' / name):
             raise ValueError(f'Wrong font or attribution: {name}')
-    if sha_file(required(fonts / 'GothicA1-OFL.txt')) != 'ed95c33f80ccca002e3a360b683c43368f9c5eb024e5b992abb51af3c10b59bc':
-        raise ValueError('Wrong Gothic A1 license')
+    for name, expected in {
+        'GothicA1-OFL.txt': 'ed95c33f80ccca002e3a360b683c43368f9c5eb024e5b992abb51af3c10b59bc',
+        'OFL-Inter.txt': '262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a',
+        'OFL-JetBrainsMono.txt': 'a76abf002c49097d146e86740a3105a5d00450b1592e820a1109a8c5680cd697',
+        'OFL-SourceSans3.txt': '56af9b9c6715597e458284a474dc118a50a4150e9d547c70f7b4a33c3e6a9328',
+        'OFL-SourceSerif4.txt': 'c21d7293d87b6d7ab1d0229a2f55b77f33a7613a6a4e66f6693d68d7d8d09464',
+    }.items():
+        if sha_file(required(fonts / name)) != expected:
+            raise ValueError(f'Wrong embedded font license: {name}')

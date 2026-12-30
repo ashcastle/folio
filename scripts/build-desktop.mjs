@@ -9,7 +9,7 @@ import {root} from './studio-pins.mjs';
 import {desktopEnvironment,desktopPlatform} from './desktop-environment.mjs';
 import {nativeNotices} from './desktop-notices.mjs';
 import {stripDesktop} from './desktop-strip.mjs';
-import {addDesktopInput,installFonts} from './desktop-assets.mjs';
+import {addDesktopInput,desktopFontEnvironment,installFonts} from './desktop-assets.mjs';
 import {releaseEnvironment} from './macos/release-env.mjs';
 import {python} from './python.mjs';
 
@@ -41,7 +41,9 @@ const env = {...desktopEnvironment(), CARGO_TARGET_DIR:target, PYTHONDONTWRITEBY
 if (mac && (architecture==='x86_64-apple-darwin' || process.arch==='x64')) {
   env.MACOSX_DEPLOYMENT_TARGET ??= '11.0';
 }
-const releaseEnv = releaseEnvironment(env);
+// Give the vector editor its bundled fonts on other machines, too. A
+// development font directory under Cargo's OUT_DIR is private to the builder.
+const releaseEnv = releaseEnvironment(desktopFontEnvironment(env));
 const run = (exe,argv,environment=env,cwd=root) =>
   execFileSync(exe,argv,{env:environment,cwd,stdio:'inherit'});
 const script = (file,...flags) => run(process.execPath,[join(root,'scripts',file),...flags]);

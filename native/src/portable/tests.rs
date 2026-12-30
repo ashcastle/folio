@@ -32,7 +32,13 @@ fn closing_or_quitting_during_project_restore_waits_for_the_worker(cx: &mut Test
             d.close(after, w, cx);
             assert!(d.waiting == Some(after) && d.busy);
             assert!(d.tabs[0].dirty(cx) && d.tabs[0].pending(cx));
+            // The GPUI test scheduler accepts wakeups only from this thread.
+            // Disconnect the fixture before the GUI can start awaiting the
+            // real worker, which may finish after the test context is gone.
+            d.active = None;
+            d.tabs.pop().unwrap().clear(cx);
         });
+        cx.run_until_parked();
     }
 }
 

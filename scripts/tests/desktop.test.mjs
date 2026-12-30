@@ -6,7 +6,7 @@ import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {dirname, join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {desktopPlatform} from '../desktop-environment.mjs';
-import {addDesktopInput} from '../desktop-assets.mjs';
+import {addDesktopInput,desktopFontEnvironment,installFonts} from '../desktop-assets.mjs';
 import {stripDesktop} from '../desktop-strip.mjs';
 import {installedStudio} from '../studio-variants.mjs';
 import {digest, root} from '../studio-pins.mjs';
@@ -31,6 +31,27 @@ test('cross builds strip static PE symbols with the target tool only', {skip:pro
     'aarch64-w64-mingw32-strip --strip-all '+binary,
     'strip --strip-unneeded '+binary,
   ]);
+});
+
+test('the desktop ships the pinned vector fonts and all their notices', async t => {
+  const dir=await mkdtemp(join(tmpdir(),'folio vector-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const env={CRAFT_FONTS_DIR:dir,craft_fonts_required:'1',VECTORCRAFT_EMBED_FONTS:'0',VectorCraft_Packaged:'0',PATH:'path'};
+  assert.deepEqual(desktopFontEnvironment(env),{PATH:'path',VECTORCRAFT_EMBED_FONTS:'1',VECTORCRAFT_PACKAGED:'1'});
+  assert.equal(env.CRAFT_FONTS_DIR,dir);
+  const deps=join(dir,'deps'),resources=join(dir,'app');
+  const vector=join(deps,'studio/vector/assets/fonts');
+  await mkdir(vector,{recursive:true});
+  await mkdir(join(deps,'folio-font'));
+  await writeFile(join(deps,'folio-font/OFL.txt'),'Gothic A1');
+  const families=['Inter','JetBrainsMono','SourceSans3','SourceSerif4'];
+  for (const name of families) await writeFile(join(vector,'OFL-'+name+'.txt'),name);
+  await installFonts(resources,deps);
+  const notice=file=>readFile(join(resources,'fonts',file),'utf8');
+  for (const name of families) assert.equal(await notice('OFL-'+name+'.txt'),name);
+  assert.equal(await notice('GothicA1-OFL.txt'),'Gothic A1');
+  await rm(join(vector,'OFL-Inter.txt'));
+  await assert.rejects(installFonts(resources,deps),{code:'ENOENT'});
 });
 
 test('the GPUI build tracks native and Korean font inputs independently from browser assets', async t => {

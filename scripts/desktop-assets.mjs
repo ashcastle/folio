@@ -18,7 +18,17 @@ export function addDesktopInput(hash,base,name) {
   }
 }
 
-export async function installFonts(resources) {
+// Keep the build independent of optional craft-fonts checkouts on a
+// developer's machine. Only the pinned faces have notices in this package.
+export function desktopFontEnvironment(input) {
+  const env={...input};
+  for (const key of Object.keys(env)) {
+    if (/^(?:CRAFT_FONTS_(?:DIR|REQUIRED)|VECTORCRAFT_(?:EMBED_FONTS|PACKAGED))$/i.test(key)) delete env[key];
+  }
+  return {...env,VECTORCRAFT_EMBED_FONTS:'1',VECTORCRAFT_PACKAGED:'1'};
+}
+
+export async function installFonts(resources,deps=join(root,'native/.deps')) {
   const folder=join(resources,'fonts');
   await mkdir(folder,{recursive:true});
   const source=join(root,'public/pdfjs/fonts');
@@ -33,5 +43,9 @@ export async function installFonts(resources) {
     await copyFile(join(source,file),join(folder,file));
   }
   // Gothic A1 is compiled into the PDF editor.
-  await copyFile(join(root,'native/.deps/folio-font/OFL.txt'),join(folder,'GothicA1-OFL.txt'));
+  await copyFile(join(deps,'folio-font/OFL.txt'),join(folder,'GothicA1-OFL.txt'));
+  for (const family of ['Inter','JetBrainsMono','SourceSans3','SourceSerif4']) {
+    const file='OFL-'+family+'.txt';
+    await copyFile(join(deps,'studio/vector/assets/fonts',file),join(folder,file));
+  }
 }

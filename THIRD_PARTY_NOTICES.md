@@ -2,7 +2,8 @@
 
 Folio's own code is licensed under AGPL-3.0-only. This does not replace the licenses or copyrights of third-party components. Preserve all applicable upstream notices when redistributing source or binaries.
 
-- The [experimental Rust macOS target](docs/native.md) uses [GPUI](https://www.gpui.rs/) and `gpui_platform_macos` 0.3.0, licensed under Apache-2.0. The [native lockfile](native/Cargo.lock) is separate from the Tauri app inventory. The source review does not include a prebuilt GPUI app.
+- The [Rust desktop](docs/native.md) uses [GPUI](https://www.gpui.rs/) 0.3.0 and its macOS, Windows and Linux platform crates under Apache-2.0. See the [native lockfile](native/Cargo.lock) and the bundled `native-notices` and `folio-solid-notices` inventories.
+- Desktop packages include the font notices in `fonts/` for Folio Sans, Noto Sans, Gothic A1, Inter, JetBrains Mono, Source Sans 3 and Source Serif 4.
 - `vendor/rhwp/`: pinned upstream MIT code, original notices, local patches and rebuild instructions. `core/` includes a patched prebuilt WASM module; the matching build sources, patch, provenance manifest and rebuild tool are included under `vendor/rhwp/source/` and `scripts/`. Keep these together when distributing the module.
 - `public/rhwp/licenses/` and `public/rhwp/fonts/`: HWP runtime, dependency notices and SIL OFL fonts.
 - The [HWP WASM runtime notices](vendor/rhwp/RUNTIME-NOTICES.txt) cover 201 registry versions selected from the patched lockfile. They include package checksums and 181 distinct texts. The optional macOS CLI includes these and the Studio notices in `folio --licenses`.
