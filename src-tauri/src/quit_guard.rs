@@ -1,9 +1,10 @@
 //! AppKit sends a normal system Quit (including the Dock) directly to the
 //! application delegate. Tao's window-close event arrives too late for that path.
-use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
-use objc2::{ffi, sel, MainThreadMarker, ProtocolType};
-use objc2_app_kit::{NSApplication, NSApplicationDelegate, NSApplicationTerminateReply as Reply};
+use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
+use objc2::{ffi, sel, Encode, MainThreadMarker};
+use objc2_app_kit::{NSApplication, NSApplicationTerminateReply as Reply};
 use std::cell::OnceCell;
+use std::ffi::CString;
 use tauri::Manager;
 
 thread_local! {
@@ -34,24 +35,25 @@ fn add_callback(class: &AnyClass) -> Result<bool, &'static str> {
         // Never replace a delegate implementation supplied by the runtime.
         return Ok(false);
     }
-    let protocol =
-        <dyn NSApplicationDelegate>::protocol().ok_or("Missing app delegate protocol")?;
-    // SAFETY: the protocol and selector come from the linked AppKit framework.
-    // The delegate method is optional and is an instance method.
-    let description =
-        unsafe { ffi::protocol_getMethodDescription(protocol, selector, Bool::NO, Bool::YES) };
-    if description.name != Some(selector) || description.types.is_null() {
-        return Err("Missing applicationShouldTerminate: signature");
-    }
+    // NSApplicationDelegate may be absent from the runtime protocol table on
+    // macOS 15. Encode the AppKit return type, self, _cmd and sender directly.
+    let types = CString::new(format!(
+        "{}{}{}{}",
+        Reply::ENCODING,
+        <&AnyObject>::ENCODING,
+        Sel::ENCODING,
+        <&NSApplication>::ENCODING,
+    ))
+    .map_err(|_| "Invalid applicationShouldTerminate: signature")?;
     // SAFETY: QuitHandler is the AppKit signature including self and _cmd.
-    // The runtime takes an erased IMP. It keeps the original type encoding.
+    // The runtime takes an erased IMP and copies the method type encoding.
     // class_addMethod only adds an absent selector to this app's delegate.
     let added = unsafe {
         ffi::class_addMethod(
             std::ptr::from_ref(class).cast_mut(),
             selector,
             std::mem::transmute::<QuitHandler, Imp>(should_terminate),
-            description.types,
+            types.as_ptr(),
         )
     };
     Ok(added.as_bool())
@@ -88,6 +90,9 @@ mod tests {
             .register();
         assert_eq!(add_callback(class), Ok(true));
         let selector = sel!(applicationShouldTerminate:);
+        class
+            .verify_sel::<(&NSApplication,), Reply>(selector)
+            .unwrap();
         let first = class.instance_method(selector).unwrap().implementation();
         assert_eq!(add_callback(class), Ok(false));
         let second = class.instance_method(selector).unwrap().implementation();
