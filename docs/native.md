@@ -31,6 +31,8 @@ macOS, Windows, Linux에서 `npm start`, `npm run dev` 또는 `npm run desktop`�
 
 3D 설계는 다음에 더 빨리 열도록 계산 결과를 사용자별로 보관할 수 있습니다. Mac은 `~/Library/Caches/com.estimate.editor/solid`, Windows는 `%LOCALAPPDATA%\com.estimate.editor\Cache\solid`, Linux는 `${XDG_CACHE_HOME:-~/.cache}/com.estimate.editor/solid`를 사용합니다. 가져온 부품과 열어 본 설계의 캐시는 각각 최대 512 MiB, 500개입니다. 여기에는 설계 내용이 포함될 수 있습니다. 앱을 종료하고 이 폴더를 비우면 다음에 열 때 다시 계산합니다. 아래 복구 사본은 별도로 관리합니다.
 
+큰 설계를 열고 바로 탭을 닫아도 계산한 내용을 백그라운드에서 최대 45초 동안 캐시에 기록할 수 있습니다. 같은 파일을 바로 다시 열면 저장 중이라는 안내가 뜹니다. 기다리는 동안 다른 탭을 쓰거나 **Esc**로 열기를 취소할 수 있습니다. 원본을 수정했거나 캐시가 손상된 경우에는 원본을 읽어 다시 계산합니다. 파일을 열기만 해도 캐시를 만들 수 있으며 이 과정에서 원본은 바뀌지 않습니다.
+
 일반 저장 시 모델 캐시가 파일 내 허용 크기를 넘으면 여러 작업 단계에서 반복되는 부품 목록을 한 번만 기록합니다. [이 캐시 형식](../engines/studio/native-solid/README.md#large-design-histories)을 모르는 이전 버전은 원본 설계 이력에서 형상을 다시 계산할 수 있습니다.
 
 TXT, Markdown, CSV, TSV는 8 MiB까지 편집할 수 있습니다. UTF-8, CP949와 BOM이 있는 UTF-16 문서를 읽고 기존 인코딩과 줄바꿈을 보존합니다. CP949에 없는 문자를 입력한 경우 원본을 덮어쓰기 전에 알립니다.

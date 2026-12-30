@@ -147,8 +147,15 @@ async function assemble() {
       await cp(join(source,'folio-solid-notices'),join(resources,'folio-solid-notices'),{recursive:true});
     }
     if (mac) await macBundle(dir);
-    else await copyFile(join(root,os==='windows'?'src-tauri/icons/icon.ico':'src-tauri/icons/128x128@2x.png'),
-      join(resources,os==='windows'?'Folio.ico':'Folio.png'));
+    else {
+      await copyFile(join(root,os==='windows'?'src-tauri/icons/icon.ico':'src-tauri/icons/128x128@2x.png'),
+        join(resources,os==='windows'?'Folio.ico':'Folio.png'));
+      // Inspect the actual linked binaries, including optional Windows
+      // print imports, before replacing a working local installation.
+      const cpu=architecture ? architecture.split('-')[0] : process.arch;
+      const arch=({x86_64:'x64',aarch64:'arm64'})[cpu] || cpu;
+      python('check-installer.py',[dir,'--platform',os,'--arch',arch]);
+    }
     const previous=join(stage,'previous');
     if (existsSync(app)) {
       if (!(await lstat(app)).isDirectory() || !(await lstat(join(binDir(app),binary))).isFile()) {

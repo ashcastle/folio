@@ -142,6 +142,8 @@ test('desktop staging follows the target system, including explicit native tripl
 test('desktop builds only the native editors and headless worker', async () => {
   const build=await readFile(join(root,'scripts/build-desktop.mjs'),'utf8');
   assert.match(build,/installFonts\(resources\)/);
+  const validation=build.indexOf("python('check-installer.py'");
+  assert.ok(validation>=0 && validation<build.indexOf('await rename(app,previous)'));
   assert.match(build,/LSBackgroundOnly:true/);
   assert.doesNotMatch(build,/wasm-only|[.]ofw|installedStudio|prepare-studio[.]mjs|buildPanels|web\/index/);
   const lock=await readFile(join(root,'native/Cargo.lock'),'utf8');

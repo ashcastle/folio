@@ -10,7 +10,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
     sync::{
-        Mutex,
+        Arc, Mutex, Weak,
         mpsc::{self, Sender, SyncSender},
     },
     thread::{self, JoinHandle},
@@ -24,6 +24,8 @@ const NO_INDEX: u32 = u32::MAX;
 #[derive(Default, Deserialize)]
 pub(super) struct Model {
     pub revision: u64,
+    #[serde(default)]
+    recomputed: usize,
     pub undo: bool,
     pub redo: bool,
     pub active: Option<u64>,
@@ -90,16 +92,19 @@ pub(super) struct Body {
     pub bounds: Option<[P3; 2]>,
 }
 
+#[cfg_attr(test, derive(Debug, PartialEq))]
 pub(super) struct Vertex {
     pub at: P3,
     pub normal: [f32; 3],
 }
 
+#[cfg_attr(test, derive(Debug, PartialEq))]
 pub(super) struct Facet {
     pub vertices: [u32; 3],
     pub face: u32,
 }
 
+#[cfg_attr(test, derive(Debug, PartialEq))]
 pub(super) struct Edge {
     pub index: Option<u32>,
     pub path: Vec<P3>,
@@ -259,10 +264,13 @@ impl Frame {
 type Call = (Vec<u8>, SyncSender<Result<Frame>>);
 // A None notification only polls the tab's liveness. Pixels in an update
 // are for display while evaluating and never enter Model::decode or history.
-pub(super) struct Update {
-    pub features: [usize; 2],
-    pub work: Option<[usize; 2]>,
-    pub rgba: Vec<u8>,
+pub(super) enum Update {
+    FinishingCache,
+    Loading {
+        features: [usize; 2],
+        work: Option<[usize; 2]>,
+        rgba: Vec<u8>,
+    },
 }
 pub(super) type Report<'a> = dyn FnMut(Option<Update>) -> bool + 'a;
 struct Worker {
@@ -452,7 +460,7 @@ impl Worker {
                         last = Some((features, work));
                         changed = Instant::now();
                     }
-                    Some(Update {
+                    Some(Update::Loading {
                         features,
                         work,
                         rgba: frame.bytes,
@@ -476,6 +484,40 @@ impl Drop for Worker {
         if let Some(reader) = self.reader.take() {
             let _ = reader.join();
         }
+    }
+}
+
+// A worker can still be writing an optional cache after a large design
+// has opened. Allow one such worker to finish off the UI thread. The
+// reservation dies with the thread, including on startup or pipe failure.
+struct ClosingCache(Mutex<Weak<PathBuf>>);
+static CLOSING: ClosingCache = ClosingCache(Mutex::new(Weak::new()));
+
+impl ClosingCache {
+    fn reserve(&self, path: PathBuf) -> Option<Arc<PathBuf>> {
+        let mut slot = self.0.lock().ok()?;
+        if slot.strong_count() != 0 {
+            return None;
+        }
+        let key = Arc::new(path);
+        *slot = Arc::downgrade(&key);
+        Some(key)
+    }
+
+    fn wait(&self, path: &Path, report: &mut Report<'_>) -> Result<()> {
+        let mut status = Some(Update::FinishingCache);
+        while self
+            .0
+            .lock()
+            .ok()
+            .and_then(|slot| slot.upgrade())
+            .as_deref()
+            .is_some_and(|p| p == path)
+        {
+            ensure!(report(status.take()), "3D 설계 열기 취소");
+            thread::sleep(Duration::from_millis(60));
+        }
+        Ok(())
     }
 }
 
@@ -505,9 +547,30 @@ impl Source {
 pub(super) struct Kernel {
     executable: PathBuf,
     worker: Option<Worker>,
+    cache_write: Option<PathBuf>,
     startup: Option<JoinHandle<Result<Worker>>>,
     journal: Vec<Value>,
     sources: Vec<Source>,
+}
+
+impl Drop for Kernel {
+    fn drop(&mut self) {
+        let (Some(path), Some(worker)) = (self.cache_write.take(), self.worker.take()) else {
+            return;
+        };
+        let Some(key) = CLOSING.reserve(path) else {
+            return;
+        };
+        let _ = thread::Builder::new()
+            .name("folio-solid-cache".into())
+            .spawn(move || {
+                if let Ok(reply) = worker.submit(&json!({"op":"finish-cache"})) {
+                    let _ = reply.recv_timeout(Duration::from_secs(45));
+                }
+                drop(key);
+                drop(worker);
+            });
+    }
 }
 
 impl Kernel {
@@ -546,12 +609,14 @@ impl Kernel {
         let mut kernel = Self {
             executable,
             worker: None,
+            cache_write: None,
             startup: Some(startup),
             journal: Vec::new(),
             sources: Vec::new(),
         };
         let model = match (path, report) {
             (Some(path), Some(report)) => {
+                CLOSING.wait(path, report)?;
                 let source = Source::read(path)?;
                 let request = json!({"op":"open","path":path.to_str().context("파일 경로를 읽을 수 없습니다.")?});
                 let mut watched = request.clone();
@@ -567,9 +632,15 @@ impl Kernel {
                 kernel.sources.push(source);
                 model
             }
-            (Some(path), None) => kernel.read_file("open", path)?,
+            (Some(path), None) => {
+                CLOSING.wait(path, &mut |_| true)?;
+                kernel.read_file("open", path)?
+            }
             (None, _) => Model::default(),
         };
+        if model.recomputed > 0 {
+            kernel.cache_write = path.map(Path::to_owned);
+        }
         Ok((kernel, model))
     }
 
@@ -686,6 +757,33 @@ mod tests {
     use super::super::{Camera, Selection, Size, Style, Surface, X, Y};
     use super::*;
 
+    #[test]
+    fn closing_cache_is_bounded_cancellable_and_only_blocks_the_same_file() {
+        let pending = ClosingCache(Mutex::new(Weak::new()));
+        let project = Path::new("조립품.sc");
+        let other = Path::new("판형.sc");
+        let held = pending.reserve(project.to_owned()).unwrap();
+        assert!(pending.reserve(other.to_owned()).is_none());
+        pending.wait(other, &mut |_| panic!("unrelated")).unwrap();
+        assert!(
+            pending
+                .wait(project, &mut |update| {
+                    assert!(matches!(update, Some(Update::FinishingCache)));
+                    false
+                })
+                .is_err()
+        );
+        let mut key = Some(held);
+        pending
+            .wait(project, &mut |_| {
+                key.take();
+                true
+            })
+            .unwrap();
+        assert!(key.is_none());
+        assert!(pending.reserve(other.to_owned()).is_some());
+    }
+
     fn triangle(z: f64, face: u32) -> Vec<u8> {
         let mut bytes = vec![];
         for [x, y] in [[-30f64, -20.], [30., -20.], [0., 30.]] {
@@ -760,6 +858,65 @@ mod tests {
         assert_eq!(last.head["revision"], 4);
         assert_eq!(last.bytes, b"end");
         assert!(stream.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires the built folio-solid worker"]
+    fn solid_native_immediate_reopen_reuses_the_completed_model() -> Result<()> {
+        // The closing worker and its replacement must use the same empty
+        // profile. Keep the test runner's environment and user cache intact.
+        const INPUT: &str = "FOLIO_TEST_REOPEN_INPUT";
+        let Some(path) = std::env::var_os(INPUT).map(PathBuf::from) else {
+            let profile = tempfile::tempdir()?;
+            let path = profile.path().join("이름 없는 설계.sc");
+            // A long timeline schedules the write in the background.
+            let features: Vec<_> = (1..=1024)
+                .map(|id| {
+                    json!({
+                        "id":id, "name":format!("Box{id}"), "suppressed":id > 300,
+                        "type":"box", "operation":"new_body", "corner":[id*15,0,0],
+                        "length":"10", "width":"20", "height":"30"
+                    })
+                })
+                .collect();
+            let source = serde_json::to_vec(&json!({
+                "format":"solidcraft/101", "name":"Boxes", "units":"mm",
+                "params":[], "features":features, "next_id":1025, "next_component_color_index":0
+            }))?;
+            std::fs::write(&path, &source)?;
+            let status = Command::new(std::env::current_exe()?)
+                .args([
+                    "--ignored",
+                    "solid_native_immediate_reopen_reuses_the_completed_model",
+                ])
+                .env("HOME", profile.path())
+                .env("XDG_CACHE_HOME", profile.path())
+                .env("LOCALAPPDATA", profile.path())
+                .env(INPUT, &path)
+                .status()?;
+            assert!(status.success());
+            assert_eq!(std::fs::read(path)?, source);
+            return Ok(());
+        };
+        let open = || Kernel::start_reporting(Some(&path), true, Some(&mut |_| true));
+        let (tab, first) = open()?;
+        assert!(first.recomputed > 0);
+        assert_eq!(first.bodies.len(), 300);
+        drop(tab);
+        let (_tab, again) = open()?;
+        assert_eq!(again.recomputed, 0);
+        assert_eq!(again.features.len(), first.features.len());
+        assert_eq!(again.bodies.len(), first.bodies.len());
+        for (a, b) in first.bodies.iter().zip(&again.bodies) {
+            assert_eq!(
+                (&a.name, a.feature, a.visible),
+                (&b.name, b.feature, b.visible)
+            );
+            assert_eq!(a.points, b.points);
+            assert_eq!(a.facets, b.facets);
+            assert_eq!(a.outlines, b.outlines);
+        }
         Ok(())
     }
 

@@ -142,6 +142,53 @@ def measure(call):
     return call("query", "inspect.measure")["result"]["total"]["volume_mm3"]
 
 
+def check_legacy_cache(binary, directory):
+    """A design without recorded body names must stay reusable before the user saves it."""
+    profile = directory / "legacy"
+    profile.mkdir()
+    source = profile / "이름 없는 부품.sc"
+    feature = dict(id=1, name="Box1", suppressed=False, type="box", operation="new_body",
+                   corner=[0, 0, 0], length="10", width="20", height="30")
+    document = dict(format="solidcraft/101", name="Box", units="mm", params=[], features=[feature],
+                    next_id=2, next_component_color_index=0)
+    original = json.dumps(document).encode()
+    source.write_bytes(original)
+    with worker(binary, profile) as (call, _):
+        first = call("open", path=source)
+        require(first["recomputed"] > 0, "A new profile unexpectedly reused a model")
+        require(math.isclose(measure(call), 6000), "Wrong volume on first open")
+        call("finish-cache")
+        again = call("open", path=source)
+        require(again["recomputed"] == 0, "The same process rebuilt an unchanged document")
+        require(first["bodies"] == again["bodies"], "Opening changed generated body names")
+        require(math.isclose(measure(call), 6000), "Wrong volume on second open")
+    require(source.read_bytes() == original, "Opening pinned names into the source")
+    entries = list((profile / "cache" / "opened-designs").glob("*.sc"))
+    require(len(entries) == 1, "Missing local design cache")
+    with zipfile.ZipFile(entries[0]) as saved:
+        cached = json.loads(saved.read("document.json"))
+        require(not cached.get("reserved_body_names") and not cached["features"][0].get("body_names"),
+                "Editing names reached the cache and changed the source fingerprint")
+    with worker(binary, profile) as (call, _):
+        fresh = call("open", path=source)
+        require(fresh["recomputed"] == 0, "A fresh process rebuilt an unchanged document")
+        require(math.isclose(measure(call), 6000), "Fresh worker lost the original part")
+        # A broken local entry must fall back to the actual source. Also
+        # exercise the path that writes a replacement on a normal close.
+        entries[0].write_bytes(b"incomplete")
+        rebuilt = call("open", path=source)
+        require(rebuilt["recomputed"] > 0, "A damaged entry supplied an editable model")
+        require(math.isclose(measure(call), 6000), "Cache recovery changed the geometry")
+        call("finish-cache")
+        require(call("open", path=source)["recomputed"] == 0, "Failed to replace a damaged cache")
+        feature["height"] = "15"
+        source.write_text(json.dumps(document), encoding="utf-8")
+        changed = call("open", path=source)
+        require(changed["recomputed"] > 0, "A source edit did not invalidate the cache")
+        require(math.isclose(measure(call), 3000), "A changed source reused stale geometry")
+        call("finish-cache")
+
+
 def check(binary, directory):
     design = directory / "판형 설계.solidcraft"
     step = design.with_suffix(".step")
@@ -217,7 +264,7 @@ def check(binary, directory):
 
 
 def large_design(binary, directory, source):
-    """Measure an existing timeline and the saved copy in fresh processes."""
+    """Compare first open, unchanged source, and saved copy in fresh processes."""
     def digest(path):
         with path.open("rb") as f:
             return hashlib.file_digest(f, "sha256").digest()
@@ -245,7 +292,8 @@ def large_design(binary, directory, source):
                 results.setdefault("first_partial_ms", elapsed(start))
 
         original = call("open", path=source, progress=True, partial=True, update=update)
-        results.update(open_ms=elapsed(start, original), display_bytes=original["bytes"], features=len(original["features"]),
+        results.update(open_ms=elapsed(start, original), recomputed=original["recomputed"],
+                       display_bytes=original["bytes"], features=len(original["features"]),
                        bodies=len(original["bodies"]), triangles=sum(b["triangles"] for b in original["bodies"]))
         for path, recovery, label in ((draft, True, "draft_ms"), (saved, False, "save_ms")):
             start = time.monotonic()
@@ -253,6 +301,13 @@ def large_design(binary, directory, source):
             results[label] = elapsed(start, reply)
         results.update(saved_bytes=saved.stat().st_size, draft_bytes=draft.stat().st_size)
         require(signature(call("state")) == signature(original), "Save changed the active design")
+        call("finish-cache")
+    # Check the source path in the same profile, without the first session.
+    # Some designs are deliberately uncached, including signed projects.
+    with worker(binary, folder, timeout=900) as (call, start):
+        repeat = call("open", path=source, progress=True)
+        results.update(source_reopen_ms=elapsed(start, repeat), source_recomputed=repeat["recomputed"])
+        require(signature(repeat) == signature(original), "Changed model after reopening the original")
     with zipfile.ZipFile(saved) as project, zipfile.ZipFile(draft) as recovery:
         require("cache/model.json" not in recovery.namelist(), "Draft retained optional model cache")
         for name in recovery.namelist():
@@ -265,13 +320,12 @@ def large_design(binary, directory, source):
             results.update(cache=manifest["format"], cache_bytes=info.file_size,
                            retained=sum("state" in f for f in model["features"]), states=len(model["states"]))
         results["thumbnail"] = "cache/thumbnail.png" in project.namelist()
-    # The second process must be able to open the file using just its own
-    # embedded cache, without the first process's per-user import cache.
+    # The saved copy must also work with no per-user cache.
     fresh = folder / "fresh"
     fresh.mkdir()
     with worker(binary, fresh, timeout=900) as (call, start):
         reopened = call("open", path=saved, progress=True)
-        results["reopen_ms"] = elapsed(start, reopened)
+        results.update(reopen_ms=elapsed(start, reopened), saved_recomputed=reopened["recomputed"])
         require(signature(reopened) == signature(original), "Changed feature or body on reopen")
     require(digest(source) == before, "Modified the original")
     print(json.dumps(results), flush=True)
@@ -300,6 +354,7 @@ def main():
                 state = call("open", path=model) if model else call("state")
                 print(json.dumps(dict(launch=i + 1, bodies=len(state["bodies"]), wall_ms=elapsed(start, state))), flush=True)
         check(binary, folder)
+        check_legacy_cache(binary, folder)
         if args.roundtrip_design:
             large_design(binary, folder, args.roundtrip_design.resolve(strict=True))
 

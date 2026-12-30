@@ -186,6 +186,13 @@ that reference the same body in the same slot share its record index.
 Changing the body or moving it to another slot invokes the standard
 record lookup.
 
+For a long list of bodies the evaluator remembers the running hash
+after each block of 64. It resumes only after checking that every body
+in the prefix shares its immutable record with the preceding state.
+It hashes the remaining bodies and all other state fields as usual.
+Reconstructing a sparse feature history starts with the known mappings
+and applies the saved entries last, so explicit names keep precedence.
+
 When reopening a complete saved history, the worker admits states to
 the private undo cache before registering the display meshes they hold.
 Only states that survive the byte and entry limits need mesh accounting.
@@ -202,6 +209,25 @@ the indices, ranges and total expansion cost before constructing lists.
 For a long timeline, a background worker prepares the disposable local
 cache. An explicit save still waits for the requested project.
 
+Opening a design without an embedded model can populate a per-user
+cache without saving the file. Folio captures the source document and
+its evaluated model before assigning missing body names for editing.
+This keeps the fingerprints valid on the next open. Cache validation
+still checks the records, geometry and feature fingerprints. Only the
+session that opens the design builds the edit history. Standalone
+design snapshots skip the mass and bounds calculations used by imports.
+When the user closes a tab after a rebuild, GPUI can ask one worker
+to finish its cache write in the background. A new open of the same
+path waits for that write on the loading thread and remains cancellable.
+The host allows up to 45 seconds for this optional work. Interrupting
+an open still ends the worker immediately. If the write is incomplete
+or damaged, a later open can evaluate the source again.
+
+The worker reports the number of recomputed features in the open reply.
+The installer check requires zero on an unchanged repeat, including
+from another process. It also verifies recovery from a damaged cache
+and a new volume after editing the source.
+
 To measure an existing self-contained design, use a release worker and
 an empty directory for the new copies.
 
@@ -212,7 +238,10 @@ python3 -B engines/studio/native-solid/check.py "$worker" --artifacts results --
 
 This reports the first progress and partial frames when available,
 time to receive the entire model, recovery and regular save times, bytes
-written, retained timeline states and time to reopen in a fresh profile.
+written, retained timeline states and recomputed feature counts.
+It opens the original again in a new process using the same profile
+(`source_reopen_ms`) and opens the saved copy in a fresh profile
+(`reopen_ms`). Signed projects deliberately ignore untrusted caches.
 Worker timings stop after receiving the binary payload. Python then checks
 geometry indices and coordinates, compares feature and body summaries and
 checks that the original file is unchanged. See the

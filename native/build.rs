@@ -93,8 +93,9 @@ fn windows_print_imports() {
         }
         println!("cargo:rustc-link-arg=-ldelayimp");
     } else {
-        // GNU ld lacks lld's --delayload. Resolve the print imports with
-        // dlltool's delay libraries ahead of the Windows bindings.
+        // GNU ld sees these tiny delay archives before the Rust dependency
+        // that calls the print APIs. Keep the thunks even when the host has
+        // no direct references, or the later raw-dylib imports win.
         use std::process::Command;
         let out = std::env::var("OUT_DIR").unwrap();
         println!("cargo:rerun-if-env-changed=DLLTOOL");
@@ -120,7 +121,7 @@ fn windows_print_imports() {
                 .status()
                 .expect("MinGW-w64 dlltool is required for the Windows GNU build");
             assert!(result.success(), "dlltool failed for {name}.dll");
-            println!("cargo:rustc-link-lib=static={library}");
+            println!("cargo:rustc-link-lib=static:+whole-archive={library}");
         }
     }
 }

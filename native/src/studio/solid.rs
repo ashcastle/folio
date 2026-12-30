@@ -201,12 +201,19 @@ pub fn open_watched(
     let partial = saved.is_none();
     ensure!(show(saved, String::new(), None), "3D 설계 열기 취소");
     let mut report = |update: Option<kernel::Update>| {
-        let Some(update) = update else {
-            return show(None, String::new(), None);
+        let ([done, total], work, rgba) = match update {
+            None => return show(None, String::new(), None),
+            Some(kernel::Update::FinishingCache) => {
+                return show(None, "이전 탭의 설계 캐시 저장 중…".into(), None);
+            }
+            Some(kernel::Update::Loading {
+                features,
+                work,
+                rgba,
+            }) => (features, work, rgba),
         };
-        let [done, total] = update.features;
         // Stage counts exclude file I/O and the final render.
-        let (status, progress) = match update.work {
+        let (status, progress) = match work {
             Some([n, count]) if n < count => (
                 format!("형상 불러오는 중 · {n} / {count}"),
                 Some(n as f32 / count as f32),
@@ -218,10 +225,10 @@ pub fn open_watched(
             _ if total > 0 => ("3D 화면을 그리는 중…".into(), None),
             _ => ("설계 데이터를 읽는 중…".into(), None),
         };
-        let frame = if update.rgba.is_empty() {
+        let frame = if rgba.is_empty() {
             None
         } else {
-            preview::partial(update.rgba, size, status.clone())
+            preview::partial(rgba, size, status.clone())
         };
         show(frame, status, progress)
     };

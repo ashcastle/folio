@@ -404,6 +404,12 @@ struct Design {
 impl Design {
     fn handle(&mut self, q: &Value) -> Result<(Vec<u8>, Vec<u8>)> {
         let operation = field(q, "op")?;
+        if operation == "finish-cache" {
+            // The host asks only on a normal tab close. A cancelled open
+            // or a broken pipe must still terminate immediately.
+            solidcraft_engine::wait_for_kept_designs();
+            return Ok((br#"{"v":1,"bytes":0}"#.to_vec(), Vec::new()));
+        }
         if operation == "open" {
             let (name, ext) = path(q)?;
             if !matches!(
@@ -583,7 +589,7 @@ impl Design {
 
     fn state(&self) -> Result<(Vec<u8>, Vec<u8>)> {
         let mut reply = Reply {
-            head: json!({"revision":self.revisions.current}),
+            head: json!({"revision":self.revisions.current, "recomputed":self.session.model.recomputed}),
             bytes: Vec::new(),
         };
         reply.geometry(&self.session)?;
