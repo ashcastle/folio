@@ -71,7 +71,7 @@ def merge_notices(arm, intel, app):
     for source in (arm, intel):
         folder = source / "Contents/Resources/native-notices"
         for item in json.loads((folder / "index.json").read_bytes()):
-            key = item["name"], item["version"]
+            key = item["name"], item["version"], item.get("revision") or ""
             if key in packages and packages[key] != item:
                 raise ValueError("Conflicting license texts for " + str(key))
             packages[key] = item
@@ -92,8 +92,8 @@ def build(arm, intel, output):
     if a != b:
         raise ValueError("Bundle metadata differs")
     resources = shared_resources(arm)
-    if shared_resources(intel) != resources or sum(p.suffix == ".ofw" for p in resources) != 17:
-        raise ValueError("Expected the same full Studio resources in both apps")
+    if shared_resources(intel) != resources:
+        raise ValueError("Expected the same native resources in both apps")
     output.parent.mkdir(exist_ok=True, parents=True)
     with TemporaryDirectory(prefix="folio-universal-", dir=output.parent) as tmp:
         base = Path(tmp)

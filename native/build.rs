@@ -1,6 +1,3 @@
-#[path = "../engines/studio/compatibility/build.rs"]
-mod studio;
-
 fn windows_resources() {
     println!("cargo:rerun-if-changed=../src-tauri/icons/icon.ico");
     println!("cargo:rerun-if-changed=../package.json");
@@ -62,33 +59,8 @@ END
 }
 
 fn main() {
-    studio::select_manifest();
-    println!("cargo:rustc-check-cfg=cfg(macos_ui)");
     println!("cargo:rustc-check-cfg=cfg(folio_tauri)");
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
-        println!("cargo:rustc-cfg=folio_linux_decoder");
-    }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         windows_resources();
     }
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos")
-        || std::env::var_os("CARGO_FEATURE_PORTABLE_CHECK").is_some()
-    {
-        return;
-    }
-    println!("cargo:rustc-cfg=macos_ui");
-    println!("cargo:rerun-if-changed=src/workspace.m");
-    println!("cargo:rerun-if-changed=src/panel_export.m");
-    println!("cargo:rerun-if-changed=src/panel_export.h");
-    let mut native = cc::Build::new();
-    if std::env::var_os("CARGO_FEATURE_VISUAL_TESTS").is_some() {
-        native.define("FOLIO_VISUAL_TESTS", None);
-    }
-    native
-        .file("src/workspace.m")
-        .file("src/panel_export.m")
-        .flag("-fobjc-arc")
-        .flag("-fblocks")
-        .compile("folio_workspace");
-    println!("cargo:rustc-link-lib=framework=WebKit");
 }

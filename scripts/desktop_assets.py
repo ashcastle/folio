@@ -1,9 +1,17 @@
-"""Check the GPUI dependency inventory and pinned resources in a staged app."""
+"""Verify native editor dependencies, font bytes and licenses in a desktop bundle."""
 import json
 from pathlib import Path
 import re
-from release_privacy import is_link, sha, sha_file
-from studio_archive import FOLDER, ROOT, installed_manifest, pack_map
+from release_privacy import is_link, sha_file
+
+ROOT = Path(__file__).resolve().parents[1]
+REQUIRED = {
+    'gpui', 'rhwp', 'cadcraft-engine', 'wordcraft-engine', 'gridcraft-engine',
+    'deckcraft-engine', 'pdfcraft-engine', 'vectorcraft-engine', 'figcraft-engine',
+    'designcraft-engine', 'texturecraft-core', 'materialcraft-eval',
+    'craft-raw', 'craft-psd', 'craft-media', 'craft-video', 'craft-audio',
+}
+FORBIDDEN = {'tauri', 'tauri-runtime', 'wry', 'egui', 'eframe', 'webkit2gtk', 'wasmtime', 'wasmer'}
 
 
 def required(path: Path) -> Path:
@@ -12,38 +20,36 @@ def required(path: Path) -> Path:
     return path
 
 
-def frame_digest(frame: bytes, mac: bool) -> str:
-    # Undo exactly the one platform-specific substitution in desktop-assets.mjs
-    # before comparing with the reviewed source digest.
-    policy = b"script-src 'self' " + (b"folio://localhost " if mac else b"")
-    if frame.count(policy) != 1:
-        raise ValueError('Incorrect Studio frame policy')
-    return sha(frame.replace(policy, b"script-src 'self' tauri://localhost "))
-
-
 def check_resources(resources: Path, *, mac=False):
-    web = resources / 'web'
-    required(web / 'index.html')
+    if is_link(resources) or not resources.is_dir():
+        raise ValueError('Expected a regular GPUI resources directory')
+    for item in resources.rglob('*'):
+        if is_link(item) or item.suffix.lower() in {'.wasm', '.ofw', '.html', '.js', '.mjs'} or (
+            item.parent == resources and item.name.lower() in {'web', 'studio'}
+        ):
+            raise ValueError(f'Unexpected desktop resource: {item}')
     required(resources / 'folio-solid-notices/LICENSE-MIT')
-    native = json.loads(required(resources / 'native-notices/index.json').read_bytes())
+    required(resources / 'folio-solid-notices/runtime-notices.txt')
+    required(resources / 'LICENSE')
+    required(resources / 'THIRD_PARTY_NOTICES.md')
+    if mac:
+        required(resources / 'Folio.icns')
+    inventory = resources / 'native-notices'
+    native = json.loads(required(inventory / 'index.json').read_bytes())
     names = {pkg['name'] for pkg in native}
-    if 'gpui' not in names or 'tauri' in names:
-        raise ValueError('Unexpected desktop framework in native inventory')
-    panel = json.loads(required(web / 'compliance/runtime-app.json').read_bytes())
-    if any((item.get('package') or {}).get('name', '').startswith('@tauri-apps/') for item in panel['modules']):
-        raise ValueError('Legacy desktop runtime in GPUI panel')
-    packs = resources / 'studio'
-    manifest = installed_manifest(ROOT, packs)
-    expected = pack_map(ROOT, manifest)
-    if {p.name for p in packs.glob('*.ofw')} != {Path(name).name for name in expected}:
-        raise ValueError(f'Expected {len(expected)} engines in {packs}')
-    for name, digest in json.loads(manifest.read_bytes())['files'].items():
-        if name.startswith(FOLDER):
-            path = required(packs / Path(name).name)
-        elif re.fullmatch(r'public/studio/(?:ko/)?[\w.-]+', name):
-            path = required(web / name.removeprefix('public/'))
-        else:
-            raise ValueError(f'Unexpected Studio resource: {name}')
-        actual = frame_digest(path.read_bytes(), mac) if name == 'public/studio/frame.html' else sha_file(path)
-        if actual != digest:
-            raise ValueError(f'Studio resource mismatch: {name}')
+    if not REQUIRED <= names or FORBIDDEN & names:
+        raise ValueError(f'Unexpected desktop dependencies, missing {sorted(REQUIRED-names)}, prohibited {sorted(FORBIDDEN&names)}')
+    checked = set()
+    for pkg in native:
+        for filename in pkg['notices']:
+            if filename in checked:
+                continue
+            if not re.fullmatch('[0-9a-f]{64}[.]txt', filename) or sha_file(required(inventory / filename)) != filename[:-4]:
+                raise ValueError(f'Unexpected notice: {filename}')
+            checked.add(filename)
+    fonts = resources / 'fonts'
+    for name in ['FolioSans-Regular.ttf', 'conversion.json', 'FolioSans-NOTICE.txt', 'NotoSans-OFL.txt']:
+        if sha_file(required(fonts / name)) != sha_file(ROOT / 'public/pdfjs/fonts' / name):
+            raise ValueError(f'Wrong font or attribution: {name}')
+    if sha_file(required(fonts / 'GothicA1-OFL.txt')) != 'ed95c33f80ccca002e3a360b683c43368f9c5eb024e5b992abb51af3c10b59bc':
+        raise ValueError('Wrong Gothic A1 license')

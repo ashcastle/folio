@@ -1,5 +1,4 @@
-//! Native launcher shared by every desktop platform. Never starts a web
-//! renderer, opens a document or reads a Studio pack while drawing the home page.
+//! The launcher only draws GPUI tiles. Tool sessions start on demand.
 use crate::{document::Kind, history::History};
 use gpui::{
     ClickEvent, Context, Div, FontWeight, Image, ImageFormat, Img, Stateful, Window, div, img,
@@ -55,7 +54,27 @@ const OFFICE: &[Choice] = &[
     ("deck", "슬라이드 디자인", "마스터 · 효과", Tool("deck")),
     ("pdf", "PDF 검토", "비교 · 페이지 추출", Tool("pdf")),
 ];
-fn art(name: &str) -> Img {
+pub fn tools() -> impl Iterator<Item = &'static str> {
+    STUDIO.iter().chain(OFFICE).map(|choice| choice.0)
+}
+pub fn description(id: &str) -> &'static str {
+    STUDIO
+        .iter()
+        .chain(OFFICE)
+        .find(|choice| choice.0 == id)
+        .map(|choice| choice.2)
+        .unwrap_or_default()
+}
+pub fn title(id: &str) -> &'static str {
+    STUDIO
+        .iter()
+        .chain(OFFICE)
+        .find(|(name, ..)| *name == id)
+        .map(|(_, title, ..)| *title)
+        .unwrap_or("Folio")
+}
+
+pub fn art(name: &str) -> Img {
     macro_rules! images { ($($name:literal),+) => {
         match name {
             $($name => {
@@ -234,7 +253,7 @@ pub fn render<T: 'static>(
             ),
         )
         .child(choices(NEW, cols, cx, run));
-    if crate::tools::has_studio() {
+    {
         main = main
             .child(
                 heading("창작 도구").child(

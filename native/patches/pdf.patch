@@ -1,0 +1,13 @@
+diff --git a/crates/render/src/raster.rs b/crates/render/src/raster.rs
+index 9177264..c7a8e35 100644
+--- a/crates/render/src/raster.rs
++++ b/crates/render/src/raster.rs
+@@ -547,7 +547,7 @@ fn warning_settings(settings: &InterpreterSettings, warnings: Arc<Mutex<Vec<Rend
+             // Colours that fell back, malformed indexed colour spaces, and Type 3 fonts without
+             // `/Widths`: each warning is recorded once per page.
+             let warning = match warning {
+-                ExtendedWarning::ColorFallback => RenderWarning::ColourFallback,
++                ExtendedWarning::ColorFallback | ExtendedWarning::IccProfileFallback(_) => RenderWarning::ColourFallback,
+                 ExtendedWarning::MalformedIndexedImage => RenderWarning::MalformedIndexedImage,
+                 ExtendedWarning::Type3WidthsMissing => RenderWarning::Type3WidthsMissing,
+             };

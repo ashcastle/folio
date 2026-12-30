@@ -1,12 +1,14 @@
 //! Drafts belong to native tabs. The immutable source is written once and locked
 //! while the tab is live. Only the changed fields are periodically replaced.
 //! Opening a draft never resolves a previous user path or grants overwrite access.
+mod project;
 use crate::{
     document::{self, Document, MAX_BYTES, MAX_FIELDS},
     history,
 };
 use anyhow::{Context as _, Result, ensure};
 use gpui::{App, BackgroundExecutor, Context, PromptButton, PromptLevel, Task, Window};
+pub use project::Project;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -158,6 +160,7 @@ pub enum Choice {
     Later,
     Deleted,
     Open(Box<Document>, Lease),
+    Project(Project),
 }
 
 impl Candidate {
@@ -166,6 +169,18 @@ impl Candidate {
         let mut items = vec![];
         for item in fs::read_dir(root)?.flatten() {
             let journal = item.path();
+            if journal.extension().is_some_and(|s| s == "project") {
+                if let Ok(project) = Project::restore(&journal) {
+                    items.push((
+                        project.path.metadata()?.modified()?,
+                        Self {
+                            journal,
+                            name: project.name.clone(),
+                        },
+                    ));
+                }
+                continue;
+            }
             if journal.extension().is_none_or(|s| s != "edits")
                 || !item.file_type().is_ok_and(|t| t.is_file())
             {
@@ -192,6 +207,11 @@ impl Candidate {
     }
 
     fn open(&self) -> Result<Choice> {
+        if self.journal.extension().is_some_and(|s| s == "project") {
+            let project = Project::restore(&self.journal)?;
+            ensure!(project.name == self.name, BAD);
+            return Ok(Choice::Project(project));
+        }
         let mut file = locked_source(&self.journal)?;
         let bytes = document::read(&self.journal, JOURNAL_LIMIT)?;
         let mut input = bytes.as_slice();
@@ -232,6 +252,12 @@ impl Candidate {
     }
 
     fn discard(&self) -> Result<Choice> {
+        if self.journal.extension().is_some_and(|s| s == "project") {
+            let project = Project::restore(&self.journal)?;
+            ensure!(project.name == self.name, BAD);
+            project.clear()?;
+            return Ok(Choice::Deleted);
+        }
         let _lock = locked_source(&self.journal)?;
         fs::remove_file(&self.journal)?;
         fs::remove_file(self.journal.with_extension("source"))?;
@@ -434,7 +460,7 @@ impl Draft {
     }
 }
 
-#[cfg(all(test, feature = "visual-tests", not(macos_ui)))]
+#[cfg(all(test, feature = "visual-tests"))]
 pub(crate) fn test_entry(root: &Path, doc: &Document) -> Candidate {
     let page = Page::new(doc, None);
     page.state.lock().unwrap().pending = Snapshot::capture(doc);

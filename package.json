@@ -7,9 +7,11 @@
     "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   },
   "scripts": {
-    "start": "node scripts/start.mjs",
+    "start": "node scripts/start.mjs --desktop",
+    "dev": "node scripts/start.mjs --desktop",
     "desktop": "node scripts/start.mjs --desktop",
-    "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
+    "web": "node scripts/start.mjs --web",
+    "web:dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
     "build": "npm run build:assets && tsc --noEmit && tsc --noEmit -p spreadsheet/tsconfig.json && vite build && npm run licenses:audit",
     "build:web": "node scripts/prepare-studio.mjs --full && npm run build && node scripts/build-studio-web.mjs",
     "test": "vitest run",
@@ -19,7 +21,7 @@
     "build:spreadsheet": "node scripts/build-spreadsheet.mjs",
     "build:pdf-assets": "node scripts/build-pdf-assets.mjs",
     "build:pptx-editor": "node scripts/build-pptx-editor.mjs",
-    "predev": "npm run build:assets",
+    "preweb:dev": "npm run build:assets",
     "pretest": "npm run build:pptx-editor",
     "build:android": "node scripts/android-build.mjs",
     "build:icons": "node scripts/build-icons.mjs",
@@ -97,5 +99,5 @@
   },
   "license": "AGPL-3.0-only",
   "officerRelease": "0.1.0-beta.1",
-  "desktopBuild": "20261230.1"
+  "desktopBuild": "20261231.1"
 }

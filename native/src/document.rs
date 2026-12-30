@@ -1,11 +1,11 @@
-//! The document owns saved bytes and an edit journal. GPUI and AppKit never
+//! The document owns saved bytes and an edit journal. GPUI never
 //! have to serialize a document just to switch or close a tab.
+use crate::storage::{self, Fingerprint};
 use crate::{hangul, package};
 use anyhow::{Context, Result, bail, ensure};
-use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeSet,
-    fs::{File, Metadata},
+    fs::File,
     io::{Read, Write},
     path::{Path, PathBuf},
     sync::Arc,
@@ -127,7 +127,7 @@ enum Source {
 #[derive(Clone)]
 pub struct Document {
     pub path: Option<PathBuf>,
-    #[cfg(macos_ui)]
+    #[cfg(target_os = "macos")]
     pub(crate) import: Option<crate::legacy::Import>,
     pub title: String,
     pub kind: Kind,
@@ -153,46 +153,6 @@ pub(crate) fn read(path: &Path, limit: usize) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-// Stream the last revision check instead of allocating another complete
-// document. Compare the directory entry again after reading the open file.
-// Another application may have replaced it while the save was in progress.
-fn check_source(path: &Path, before: &Metadata, snapshot: &[u8]) -> Result<File> {
-    const CHANGED: &str = "다른 앱에서 원본을 변경했습니다. 다른 이름으로 저장하세요.";
-    ensure!(before.len() == snapshot.len() as u64, CHANGED);
-    let source = File::open(path).context("원본을 확인할 수 없습니다.")?;
-    #[cfg(unix)]
-    source
-        .try_lock()
-        .context("다른 작업에서 이 파일을 저장하고 있습니다.")?;
-    let mut remaining = (&source).take(before.len() + 1);
-    let mut digest = Sha256::new();
-    let mut block = vec![0; 64 * 1024];
-    loop {
-        let len = remaining.read(&mut block)?;
-        if len == 0 {
-            break;
-        }
-        digest.update(&block[..len]);
-    }
-    ensure!(digest.finalize() == Sha256::digest(snapshot), CHANGED);
-    let after = path.symlink_metadata()?;
-    ensure!(
-        after.is_file()
-            && after.len() == before.len()
-            && after.modified().ok() == before.modified().ok()
-            && after.permissions() == before.permissions(),
-        CHANGED
-    );
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        ensure!(
-            after.dev() == before.dev() && after.ino() == before.ino() && after.nlink() == 1,
-            CHANGED
-        );
-    }
-    Ok(source)
-}
 impl Document {
     pub fn blank(kind: Kind, number: usize) -> Result<Self> {
         // Decode through the same path as a file from disk. Even a never-edited
@@ -214,7 +174,7 @@ impl Document {
     }
     pub fn open(path: &Path) -> Result<Self> {
         let path = path.canonicalize().context("파일을 찾을 수 없습니다.")?;
-        #[cfg(macos_ui)]
+        #[cfg(target_os = "macos")]
         if let Some(format) = crate::legacy::Format::from_path(&path) {
             let bytes = read(&path, crate::MAX_DOCUMENT_BYTES)?;
             return format.import(path, &bytes);
@@ -229,11 +189,12 @@ impl Document {
     }
     /// An import can be selected again from Recents, but its source is never
     /// a save destination. Only a successful Save As sets `path`.
-    #[cfg(macos_ui)]
     pub(crate) fn source_path(&self) -> Option<&Path> {
-        self.path
-            .as_deref()
-            .or_else(|| self.import.as_ref().map(|info| info.source.as_path()))
+        #[cfg(target_os = "macos")]
+        if let Some(import) = &self.import {
+            return Some(&import.source);
+        }
+        self.path.as_deref()
     }
     pub fn decode(path: PathBuf, bytes: Arc<[u8]>) -> Result<Self> {
         ensure!(bytes.len() <= MAX_BYTES, "96MB까지 열 수 있습니다.");
@@ -265,7 +226,7 @@ impl Document {
         );
         Ok(Self {
             path: Some(path),
-            #[cfg(macos_ui)]
+            #[cfg(target_os = "macos")]
             import: None,
             title,
             kind,
@@ -295,7 +256,7 @@ impl Document {
         self.changed.iter().map(|&i| (i, &self.fields[i].value))
     }
     pub fn dirty(&self) -> bool {
-        #[cfg(macos_ui)]
+        #[cfg(target_os = "macos")]
         if self.import.is_some() {
             return true;
         }
@@ -364,43 +325,11 @@ impl Document {
         }
         let mut tmp = NamedTempFile::new_in(&parent)?;
         tmp.write_all(&bytes)?;
-        let previous = if original {
-            let meta = path.symlink_metadata()?;
-            ensure!(meta.is_file(), "원본 경로가 바뀌었습니다.");
-            ensure!(
-                !meta.permissions().readonly(),
-                "읽기 전용 파일은 새 이름으로 저장하세요."
-            );
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::{MetadataExt, PermissionsExt};
-                ensure!(
-                    meta.nlink() == 1,
-                    "하드 링크가 있는 파일은 새 이름으로 저장하세요."
-                );
-                tmp.as_file()
-                    .set_permissions(std::fs::Permissions::from_mode(meta.mode() & 0o777))?;
-            }
-            Some(meta)
-        } else {
-            None
-        };
-        tmp.as_file().sync_all()?;
-        if let Some(previous) = previous {
-            // Keep the final check and replacement together even when two
-            // editor windows finish preparing snapshots at the same time.
-            static COMMIT: std::sync::Mutex<()> = std::sync::Mutex::new(());
-            let _commit = COMMIT.lock().unwrap_or_else(|e| e.into_inner());
-            let _guard = check_source(&path, &previous, &self.original)?;
-            // Release the source handle before replacing the file on Windows.
-            // Unix keeps its advisory lock until the replacement completes.
-            #[cfg(not(unix))]
-            drop(_guard);
-            tmp.persist(&path)?;
-        } else {
-            tmp.persist_noclobber(&path)
-                .context("같은 이름이 있거나 쓰기 권한이 없습니다. 다른 이름으로 저장하세요.")?;
-        }
+        storage::commit(
+            tmp.into_temp_path(),
+            &path,
+            original.then(|| Fingerprint::bytes(&self.original)),
+        )?;
         Ok(decoded)
     }
 }
@@ -561,7 +490,7 @@ mod tests {
         let before = path.symlink_metadata()?;
         fs::write(&alias, "원본")?;
         fs::rename(&alias, &path)?;
-        assert!(check_source(&path, &before, &doc.original).is_err());
+        assert!(storage::check_source(&path, &before, Fingerprint::bytes(&doc.original)).is_err());
         fs::rename(&path, &alias)?;
         std::os::unix::fs::symlink(&alias, &path)?;
         assert!(doc.save(&path).is_err());

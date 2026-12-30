@@ -1,24 +1,6 @@
 use super::*;
 use gpui::{ExternalPaths, FileDropEvent, TestAppContext, VisualTestContext, point, size};
 
-#[test]
-fn only_a_single_design_can_start_with_the_first_frame() {
-    let model = PathBuf::from("도면 파일.SOLIDCRAFT");
-    let step = PathBuf::from("도면.STEP");
-    let notes = PathBuf::from("설계 검토.md");
-    for path in [&model, &step] {
-        assert_eq!(
-            initial_design(std::slice::from_ref(path)),
-            Some(path.as_path())
-        );
-    }
-    assert_eq!(initial_design(&[]), None);
-    assert_eq!(initial_design(std::slice::from_ref(&notes)), None);
-    assert_eq!(initial_design(&[model.clone(), notes.clone()]), None);
-    assert_eq!(initial_design(&[notes, step.clone()]), None);
-    assert_eq!(initial_design(&[model, step]), None);
-}
-
 fn redraw(cx: &mut VisualTestContext) {
     cx.run_until_parked();
     cx.update(|w, cx| w.draw(cx).clear(cx));
@@ -33,6 +15,25 @@ fn setup(cx: &mut TestAppContext) -> (Entity<Portable>, &mut VisualTestContext) 
     });
     redraw(cx);
     (view, cx)
+}
+
+#[gpui::test]
+fn closing_or_quitting_during_project_restore_waits_for_the_worker(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    for after in [After::Close, After::Quit] {
+        let (desk, cx) = setup(cx);
+        let project =
+            recovery::Project::create_in(dir.path(), "ani", "복구할 작업", "ofani").unwrap();
+        // Hold the UI turn until after Close. Worker notifications are
+        // asynchronous, so this reproduces the race without a timed sleep.
+        desk.update_in(cx, |d, w, cx| {
+            d.mount("ani", Source::Recovery(project), false, w, cx)
+                .unwrap();
+            d.close(after, w, cx);
+            assert!(d.waiting == Some(after) && d.busy);
+            assert!(d.tabs[0].dirty(cx) && d.tabs[0].pending(cx));
+        });
+    }
 }
 
 #[gpui::test]
@@ -414,7 +415,10 @@ fn blocked_legacy_files_show_native_guidance_before_opening_a_tool(cx: &mut Test
             "{}",
             d.status
         );
+        #[cfg(not(target_os = "macos"))]
         assert_eq!(d.status.matches("PPTX").count(), 2);
+        #[cfg(target_os = "macos")]
+        assert!(d.status.contains("발표.PPT") && d.status.contains("도표.odp"));
     });
     cx.simulate_prompt_answer("확인");
     redraw(cx);
@@ -518,7 +522,7 @@ fn conflicting_tab_save_and_external_write_cannot_discard_either_revision(cx: &m
     redraw(cx);
     assert_eq!(std::fs::read_to_string(&first).unwrap(), "원본");
     desk.read_with(cx, |d, cx| {
-        assert!(d.tabs.iter().all(|t| t.editor.read(cx).buffer.doc.dirty()));
+        assert!(d.tabs.iter().all(|t| t.dirty(cx)));
         assert_eq!(d.current().unwrap().read(cx).buffer.text(), "b");
     });
     cx.simulate_keystrokes("ctrl-s");
@@ -676,5 +680,48 @@ fn large_text_pages_keep_input_bounds_and_undo_across_the_whole_document(cx: &mu
     redraw(cx);
     view.read_with(cx, |editor, _| {
         assert_eq!(editor.buffer.text(), source.clone() + "한")
+    });
+}
+
+#[gpui::test]
+fn masked_inspector_handles_ime_and_unicode_without_exposing_plaintext(cx: &mut TestAppContext) {
+    use gpui::EntityInputHandler;
+    let doc = Document::blank(Kind::Text, 0).unwrap();
+    let (field, cx) = cx.add_window_view(|_, cx| {
+        let mut input = Editor::search_field(doc, cx);
+        input.mask();
+        input
+    });
+    field.update_in(cx, |editor, w, cx| {
+        editor.focus_query(None, w, cx);
+        editor.replace_text_in_range(None, "a💾", w, cx);
+        for s in ["ㅎ", "하", "한"] {
+            editor.replace_and_mark_text_in_range(None, s, Some(1..1), w, cx);
+        }
+        editor.unmark_text(w, cx);
+        let mut actual = None;
+        assert_eq!(
+            editor.text_for_range(0..3, &mut actual, w, cx).as_deref(),
+            Some("•••")
+        );
+        assert_eq!(actual, Some(0..3));
+        editor.replace_text_in_range(Some(1..2), "🔐!", w, cx);
+        editor.replace_text_in_range(None, "\n", w, cx);
+        assert_eq!(editor.buffer.text(), "••••");
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string("그대로".into()));
+    });
+    redraw(cx);
+    cx.simulate_keystrokes("ctrl-a ctrl-c ctrl-x ctrl-z ctrl-y end backspace");
+    redraw(cx);
+    field.update_in(cx, |editor, _, cx| {
+        assert_eq!(
+            cx.read_from_clipboard()
+                .and_then(|item| item.text())
+                .as_deref(),
+            Some("그대로")
+        );
+        assert_eq!(editor.buffer.text(), "•••");
+        assert_eq!(editor.take_value(), "a🔐!");
+        assert!(editor.take_value().is_empty());
     });
 }

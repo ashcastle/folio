@@ -15,4 +15,4 @@ cpu = bundle_architecture(base, windows)
 if args.arch and cpu != {'x64': 'x86_64', 'arm64': 'aarch64'}[args.arch]:
     raise ValueError(f'Installer targets {cpu}, expected {args.arch}')
 check_resources(base / 'resources')
-print(f'Verified Folio GPUI, native 3D for {cpu} and 17 installed engines in {base}')
+print(f'Verified Folio GPUI, native editors and the headless {cpu} 3D kernel in {base}')

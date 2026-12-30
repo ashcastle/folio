@@ -9,7 +9,8 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-from zipfile import ZipFile, ZIP_DEFLATED, ZIP_STORED
+from zipfile import ZipFile, ZIP_DEFLATED
+from xml.etree import ElementTree as ET
 from desktop_binary import bundle_architecture, required_glibc
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,7 +29,7 @@ def linux_associations(image):
     # and STEP models as text. Avoid generic .sc and .asm file associations.
     packages = image / 'usr/share/mime/packages'
     packages.mkdir(parents=True)
-    (packages / 'com.estimate.editor.xml').write_text('''<?xml version="1.0" encoding="UTF-8"?>
+    mime_info = ET.fromstring('''<?xml version="1.0" encoding="UTF-8"?>
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="application/x-solidcraft">
     <comment>SolidCraft design</comment>
@@ -45,7 +46,19 @@ def linux_associations(image):
     <glob pattern="*.stp"/>
   </mime-type>
 </mime-info>
-''', encoding='utf8')
+''')
+    namespace = 'http://www.freedesktop.org/standards/shared-mime-info'
+    ET.register_namespace('', namespace)
+    for item in ASSOCIATIONS:
+        mime = item.get('mimeType', '')
+        if mime.startswith('application/x-folio-'):
+            kind = ET.SubElement(mime_info, f'{{{namespace}}}mime-type', type=mime)
+            ET.SubElement(kind, f'{{{namespace}}}comment').text = 'Folio ' + item['ext'][0].upper()
+            ET.SubElement(kind, f'{{{namespace}}}comment', {'xml:lang': 'ko'}).text = item['name']
+            for extension in item['ext']:
+                ET.SubElement(kind, f'{{{namespace}}}glob', pattern='*.' + extension)
+    ET.indent(mime_info)
+    ET.ElementTree(mime_info).write(packages / 'com.estimate.editor.xml', encoding='utf-8', xml_declaration=True)
     applications = image / 'usr/share/applications'
     applications.mkdir(parents=True)
     types = [mime for item in ASSOCIATIONS
@@ -88,7 +101,7 @@ Version: {VERSION}
 Release: {BUILD}
 Summary: Folio desktop editor
 License: AGPL-3.0-only
-Requires: fontconfig, libxkbcommon-x11, libX11, libxcb, libwayland-client, vulkan-loader, xdg-utils, shared-mime-info
+Requires: alsa-lib, fontconfig, libxkbcommon-x11, libX11, libxcb, libwayland-client, vulkan-loader, xdg-utils, shared-mime-info
 
 %description
 GPUI document editor and creative tools.
@@ -121,7 +134,7 @@ Section: editors
 Priority: optional
 Architecture: {deb_arch}
 Maintainer: Folio <noreply@users.noreply.github.com>
-Depends: libc6 (>= {glibc}), libgcc-s1, libstdc++6, libfontconfig1, libfreetype6, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libx11-xcb1, libxcb1, libwayland-client0, libwayland-cursor0, libvulkan1, xdg-utils, shared-mime-info
+Depends: libc6 (>= {glibc}), libgcc-s1, libstdc++6, libasound2t64 | libasound2, libfontconfig1, libfreetype6, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libx11-xcb1, libxcb1, libwayland-client0, libwayland-cursor0, libvulkan1, xdg-utils, shared-mime-info
 Recommends: mesa-vulkan-drivers, xdg-desktop-portal, fonts-noto-cjk
 Description: Folio GPUI document editor and creative tools
 ''', encoding='utf8')
@@ -224,8 +237,7 @@ def portable_windows(bundle, output, temp):
     with ZipFile(archive, 'x', compression=ZIP_DEFLATED, compresslevel=4) as zip_file:
         for path in sorted(bundle.rglob('*')):
             if path.is_file():
-                method = ZIP_STORED if path.suffix == '.ofw' else ZIP_DEFLATED
-                zip_file.write(path, Path('Folio') / path.relative_to(bundle), compress_type=method)
+                zip_file.write(path, Path('Folio') / path.relative_to(bundle))
     with ZipFile(archive) as zip_file:
         damaged = zip_file.testzip()
         if damaged:

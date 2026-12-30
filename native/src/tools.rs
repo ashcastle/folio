@@ -1,9 +1,5 @@
 //! Locate only the resources that belong to the running binary.
-use std::{
-    path::{Path, PathBuf},
-    process::Command,
-    time::{Duration, Instant},
-};
+use std::path::{Path, PathBuf};
 
 fn executable() -> PathBuf {
     std::env::current_exe().expect("Folio 실행 파일 위치를 확인할 수 없습니다.")
@@ -19,21 +15,32 @@ fn resources() -> PathBuf {
     dir.join("resources")
 }
 
-pub fn web_root() -> PathBuf {
-    let web = resources().join("web");
-    #[cfg(debug_assertions)]
-    if !web.exists() {
-        return executable().parent().unwrap().join("../panels/web");
-    }
-    web
+pub(crate) fn read_font(path: &Path) -> Option<Vec<u8>> {
+    use std::{fs::File, io::Read};
+    let manifest: serde_json::Value =
+        serde_json::from_str(include_str!("../../public/pdfjs/fonts/conversion.json")).ok()?;
+    let mut data = Vec::new();
+    File::open(path)
+        .ok()?
+        .take(16 * 1024 * 1024)
+        .read_to_end(&mut data)
+        .ok()?;
+    use sha2::{Digest, Sha256};
+    let digest: String = Sha256::digest(&data)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    (digest == manifest["output_sha256"].as_str()?).then_some(data)
 }
-pub fn packs() -> PathBuf {
-    let studio = resources().join("studio");
-    #[cfg(debug_assertions)]
-    if !studio.exists() {
-        return Path::new(env!("CARGO_MANIFEST_DIR")).join("../vendor/studio");
+
+pub fn font_path() -> PathBuf {
+    let font = resources().join("fonts/FolioSans-Regular.ttf");
+    #[cfg(any(debug_assertions, test))]
+    if !font.is_file() {
+        return Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../public/pdfjs/fonts/FolioSans-Regular.ttf");
     }
-    studio
+    font
 }
 
 #[cfg(target_os = "macos")]
@@ -65,11 +72,6 @@ pub fn solid_helper() -> PathBuf {
             .join(name);
     }
     executable.with_file_name(name)
-}
-
-pub fn has_studio() -> bool {
-    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| packs().join("photo.ofw").is_file())
 }
 
 pub fn solid_path(path: &Path) -> bool {
@@ -117,113 +119,6 @@ pub fn solid_path(path: &Path) -> bool {
     )
 }
 
-fn launch_solid(
-    path: Option<&Path>,
-    language: &str,
-) -> Result<(std::process::Child, Option<PathBuf>), ModelExit> {
-    let mut cmd = Command::new(solid_helper());
-    // Do not inherit automation endpoints or data directories from a
-    // separate SolidCraft installation when opening a normal user document.
-    for key in [
-        "SOLIDCRAFT_CONTROL_PORT",
-        "SOLIDCRAFT_CONTROL_TOKEN",
-        "SOLIDCRAFT_CONTROL_DIR",
-        "SOLIDCRAFT_SETTINGS_DIR",
-        "SOLIDCRAFT_RECOVERY_DIR",
-    ] {
-        cmd.env_remove(key);
-    }
-    cmd.env("FOLIO_LANGUAGE", language);
-    // A moved file, directory or symlink to another format is an input
-    // error. Never disable the fast path or send that path to another tool.
-    let file = path
-        .map(Path::canonicalize)
-        .transpose()
-        .map_err(|_| ModelExit::InvalidInput)?;
-    if let Some(path) = file.as_deref() {
-        if !path.is_file() || !solid_path(path) {
-            return Err(ModelExit::InvalidInput);
-        }
-        cmd.arg(path);
-    }
-    let child = cmd.spawn().map_err(|_| ModelExit::Retry)?;
-    Ok((child, file))
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum ModelExit {
-    Closed,
-    InvalidInput,
-    Retry,
-    Failed,
-}
-
-pub const MODEL_STATUS: &str = "3D 설계는 별도 창에서 열립니다.";
-pub const MODEL_INPUT_ERROR: &str =
-    "3D 설계 파일을 열 수 없습니다. 파일 위치와 형식, 접근 권한을 확인하세요.";
-pub const MODEL_FAILED: &str =
-    "3D 설계 창이 예기치 않게 닫혔습니다. 다시 열어 복구 사본을 확인하세요.";
-const STARTUP: Duration = Duration::from_secs(10);
-
-fn outcome(success: bool, elapsed: Duration) -> ModelExit {
-    if success {
-        // Also covers a successful handoff to an existing modeler.
-        ModelExit::Closed
-    } else if elapsed < STARTUP {
-        ModelExit::Retry
-    } else {
-        ModelExit::Failed
-    }
-}
-
-pub fn open_model<T: 'static>(
-    path: Option<&Path>,
-    cx: &mut gpui::Context<T>,
-    opened: fn(&mut T, PathBuf),
-) -> gpui::Task<ModelExit> {
-    // OS validation of a newly installed binary and network file resolution
-    // can both block spawn. Keep them off the window thread on every platform.
-    let path = path.map(Path::to_path_buf);
-    let executor = cx.background_executor().clone();
-    let launch = cx.background_executor().spawn(async move {
-        let (child, file) = launch_solid(path.as_deref(), "ko")?;
-        let exit = executor.spawn(monitor_model(child, executor.clone()));
-        Ok((exit, file))
-    });
-    cx.spawn(async move |this, cx| {
-        let (exit, file) = match launch.await {
-            Ok(result) => result,
-            Err(reason) => return reason,
-        };
-        if let Some(file) = file {
-            let _ = this.update(cx, |this, cx| {
-                opened(this, file);
-                cx.notify();
-            });
-        }
-        exit.await
-    })
-}
-
-async fn monitor_model(
-    mut child: std::process::Child,
-    executor: gpui::BackgroundExecutor,
-) -> ModelExit {
-    let start = Instant::now();
-    // A model may stay open for hours. Do not occupy a worker waiting for
-    // its exit, especially on a machine with only one or two CPU cores.
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return outcome(status.success(), start.elapsed()),
-            Err(_) => return outcome(false, start.elapsed()),
-            Ok(None) => {
-                let ms = if start.elapsed() < STARTUP { 150 } else { 2000 };
-                executor.timer(Duration::from_millis(ms)).await;
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -241,27 +136,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn fallback_only_reopens_failed_starts() {
-        assert_eq!(outcome(true, Duration::ZERO), ModelExit::Closed);
-        assert_eq!(outcome(false, Duration::ZERO), ModelExit::Retry);
-        assert_eq!(outcome(false, STARTUP), ModelExit::Failed);
-        assert_eq!(outcome(true, STARTUP), ModelExit::Closed);
-    }
-    #[test]
-    fn missing_models_do_not_trigger_the_browser_fallback() {
-        let dir = tempfile::tempdir().unwrap();
-        let model = dir.path().join("옮긴 설계.solidcraft");
-        assert_eq!(
-            launch_solid(Some(&model), "ko").unwrap_err(),
-            ModelExit::InvalidInput
-        );
-        std::fs::create_dir(&model).unwrap();
-        assert_eq!(
-            launch_solid(Some(&model), "ko").unwrap_err(),
-            ModelExit::InvalidInput
-        );
-    }
     #[test]
     fn routes_models_without_stealing_drawings_or_assembly_source() {
         for name in [

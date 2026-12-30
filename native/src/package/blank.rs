@@ -48,17 +48,17 @@ impl Office {
         self.write(path, &xml)
     }
 
-    fn word(&mut self) -> Result<()> {
-        self.part("word/document.xml", "wordprocessingml.document.main", r#"
+    fn word(&mut self, body: &str) -> Result<()> {
+        self.part("word/document.xml", "wordprocessingml.document.main", &format!(r#"
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:body>
-    <w:p><w:r><w:t/></w:r></w:p>
+    {body}
     <w:sectPr>
       <w:pgSz w:w="11906" w:h="16838"/>
       <w:pgMar w:top="1134" w:right="1417" w:bottom="1134" w:left="1417" w:header="709" w:footer="709" w:gutter="0"/>
     </w:sectPr>
   </w:body>
-</w:document>"#)
+</w:document>"#))
     }
 
     fn sheet(&mut self) -> Result<()> {
@@ -213,6 +213,10 @@ fn theme() -> String {
 }
 
 pub fn blank(kind: Kind) -> Result<Arc<[u8]>> {
+    create(kind, "<w:p><w:r><w:t/></w:r></w:p>")
+}
+
+pub fn create(kind: Kind, body: &str) -> Result<Arc<[u8]>> {
     let mut office = Office {
         zip: ZipWriter::new(Cursor::new(Vec::new())),
         types: format!(
@@ -221,7 +225,7 @@ pub fn blank(kind: Kind) -> Result<Arc<[u8]>> {
     };
     let root = match kind {
         Kind::Word => {
-            office.word()?;
+            office.word(body)?;
             "word/document.xml"
         }
         Kind::Sheet => {

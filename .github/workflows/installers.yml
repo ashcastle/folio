@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       draft:
-        description: GitHub release draft ID with the verified Studio ZIP
+        description: GitHub release draft ID for the verified installers
         required: true
         type: string
       platform:
@@ -34,6 +34,9 @@ jobs:
       RUSTUP_TOOLCHAIN: '1.100.0'
       PYTHONUTF8: '1'
       NODE_OPTIONS: --max-old-space-size=4096
+      # The document and CAD crates can each use several GiB during codegen.
+      CARGO_BUILD_JOBS: '2'
+      RUST_MIN_STACK: '16777216'
       CARGO_PROFILE_RELEASE_LTO: 'false'
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
       DRAFT: ${{ inputs.draft }}
@@ -46,7 +49,7 @@ jobs:
         if: inputs.platform == 'all' || inputs.platform == matrix.id
         with:
           persist-credentials: false
-      - name: Download pinned Studio data from the release draft
+      - name: Check the draft ID and version
         if: inputs.platform == 'all' || inputs.platform == matrix.id
         env:
           GH_TOKEN: ${{ github.token }}
@@ -55,13 +58,10 @@ jobs:
           [[ "$DRAFT" =~ ^[0-9]+$ ]]
           version=$(node -p "require('./package.json').officerRelease")
           echo "VERSION=$version" >> "$GITHUB_ENV"
-          asset=$(gh api "repos/$GITHUB_REPOSITORY/releases/$DRAFT" | python -c '
+          gh api "repos/$GITHUB_REPOSITORY/releases/$DRAFT" | python -c '
           import json,sys
           r=json.load(sys.stdin)
-          assert r["draft"] and r["tag_name"]=="v"+sys.argv[1]
-          [asset]=[a for a in r["assets"] if a["name"]=="Folio-Studio-"+sys.argv[1]+".zip"]
-          print(asset["id"])' "$version")
-          gh api "repos/$GITHUB_REPOSITORY/releases/assets/$asset" -H "Accept: application/octet-stream" > "$RUNNER_TEMP/studio.zip"
+          assert r["draft"] and r["tag_name"]=="v"+sys.argv[1]' "$version"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         if: env.VERSION
         with:
@@ -77,15 +77,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential cmake clang pkg-config libasound2-dev libudev-dev libssl-dev libdbus-1-dev libfontconfig1-dev libxkbcommon-x11-dev libxkbcommon-dev libx11-xcb-dev libxcb-shape0-dev libxcb-xfixes0-dev libwayland-dev libegl-dev libgl-dev libvulkan1 mesa-vulkan-drivers rpm libarchive-tools xvfb xauth xdotool dbus-x11 xdg-utils fonts-noto-cjk
-      - name: Verify dependencies and all 17 engines
+      - name: Prepare pinned native engine sources
         if: env.VERSION
         run: |
           rustup toolchain install 1.100.0 --profile minimal --no-self-update
           python -B scripts/prepare-native.py
           cargo fetch --locked --manifest-path native/Cargo.toml
-          npm ci --no-audit --no-fund
-          npm run studio:install -- "$RUNNER_TEMP/studio.zip"
-          npm run studio:verify
       - name: Find the Windows installer compiler
         if: env.VERSION && runner.os == 'Windows'
         shell: pwsh
@@ -96,9 +93,8 @@ jobs:
           $folder >> $env:GITHUB_PATH
       - name: Build GPUI desktop packages
         if: env.VERSION
-        env:
-          FOLIO_BUILD_LOAD_PROBE: '1'
         run: |
+          rustc --edition=2024 -O native/examples/preview_pixels.rs --out-dir "$RUNNER_TEMP"
           npm run build:desktop
           python -B scripts/package-desktop.py
           git diff --exit-code
@@ -112,7 +108,7 @@ jobs:
           if ($result.ExitCode -ne 0) { throw "Installer exit $($result.ExitCode)" }
           python scripts/check-installer.py "$dest" --arch "$env:ARCH"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & "$PWD/native/target/release/examples/studio_load.exe" --stream --once solid "$dest/resources/studio"
+          & "$env:RUNNER_TEMP/preview_pixels.exe" --once
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $bin = Get-Item "$dest/folio-desktop.exe"
           $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Folio (GPUI).lnk'
@@ -134,10 +130,9 @@ jobs:
           $null = $app.CloseMainWindow()
           if (!$app.WaitForExit(15000) -or $app.ExitCode -ne 0) { throw 'Folio did not exit cleanly' }
           $cad = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'Folio CAD')
-          python -X utf8 -B engines/studio/native-solid/check.py "$dest/folio-solid.exe" --startup 2 --allow-software --artifacts $cad.FullName
+          python -X utf8 -B engines/studio/native-solid/check.py "$dest/folio-solid.exe" --startup 2 --artifacts $cad.FullName
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          # Also exercise the installed GPUI handoff on both Windows architectures.
-          # The modeler can be the child of a watchdog and GPUI can retry D3D.
+          # GPUI owns the only window. A private process computes geometry.
           $plate = @(Get-Item -Path (Join-Path $cad.FullName 'test-*/판형 설계.solidcraft'))
           if ($plate.Count -ne 1) { throw 'Expected a single saved test design' }
           $source = $plate[0].FullName
@@ -147,16 +142,19 @@ jobs:
           do {
             Start-Sleep -Milliseconds 100
             $app = Get-Process -Name 'folio-desktop' -ErrorAction SilentlyContinue |
-              Where-Object { $_.Path -eq $bin.FullName -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+              Where-Object { $_.Path -eq $bin.FullName -and $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -eq "$($plate[0].Name) · Folio" } |
+              Select-Object -First 1
             $model = Get-Process -Name 'folio-solid' -ErrorAction SilentlyContinue |
-              Where-Object { $_.Path -eq "$dest\folio-solid.exe" -and $_.MainWindowTitle -like '*판형 설계*' } | Select-Object -First 1
+              Where-Object { $_.Path -eq "$dest\folio-solid.exe" } | Select-Object -First 1
           } until (($app -and $model) -or $watch.Elapsed.TotalSeconds -ge 120)
-          if (!$app -or !$model) { throw 'Installed GPUI failed to open the test design in Folio 3D' }
-          Write-Host "GPUI launch to model title $($watch.ElapsedMilliseconds) ms"
-          foreach ($window in @($model, $app)) {
-            if (!$window.CloseMainWindow() -or !$window.WaitForExit(30000) -or $window.ExitCode -ne 0) {
-              throw 'Design handoff did not close cleanly'
-            }
+          if (!$app -or !$model) { throw 'GPUI could not open the design in a tab' }
+          $worker = Get-CimInstance Win32_Process -Filter "ProcessId=$($model.Id)"
+          if ($worker.ParentProcessId -ne $app.Id -or $worker.CommandLine -notmatch '--worker-v1' -or $model.MainWindowHandle -ne 0) {
+            throw 'Expected a private geometry worker with no window'
+          }
+          Write-Host "GPUI design tab opened in $($watch.ElapsedMilliseconds) ms"
+          if (!$app.CloseMainWindow() -or !$app.WaitForExit(30000) -or $app.ExitCode -ne 0 -or !$model.WaitForExit(15000)) {
+            throw 'GPUI and geometry worker did not close cleanly'
           }
           if ((Get-FileHash -LiteralPath $source).Hash -ne $digest) { throw 'Opening a design changed the source' }
           $kept = Join-Path $dest '검토 메모.txt'
@@ -181,14 +179,13 @@ jobs:
           sudo apt-get install -y desktop-file-utils libglib2.0-bin python3-pil ./installers/*.deb
           python3 scripts/check-installer.py /usr/lib/folio --arch "$ARCH"
           python3 scripts/check-installer.py "$RUNNER_TEMP/rpmcheck/usr/lib/folio" --arch "$ARCH"
-          probe=native/target/release/examples/studio_load
-          packs=/usr/lib/folio/resources/studio
-          "$probe" --stream --once solid "$packs"
+          probe="$RUNNER_TEMP/preview_pixels"
+          "$probe" --once
           if [[ "$ARCH" == x64 ]]; then
             sudo apt-get install -y --no-install-recommends qemu-user
             for cpu in qemu64 Nehalem Haswell-v4 max; do
-              echo "Testing the same x64 loader on $cpu"
-              qemu-x86_64 -cpu "$cpu" "$probe" --stream --once solid "$packs"
+              echo "Testing the same x64 pixel converter on $cpu"
+              qemu-x86_64 -cpu "$cpu" "$probe" --once
             done
           fi
           exe=/usr/bin/folio-desktop
@@ -201,7 +198,7 @@ jobs:
             cmp "$registration" "$RUNNER_TEMP/rpmcheck$registration"
           done
           model="$(mktemp -d "$RUNNER_TEMP/folio-model.XXXXXXXX")"
-          xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- python3 -B engines/studio/native-solid/check.py /usr/lib/folio/folio-solid --startup 2 --allow-software --artifacts "$model"
+          python3 -B engines/studio/native-solid/check.py /usr/lib/folio/folio-solid --startup 2 --artifacts "$model"
           plate=("$model"/test-*/"판형 설계.solidcraft")
           test -f "${plate[0]}"
           gio info -a standard::content-type "${plate[0]}" | grep -F 'standard::content-type: application/x-solidcraft'

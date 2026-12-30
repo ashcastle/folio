@@ -26,13 +26,12 @@ private func resource(_ name: String) throws -> Data {
     if name == "rhwp" { return try embedded("__offrhwp") }
     if name == "font" { return try embedded("__offfont") }
     guard let digest = OfficerBuild.engines[name] else { throw Failure("지원하지 않는 편집 엔진입니다.") }
-    let url = URL(fileURLWithPath: OfficerBuild.studio, isDirectory: true).appendingPathComponent(name + ".ofw")
-    // Read into private storage before verifying the digest. Never evaluate a script from disk.
-    guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
-          let count = attrs[.size] as? NSNumber, count.intValue <= 96 * 1024 * 1024,
-          let data = try? Data(contentsOf: url), data.count == count.intValue,
+    // Read the requested engine directly from this command's signed,
+    // read-only segment. Other engines stay untouched until requested.
+    let data = try embedded("__ofw" + name)
+    guard data.count <= 96 * 1024 * 1024,
           SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == digest else {
-        throw Failure("편집에 필요한 파일이 없거나 Folio 앱과 CLI의 버전이 맞지 않습니다. 같은 설치 패키지로 앱과 CLI를 함께 업데이트하세요.")
+        throw Failure("Folio CLI의 편집 엔진을 확인하지 못했습니다. CLI를 다시 설치하세요.")
     }
     return data
 }

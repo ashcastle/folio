@@ -88,7 +88,7 @@ def drilled_plate_visible(frame):
     """Look for the two separate bores in the light face of check.py's plate."""
     # Use a small greyscale crop away from the toolbar, tree and status area.
     # Exclude the outside of the part and thin edges touching the crop border.
-    view = frame.convert('L').resize((160, 100)).crop((32, 20, 144, 85))
+    view = frame.convert('L').resize((160, 100)).crop((14, 25, 112, 83))
     return plate_has_two_bores(view.tobytes(), *view.size)
 
 
@@ -114,7 +114,10 @@ def plate_has_two_bores(pixels, width, height):
                     pending.append(neighbour)
         if not left or not top or right == width - 1 or bottom == height - 1:
             continue
-        if 10 <= size <= 200 and 4 <= right - left <= 18 and 2 <= bottom - top <= 14:
+        # The antialiased near edge forms thin, disconnected diagonals.
+        # A projected bore fills most of its enclosing rectangle.
+        area = (right - left + 1) * (bottom - top + 1)
+        if 10 <= size <= 200 and size >= 0.49 * area and 4 <= right - left <= 18 and 2 <= bottom - top <= 14:
             holes.append((left + right) / 2)
     return len(holes) == 2 and abs(holes[0] - holes[1]) > width / 5
 
@@ -126,7 +129,7 @@ def check_model(exe, directory, source, captures, expect_plate=False):
     shutil.copyfile(source, model)
     log = directory / 'startup.log'
     env = {k: v for k, v in os.environ.items() if not k.startswith('SOLIDCRAFT_')}
-    env.update(SOLIDCRAFT_PROFILE_STARTUP='1', XDG_CACHE_HOME=str(directory))
+    env.update(FOLIO_PROFILE='1', XDG_CACHE_HOME=str(directory))
     with log.open('wb') as output:
         start = time.monotonic()
         app = subprocess.Popen([exe, model], cwd=directory, env=env, start_new_session=True,
@@ -135,14 +138,14 @@ def check_model(exe, directory, source, captures, expect_plate=False):
             while time.monotonic() - start < 120:
                 if app.poll() is not None:
                     raise RuntimeError('GPUI quit before the model was ready')
-                if b'app up (3D view ready)' in log.read_bytes():
+                if b'Folio solid GPUI first frame prepared in' in log.read_bytes():
                     break
                 time.sleep(0.025)
             else:
                 raise RuntimeError('Timed out opening the design')
             ready = time.monotonic() - start
-            # The launcher spawns from a worker. Check its children's actual
-            # arguments even on systems using a binfmt interpreter.
+            # The sole editor window must belong to GPUI. Even under binfmt,
+            # the private geometry process receives the model over a pipe.
             children = subprocess.check_output(['pgrep', '-P', str(app.pid)], text=True).split()
             commands = []
             for pid in children:
@@ -150,11 +153,28 @@ def check_model(exe, directory, source, captures, expect_plate=False):
                     commands.append(Path(f'/proc/{pid}/cmdline').read_bytes().split(b'\0'))
                 except FileNotFoundError:
                     continue
-            if not any(os.fsencode(helper) in cmd and os.fsencode(model) in cmd for cmd in commands):
-                raise RuntimeError('Design was not handed to the bundled native modeler')
+            workers = [cmd for cmd in commands if os.fsencode(helper) in cmd]
+            if len(workers) != 1 or b'--worker-v1' not in workers[0] or os.fsencode(model) in workers[0]:
+                raise RuntimeError('Expected one private geometry process')
+            title = model.name + ' · Folio'
+            for _ in range(100):
+                result = subprocess.run(['xdotool', 'search', '--onlyvisible', '--name', 'Folio'],
+                                        text=True, stdout=subprocess.PIPE, timeout=5)
+                windows = result.stdout.splitlines()
+                if len(windows) == 1 and subprocess.check_output(
+                        ['xdotool', 'getwindowname', windows[0]], text=True, timeout=5).strip() == title:
+                    break
+                time.sleep(0.05)
+            else:
+                raise RuntimeError('Expected the loaded model in one GPUI window')
             if captures or expect_plate:
                 from PIL import ImageGrab
-                frame = ImageGrab.grab()
+                geometry = subprocess.check_output(['xdotool', 'getwindowgeometry', '--shell', windows[0]],
+                                                   text=True, timeout=5)
+                fields = dict(line.split('=', 1) for line in geometry.splitlines() if '=' in line)
+                x, y, w, h = (int(fields[key]) for key in ('X', 'Y', 'WIDTH', 'HEIGHT'))
+                bounds = (x, y, x + w, y + h)
+                frame = ImageGrab.grab(bounds)
                 if expect_plate:
                     while not drilled_plate_visible(frame):
                         if time.monotonic() - start >= 120 or app.poll() is not None:
@@ -162,25 +182,39 @@ def check_model(exe, directory, source, captures, expect_plate=False):
                                 frame.save(captures / 'model-failure.png')
                             raise RuntimeError('Did not see the two holes in the plate')
                         time.sleep(0.08)
-                        frame = ImageGrab.grab()
+                        frame = ImageGrab.grab(bounds)
                     print(f'GPUI to visible drilled plate in {time.monotonic() - start:.3f}s', flush=True)
                 if captures:
                     frame.save(captures / 'model.png')
             if source.read_bytes() != model.read_bytes():
                 raise RuntimeError('Opening the design modified its content')
-            print(f'GPUI to native 3D with a design in {ready:.3f}s', flush=True)
+            print(f'GPUI to editable 3D tab in {ready:.3f}s', flush=True)
+            def key(combo):
+                subprocess.run(['xdotool', 'key', combo], check=True, timeout=5)
+            subprocess.run(['xdotool', 'windowfocus', '--sync', windows[0]], check=True, timeout=5)
+            key('ctrl+w')
+            for _ in range(200):
+                if subprocess.check_output(['xdotool', 'getwindowname', windows[0]], text=True).strip() == 'Folio':
+                    break
+                time.sleep(0.05)
+            else:
+                raise RuntimeError('Closing a design must return to the GPUI home screen')
+            key('ctrl+q')
+            if app.wait(timeout=15):
+                raise RuntimeError('Folio quit with an error')
         except Exception:
             print(log.read_text(errors='replace')[-3000:])
             raise
         finally:
-            # Only the isolated test session owns these processes and files.
+            # Only terminate our own failed run. A successful quit must reap
+            # its geometry worker without the test sending it a signal.
             try:
-                os.killpg(app.pid, signal.SIGTERM)
+                if app.poll() is None:
+                    os.killpg(app.pid, signal.SIGTERM)
             except ProcessLookupError:
                 pass
             app.wait(timeout=15)
-            # Xvfb must outlive the 3D window, even if the GPUI parent
-            # exited before its child finished closing the model.
+            # Also detect a geometry process left running after closing the tab.
             deadline = time.monotonic() + 60
             while time.monotonic() < deadline:
                 try:

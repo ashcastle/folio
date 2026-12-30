@@ -6,24 +6,19 @@ license = "AGPL-3.0-only"
 publish = false
 
 [features]
-portable-check = ["dep:tiny_http", "dep:mime_guess", "dep:percent-encoding", "dep:uuid"]
-visual-tests = ["gpui/test-support","gpui_platform_macos/test-support","dep:image","dep:raw-window-handle","objc2-app-kit/objc2-core-graphics","objc2-app-kit/objc2-quartz-core","dep:objc2-quartz-core"]
+visual-tests = ["gpui/test-support", "gpui_platform_macos/test-support", "objc2-foundation/NSProcessInfo"]
 
 [build-dependencies]
-cc = "1"
 embed-resource = "3"
 serde_json = "1"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-brotli-decompressor = "=6.4.2"
 gpui = {version = "=0.3.0", default-features = false, features = ["font-kit"]}
 anyhow = "1"
 encoding_rs = "0.8"
-raw-window-handle = {version="0.6",optional=true}
 url="2"
-image = {version="0.25",default-features=false,features=["png"],optional=true}
 unicode-segmentation = "1"
 rhwp = {path=".deps/rhwp", default-features=false}
 roxmltree = "=0.21.3"
@@ -37,19 +32,82 @@ pulldown-cmark = { version = "0.13", default-features = false }
 cfb = "=0.14.0"
 flate2 = "1.1"
 
+image = { version="0.25",default-features=false,features=["png","jpeg","gif","bmp","tiff","webp","ico","pnm","hdr","exr","tga"] }
+tiny-skia = "0.12"
+async-channel = "2"
+cosmic-text = "0.19"
+cpal = {git="https://github.com/storytold/cpal",rev="46a1628163deed5c3304e042897cf061df6e6ab1"}
+# Photo, RAW, texture and material project codecs. All pure Rust.
+craft-image-codecs = { git = "https://github.com/storytold/craft-libs", rev = "4db2094c60e0d3ba51f51eddf8af9f7619290e8c", default-features = false, features = ["avif-decode","heif","jxl","jxl-encode","jp2","dds","tga","pnm","tiff","webp","xpm","iff","jpegls"] }
+craft-kra = { git = "https://github.com/storytold/craft-libs", rev = "4db2094c60e0d3ba51f51eddf8af9f7619290e8c" }
+craft-ora = { git = "https://github.com/storytold/craft-libs", rev = "4db2094c60e0d3ba51f51eddf8af9f7619290e8c" }
+craft-xcf = { git = "https://github.com/storytold/craft-libs", rev = "4db2094c60e0d3ba51f51eddf8af9f7619290e8c" }
+
+svgtypes = "0.16.2"
+craft-raw = { git = "https://github.com/storytold/craft-libs", rev = "4db2094c60e0d3ba51f51eddf8af9f7619290e8c" }
+craft-pcraft-bundle = { git = "https://github.com/storytold/craft-libs", rev = "4db2094c60e0d3ba51f51eddf8af9f7619290e8c" }
+craft-psd = { git = "https://github.com/storytold/craft-libs", rev = "4db2094c60e0d3ba51f51eddf8af9f7619290e8c" }
+craft-mesh = { git = "https://github.com/storytold/craft-libs", rev = "4db2094c60e0d3ba51f51eddf8af9f7619290e8c", default-features = false, features = ["gltf"] }
+texturecraft-core = { path = ".deps/studio/texture/crates/core" }
+texturecraft-geom = { path = ".deps/studio/texture/crates/geom" }
+texturecraft-texel = { path = ".deps/studio/texture/crates/texel" }
+texturecraft-compose = { path = ".deps/studio/texture/crates/compose" }
+texturecraft-formats = { path = ".deps/studio/texture/crates/formats" }
+rayon = "1"
+siphasher = "1"
+craft-develop = { git = "https://github.com/storytold/craft-libs", rev = "4db2094c60e0d3ba51f51eddf8af9f7619290e8c" }
+craft-midi = {git="https://github.com/storytold/craft-libs",rev="4db2094c60e0d3ba51f51eddf8af9f7619290e8c"}
+craft-aep = {git="https://github.com/storytold/craft-libs",rev="4db2094c60e0d3ba51f51eddf8af9f7619290e8c"}
+craft-geom = {git="https://github.com/storytold/craft-libs",rev="4db2094c60e0d3ba51f51eddf8af9f7619290e8c"}
+craft-indd = {git="https://github.com/storytold/craft-libs",rev="4db2094c60e0d3ba51f51eddf8af9f7619290e8c"}
+materialcraft-core = { path = ".deps/studio/material/crates/core" }
+materialcraft-nodes = { path = ".deps/studio/material/crates/nodes" }
+materialcraft-formats = { path = ".deps/studio/material/crates/formats" }
+materialcraft-eval = { path = ".deps/studio/material/crates/eval" }
+craft-xfl = {git="https://github.com/storytold/craft-libs",rev="4db2094c60e0d3ba51f51eddf8af9f7619290e8c"}
+craft-media = { git = "https://github.com/storytold/craft-libs", rev = "4db2094c60e0d3ba51f51eddf8af9f7619290e8c" ,features=["isobmff", "matroska", "avi", "mxf"]}
+craft-video = { git = "https://github.com/storytold/craft-libs", rev = "4db2094c60e0d3ba51f51eddf8af9f7619290e8c" ,features=["h264", "hevc-decode", "vp9-decode", "vp8-decode", "av1-decode", "prores", "mjpeg", "threads", "mpeg2-decode", "dnx"]}
+craft-audio = { git = "https://github.com/storytold/craft-libs", rev = "4db2094c60e0d3ba51f51eddf8af9f7619290e8c" ,features=["decode", "flac-decode", "lossless-encode", "aac-encode", "mp3-encode"]}
+cadcraft-engine = {path=".deps/studio/cad/crates/engine"}
+cadcraft-io = {path=".deps/studio/cad/crates/io"}
+figcraft-engine = {path=".deps/studio/fig/crates/engine"}
+figcraft-doc = {path=".deps/studio/fig/crates/doc"}
+figcraft-render = {path=".deps/studio/fig/crates/render"}
+figcraft-geom = {path=".deps/studio/fig/crates/geom"}
+figcraft-format = {path=".deps/studio/fig/crates/format"}
+vectorcraft-engine = {path=".deps/studio/vector/crates/engine",default-features=false,features=["bundled-fonts"]}
+vectorcraft-doc = {path=".deps/studio/vector/crates/doc"}
+vectorcraft-render = {path=".deps/studio/vector/crates/render"}
+designcraft-idml = { path=".deps/studio/design/crates/idml" }
+designcraft-engine = {path=".deps/studio/design/crates/engine"}
+designcraft-render = {path=".deps/studio/design/crates/render"}
+designcraft-geom = {path=".deps/studio/design/crates/geom"}
+wordcraft-engine = {path=".deps/studio/word/crates/engine"}
+wordcraft-doc = {path=".deps/studio/word/crates/doc"}
+wordcraft-render = {path=".deps/studio/word/crates/render"}
+wordcraft-fonts = {path=".deps/studio/word/crates/fonts"}
+deckcraft-anim = {path=".deps/studio/deck/crates/anim"}
+deckcraft-engine = {path=".deps/studio/deck/crates/engine"}
+deckcraft-render = {path=".deps/studio/deck/crates/render"}
+deckcraft-model = {path=".deps/studio/deck/crates/model"}
+deckcraft-geom = {path=".deps/studio/deck/crates/geom"}
+deckcraft-fonts = {path=".deps/studio/deck/crates/fonts"}
+deckcraft-text = {path=".deps/studio/deck/crates/text"}
+gridcraft-chart = {path=".deps/studio/grid/crates/chart"}
+gridcraft-engine = {path=".deps/studio/grid/crates/engine"}
+gridcraft-model = {path=".deps/studio/grid/crates/model"}
+pdfcraft-cos = {path=".deps/studio/pdf/crates/cos"}
+pdfcraft-engine = {path=".deps/studio/pdf/crates/engine"}
+pdfcraft-render = {path=".deps/studio/pdf/crates/render"}
+pdfcraft-model = {path=".deps/studio/pdf/crates/model"}
+pdfcraft-fonts = {path=".deps/studio/pdf/crates/fonts"}
+
 # Native document snapshots and ARMv8 SHA2 on macOS and Linux.
 sha2 = "0.11.1"
 
-# Studio packs can be tens of MiB. Use runtime-selected assembly even on
-# older x64 CPUs without SHA-NI, and Windows' ARM64 feature detection.
+# Runtime-dispatched streaming hashes for large projects.
 [target.'cfg(any(target_arch="x86_64", target_os="windows"))'.dependencies]
 ring = "0.17.14"
-
-[target.'cfg(not(target_os="macos"))'.dependencies]
-tiny_http = "0.12"
-mime_guess = "2"
-percent-encoding = "2"
-uuid = {version="1", features=["v4"]}
 
 [target.'cfg(target_os="windows")'.dependencies]
 gpui_platform_windows = { version = "=0.3.0", path = ".deps/gpui_platform_windows" }
@@ -57,28 +115,17 @@ windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os="linux")'.dependencies]
 gpui_platform_linux = "=0.3.0"
-libloading = "0.8"
 
 [target.'cfg(target_os="macos")'.dependencies]
 tokio = { version = "1", features = ["rt", "sync", "time"] }
-tiny_http = { version = "0.12", optional = true }
-mime_guess = { version = "2", optional = true }
-percent-encoding = { version = "2", optional = true }
-uuid = { version="1", features=["v4"], optional=true }
 gpui_platform_macos = {version = "=0.3.0", default-features = false, features = ["font-kit","runtime_shaders"] }
 objc2 = "0.6"
-objc2-quartz-core = { version="0.3",optional=true,default-features=false,features=["CALayer","objc2-core-graphics"] }
-objc2-foundation = { version = "0.3", default-features = false,features=["std","NSString","NSData","NSObject","NSGeometry","NSAttributedString","NSDictionary","NSRange","NSUndoManager","NSValue","NSURL"] }
-objc2-app-kit = { version = "0.3",default-features = false,features=["std","NSTextView","NSResponder","NSText","NSFont","NSScrollView","NSMenuItem","NSPrintInfo","NSPrintOperation","NSTextInputClient","NSAttributedString","NSGraphicsContext","NSEvent","NSApplication","NSImage","NSAppearance","NSTextFinder","NSControl","NSBitmapImageRep","NSImageRep","NSClipView","NSColor","NSView","NSTextContainer","NSWindow","NSGraphics","NSLayoutManager","NSPasteboard","NSTextStorage","objc2-core-foundation"] }
-objc2-pdf-kit = {version="0.3",default-features=false,features=["std","PDFDocument","PDFPage","PDFView","objc2-app-kit","objc2-core-graphics"]}
+objc2-foundation = { version = "0.3", default-features = false, features = ["std","NSString","NSData","NSGeometry"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std","NSPrintInfo","NSPrintOperation","objc2-core-foundation"] }
+objc2-pdf-kit = { version = "0.3", default-features = false, features = ["std","PDFDocument","PDFPage","objc2-app-kit","objc2-core-graphics"] }
 
 [profile.dev]
 debug = 0
-
-# Preserve interactive Studio startup while debugging the UI. Streaming
-# Brotli in an unoptimized application can dominate startup on Linux/Windows.
-[profile.dev.package.brotli-decompressor]
-opt-level = 3
 
 [profile.dev.package.sha2]
 opt-level = 3
@@ -86,4 +133,19 @@ opt-level = 3
 [profile.release]
 strip = "debuginfo"
 codegen-units = 8
-lto = "thin"
+# Keep codegen parallelism within each engine on release builders.
+lto = false
+
+[patch.crates-io]
+krilla = { git = "https://github.com/storytold/craft-libs", rev = "4db2094c60e0d3ba51f51eddf8af9f7619290e8c" }
+hayro = { git = "https://github.com/storytold/craft-libs", rev = "4db2094c60e0d3ba51f51eddf8af9f7619290e8c" }
+hayro-interpret = { git = "https://github.com/storytold/craft-libs", rev = "4db2094c60e0d3ba51f51eddf8af9f7619290e8c" }
+hayro-syntax = { git = "https://github.com/storytold/craft-libs", rev = "4db2094c60e0d3ba51f51eddf8af9f7619290e8c" }
+hayro-jbig2 = { git = "https://github.com/storytold/craft-libs", rev = "4db2094c60e0d3ba51f51eddf8af9f7619290e8c" }
+hayro-cmap = { git = "https://github.com/storytold/craft-libs", rev = "4db2094c60e0d3ba51f51eddf8af9f7619290e8c" }
+hayro-postscript = { git = "https://github.com/storytold/craft-libs", rev = "4db2094c60e0d3ba51f51eddf8af9f7619290e8c" }
+linesweeper = { git = "https://github.com/storytold/craft-libs", rev = "4db2094c60e0d3ba51f51eddf8af9f7619290e8c" }
+skrifa = { git = "https://github.com/storytold/craft-libs", rev = "4db2094c60e0d3ba51f51eddf8af9f7619290e8c" }
+vello_common = { git = "https://github.com/storytold/craft-libs", rev = "4db2094c60e0d3ba51f51eddf8af9f7619290e8c" }
+vello_cpu = { git = "https://github.com/storytold/craft-libs", rev = "4db2094c60e0d3ba51f51eddf8af9f7619290e8c" }
+lopdf = { path = ".deps/studio/pdf/vendor/lopdf" }

@@ -1,4 +1,4 @@
-// Keep the first run usable on an extracted source ZIP with only Node and npm.
+// Start the native desktop by default. Only the web preview needs Vite.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, rmSync } from 'node:fs';
@@ -7,13 +7,12 @@ import { join, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
 const npm = process.env.npm_execpath;
-const desktop = process.argv.includes('--desktop');
+const [mode, ...files] = process.argv.slice(2);
 const [major, minor, patch] = process.versions.node.split('.').map(Number);
 if (!(major >= 26 || major === 24 && minor >= 15 ||
   major === 22 && (minor > 22 || minor === 22 && patch >= 2))) {
-  throw Error('Install Node.js 24.15 or a later 24.x release, then run npm start again.');
+  throw Error('Install Node.js 24.15 or a later 24.x release, then run the command again.');
 }
-if (!npm) throw Error('Use npm start or npm run desktop.');
 const run = (args, cwd = root) => execFileSync(process.execPath, args, {cwd, stdio:'inherit'});
 const script = name => join(root, 'scripts', name);
 
@@ -28,15 +27,16 @@ function prepare(name, args = [], cwd = root) {
   }
 }
 
-if (!existsSync(join(root, 'node_modules'))) {
-  console.log('Installing locked dependencies for the first run…');
-  run([npm, 'ci', '--include=dev', '--no-audit', '--no-fund']);
-} else if (!existsSync(join(root, 'node_modules/vite/package.json'))) {
-  throw Error('Incomplete dependencies. Run npm ci in the project folder, then try again.');
-}
-if (desktop) {
-  run([script('build-desktop.mjs'), '--run', ...process.argv.slice(2).filter(arg => arg !== '--desktop')]);
+if (mode !== '--web') {
+  run([script('build-desktop.mjs'), '--run', ...(mode === '--desktop' ? files : process.argv.slice(2))]);
 } else {
+  if (!npm || files.length) throw Error('Use npm run web to start the browser preview.');
+  if (!existsSync(join(root, 'node_modules'))) {
+    console.log('Installing locked dependencies for the first run…');
+    run([npm, 'ci', '--include=dev', '--no-audit', '--no-fund']);
+  } else if (!existsSync(join(root, 'node_modules/vite/package.json'))) {
+    throw Error('Incomplete dependencies. Run npm ci in the project folder, then try again.');
+  }
   await startBrowser();
 }
 

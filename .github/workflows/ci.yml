@@ -20,11 +20,14 @@ jobs:
       matrix:
         os: [ubuntu-24.04, macos-15, windows-2025]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 150
     env:
       RUSTUP_TOOLCHAIN: '1.93.1'
       CARGO_PROFILE_DEV_DEBUG: '0'
       CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '2'
+      RUST_MIN_STACK: '8388608'
       PYTHONUTF8: '1'
       NODE_OPTIONS: --max-old-space-size=4096
     steps:
@@ -42,7 +45,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev build-essential pkg-config libfontconfig1-dev libxkbcommon-x11-dev libxkbcommon-dev libx11-xcb-dev libxcb-shape0-dev libxcb-xfixes0-dev libwayland-dev libegl-dev libgl-dev libvulkan1 mesa-vulkan-drivers
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev libasound2-dev build-essential pkg-config libfontconfig1-dev libxkbcommon-x11-dev libxkbcommon-dev libx11-xcb-dev libxcb-shape0-dev libxcb-xfixes0-dev libwayland-dev libegl-dev libgl-dev libvulkan1 mesa-vulkan-drivers
       - name: Prepare locked dependencies
         run: |
           rustup toolchain install 1.100.0 --profile minimal --no-self-update
@@ -61,7 +64,7 @@ jobs:
           node scripts/python.mjs prepare-native.py
           cargo build --locked --manifest-path native/Cargo.toml --bin folio-desktop
           cargo test --locked --manifest-path native/Cargo.toml --features visual-tests -- --test-threads=2
-      - name: Check both GPUI frontends
+      - name: Check the shared GPUI workspace
         if: runner.os == 'macOS'
         env:
           RUSTUP_TOOLCHAIN: '1.100.0'
@@ -69,8 +72,6 @@ jobs:
           rustup component add clippy rustfmt
           cargo fmt --manifest-path native/Cargo.toml -- --check
           cargo clippy --locked --manifest-path native/Cargo.toml --all-targets --features visual-tests --no-deps -- -D warnings
-          cargo clippy --locked --manifest-path native/Cargo.toml --all-targets --features portable-check,visual-tests --no-deps -- -D warnings
-          cargo test --manifest-path native/Cargo.toml --locked --features portable-check,visual-tests
       - name: Rust lints
         if: runner.os == 'macOS'
         run: |

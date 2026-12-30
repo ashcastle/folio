@@ -16,6 +16,7 @@ use zip::{ZipArchive, ZipWriter};
 
 mod blank;
 pub use blank::blank;
+pub mod templates;
 
 const MAX_XML: usize = 24 * 1024 * 1024;
 const MAX_TREE: usize = 1_000_000;

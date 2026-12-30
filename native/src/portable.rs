@@ -1,6 +1,18 @@
-//! GPUI desktop on Linux and Windows. Editors own their input focus, selection
+//! GPUI desktop on macOS, Linux and Windows. Editors own their input focus, selection
 //! and undo history for the whole lifetime of a tab.
 mod buffer;
+mod chooser;
+mod menus;
+#[cfg(feature = "visual-tests")]
+pub(crate) mod qa;
+mod studio;
+use crate::studio::{
+    self as engines,
+    api::Event,
+    worker::{Request, Save, Source},
+};
+pub(crate) use menus::install;
+use studio::{Pane, Signal};
 mod editor;
 mod fonts;
 mod grid;
@@ -12,7 +24,7 @@ use crate::{
     document::{Document, Kind},
     history::History,
     home::{self, Action},
-    legacy, portable_tools, recovery, tools,
+    legacy, recovery,
 };
 use anyhow::{Context as _, Result, anyhow, ensure};
 use editor::Editor;
@@ -25,10 +37,57 @@ use std::{
     path::{Path, PathBuf},
 };
 
+enum Content {
+    Document(Entity<Editor>, recovery::Draft),
+    Studio(Entity<Pane>),
+}
+
 struct Tab {
-    draft: recovery::Draft,
-    editor: Entity<Editor>,
+    content: Content,
     _subscription: Subscription,
+}
+impl Tab {
+    fn editor(&self) -> Option<&Entity<Editor>> {
+        if let Content::Document(e, _) = &self.content {
+            Some(e)
+        } else {
+            None
+        }
+    }
+    fn pane(&self) -> Option<&Entity<Pane>> {
+        if let Content::Studio(p) = &self.content {
+            Some(p)
+        } else {
+            None
+        }
+    }
+    fn dirty(&self, cx: &gpui::App) -> bool {
+        match &self.content {
+            Content::Document(e, _) => e.read(cx).buffer.doc.dirty(),
+            Content::Studio(p) => p.read(cx).dirty,
+        }
+    }
+    fn path<'a>(&'a self, cx: &'a gpui::App) -> Option<&'a Path> {
+        match &self.content {
+            Content::Document(e, _) => e.read(cx).buffer.doc.source_path(),
+            Content::Studio(p) => p.read(cx).file.as_deref(),
+        }
+    }
+    fn title(&self, cx: &gpui::App) -> String {
+        match &self.content {
+            Content::Document(e, _) => e.read(cx).tab_name(),
+            Content::Studio(p) => p.read(cx).title.clone(),
+        }
+    }
+    fn pending(&self, cx: &gpui::App) -> bool {
+        self.pane().is_some_and(|p| p.read(cx).pending())
+    }
+    fn clear(self, cx: &mut gpui::App) {
+        match self.content {
+            Content::Document(_, mut draft) => draft.clear(),
+            Content::Studio(p) => p.update(cx, |p, _| p.discard()),
+        }
+    }
 }
 
 pub struct Portable {
@@ -36,7 +95,9 @@ pub struct Portable {
     active: Option<usize>,
     history: History,
     focus: FocusHandle,
-    solid_fallback: bool,
+    chooser: Option<chooser::Chooser>,
+    waiting: Option<After>,
+    project_save: Option<(After, bool)>,
     strip: ScrollHandle,
     query: Option<Entity<Editor>>,
     status: String,
@@ -81,13 +142,6 @@ enum Command {
     Zoom(i8),
 }
 
-fn initial_design(paths: &[PathBuf]) -> Option<&Path> {
-    match paths {
-        [path] if tools::solid_path(path) => Some(path),
-        _ => None,
-    }
-}
-
 impl Portable {
     pub fn new(paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         fonts::prepare(window, cx);
@@ -104,12 +158,14 @@ impl Portable {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         window.set_window_title("Folio");
-        let mut desk = Self {
+        let desk = Self {
             tabs: vec![],
             active: None,
             history: History::load(),
             focus,
-            solid_fallback: false,
+            chooser: None,
+            waiting: None,
+            project_save: None,
             strip: ScrollHandle::new(),
             query: None,
             status: String::new(),
@@ -119,14 +175,6 @@ impl Portable {
             after_save: None,
             queued: vec![],
         };
-        // The window renderer is now available, so a Windows graphics retry
-        // cannot open the file twice. Overlap a single model's startup with
-        // the first GPUI frame. Keep mixed requests in their original order.
-        if let Some(path) = initial_design(&paths)
-            && desk.try_open_model(Some(path), window, cx)
-        {
-            return desk;
-        }
         if !paths.is_empty() {
             cx.on_next_frame(window, move |this, w, cx| this.load(paths, w, cx));
         }
@@ -134,19 +182,33 @@ impl Portable {
     }
 
     fn current(&self) -> Option<&Entity<Editor>> {
-        self.tabs.get(self.active?).map(|tab| &tab.editor)
+        self.tabs.get(self.active?)?.editor()
     }
 
+    fn pane(&self) -> Option<&Entity<Pane>> {
+        self.tabs.get(self.active?)?.pane()
+    }
     fn refresh(&self, w: &mut Window, cx: &mut Context<Self>) {
-        let title = self
-            .current()
-            .map(|e| format!("{} · Folio", e.read(cx).title()));
+        let title = self.active.and_then(|i| self.tabs.get(i)).map(|t| {
+            let name = match &t.content {
+                Content::Document(e, _) => e.read(cx).title(),
+                Content::Studio(p) => {
+                    let p = p.read(cx);
+                    if p.failed {
+                        format!("{} · 열기 실패", p.title)
+                    } else if !p.ready {
+                        format!("{} · 준비 중", p.title)
+                    } else if p.dirty {
+                        format!("● {}", p.title)
+                    } else {
+                        p.title.clone()
+                    }
+                }
+            };
+            format!("{name} · Folio")
+        });
         w.set_window_title(title.as_deref().unwrap_or("Folio"));
-        w.set_window_edited(
-            self.tabs
-                .iter()
-                .any(|t| t.editor.read(cx).buffer.doc.dirty()),
-        );
+        w.set_window_edited(self.tabs.iter().any(|t| t.dirty(cx)));
         cx.notify();
     }
 
@@ -154,12 +216,27 @@ impl Portable {
         if let Some(editor) = self.current() {
             editor.update(cx, |e, cx| e.commit_composition(w, cx));
         }
+        if let Some(pane) = self.pane() {
+            pane.update(cx, |p, cx| {
+                p.commit(w, cx);
+                if index != self.active {
+                    p.set_visible(false, w, cx);
+                }
+            });
+        }
+        self.chooser = None;
         self.active = index.filter(|i| *i < self.tabs.len());
         self.query = None;
         self.status.clear();
         if let Some(i) = self.active {
             self.strip.scroll_to_item(i);
-            let focus = self.tabs[i].editor.read(cx).focus.clone();
+            let focus = match &self.tabs[i].content {
+                Content::Document(e, _) => e.read(cx).focus.clone(),
+                Content::Studio(p) => p.update(cx, |p, cx| {
+                    p.set_visible(true, w, cx);
+                    p.focus.clone()
+                }),
+            };
             w.focus(&focus, cx);
         } else {
             w.focus(&self.focus, cx);
@@ -180,11 +257,7 @@ impl Portable {
     }
 
     fn select_open_file(&mut self, path: &Path, w: &mut Window, cx: &mut Context<Self>) -> bool {
-        if let Some(index) = self
-            .tabs
-            .iter()
-            .position(|tab| tab.editor.read(cx).buffer.doc.path.as_deref() == Some(path))
-        {
+        if let Some(index) = self.tabs.iter().position(|tab| tab.path(cx) == Some(path)) {
             self.switch(Some(index), w, cx);
             return true;
         }
@@ -192,17 +265,19 @@ impl Portable {
     }
 
     fn add(&mut self, doc: Document, w: &mut Window, cx: &mut Context<Self>) -> Result<()> {
-        if let Some(path) = &doc.path {
+        if let Some(path) = doc.source_path() {
             if self.select_open_file(path, w, cx) {
                 return Ok(());
             }
-            if doc.fields.is_empty() {
-                portable_tools::open("editor", Some(path), cx)?;
-                self.history.record(path);
-                return Ok(());
+            if doc.fields.is_empty()
+                && let Some(id) = engines::for_path(path)
+            {
+                return self.mount(id, Source::File(path.to_owned()), false, w, cx);
             }
-            self.history.record(path);
+            self.history.record_opened(path.to_owned());
         }
+        #[cfg(target_os = "macos")]
+        let warnings = doc.import.as_ref().map(|import| import.warnings.join("\n"));
         ensure!(!doc.fields.is_empty(), "편집할 항목이 없습니다.");
         let editor = cx.new(|cx| Editor::new(doc, w.viewport_size().width >= px(815.), cx));
         let subscription =
@@ -214,74 +289,223 @@ impl Portable {
                 this.refresh(w, cx);
             });
         self.tabs.push(Tab {
-            draft: recovery::Draft::new(cx),
-            editor,
+            content: Content::Document(editor, recovery::Draft::new(cx)),
             _subscription: subscription,
         });
         self.number += 1;
         self.switch(Some(self.tabs.len() - 1), w, cx);
+        #[cfg(target_os = "macos")]
+        if let Some(details) = warnings {
+            drop(w.prompt(
+                PromptLevel::Info,
+                "변환한 문서를 확인하세요.",
+                Some(&details),
+                &["확인"],
+                cx,
+            ));
+        }
         Ok(())
     }
 
     fn record_draft(&mut self, editor: &Entity<Editor>, cx: &gpui::App) {
-        if let Some(tab) = self.tabs.iter_mut().find(|tab| &tab.editor == editor) {
-            tab.draft.record(&editor.read(cx).buffer.doc);
+        if let Some(tab) = self.tabs.iter_mut().find(|t| t.editor() == Some(editor))
+            && let Content::Document(_, draft) = &mut tab.content
+        {
+            draft.record(&editor.read(cx).buffer.doc);
         }
     }
-
-    fn open_tool(
+    fn mount(
         &mut self,
-        id: &str,
-        path: Option<&Path>,
+        id: &'static str,
+        source: Source,
+        replace: bool,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
-        if id == "solid" && self.try_open_model(path, w, cx) {
-            return Ok(());
-        }
-        portable_tools::open(id, path, cx)?;
-        if let Some(path) = path {
-            self.history.record(path);
-        }
+        ensure!(engines::is_tool(id), "도구를 찾을 수 없습니다.");
+        let pane = Pane::open(id, source, self.number, w, cx)?;
+        let subscription = cx.subscribe_in(&pane, w, |desk, pane, signal: &Signal, w, cx| {
+            desk.on_pane(pane, signal, w, cx);
+        });
+        let tab = Tab {
+            content: Content::Studio(pane),
+            _subscription: subscription,
+        };
+        let index = if let Some(i) = self.active.filter(|_| replace) {
+            std::mem::replace(&mut self.tabs[i], tab).clear(cx);
+            i
+        } else {
+            self.tabs.push(tab);
+            self.tabs.len() - 1
+        };
+        self.number += 1;
+        self.switch(Some(index), w, cx);
         Ok(())
     }
 
-    fn try_open_model(
+    fn on_pane(
         &mut self,
-        path: Option<&Path>,
+        pane: &Entity<Pane>,
+        signal: &Signal,
         w: &mut Window,
         cx: &mut Context<Self>,
-    ) -> bool {
-        if self.solid_fallback || !tools::solid_helper().is_file() {
-            return false;
-        }
-        self.status = tools::MODEL_STATUS.into();
-        let model = tools::open_model(path, cx, |desk, file| desk.history.record_opened(file));
-        let path = path.map(Path::to_path_buf);
-        cx.spawn_in(w, async move |this, cx| {
-            let exit = model.await;
-            let _ = this.update_in(cx, |this, w, cx| {
-                if this.status == tools::MODEL_STATUS {
-                    this.status.clear();
-                    cx.notify();
-                }
-                match exit {
-                    tools::ModelExit::Closed => {}
-                    tools::ModelExit::InvalidInput => {
-                        this.issue(anyhow!(tools::MODEL_INPUT_ERROR), w, cx)
-                    }
-                    tools::ModelExit::Failed => this.issue(anyhow!(tools::MODEL_FAILED), w, cx),
-                    tools::ModelExit::Retry => {
-                        this.solid_fallback |= path.is_none();
-                        if let Err(error) = portable_tools::open("solid", path.as_deref(), cx) {
-                            this.issue(error, w, cx);
+    ) {
+        let current = self.pane() == Some(pane);
+        match signal {
+            Signal::Opened(Some(file)) => self.history.record_opened(file.clone()),
+            Signal::CancelOpen if current && !self.busy && pane.read(cx).can_cancel_open() => {
+                self.close(After::Close, w, cx);
+            }
+            Signal::Command(op) if current => self.run(*op, w, cx),
+            Signal::Export(format, ext) if current && !self.busy => self.save_project(
+                true,
+                After::Stay,
+                Some((format.clone(), ext.clone())),
+                w,
+                cx,
+            ),
+            Signal::Saved(result) if current => {
+                let (after, export) = self.project_save.take().unwrap_or((After::Stay, false));
+                self.busy = false;
+                self.saving = false;
+                let pending = self.after_save.take();
+                self.status.clear();
+                match result {
+                    Ok(file) => {
+                        if !export {
+                            self.history.record_opened(file.clone());
+                        }
+                        self.status = if export {
+                            "내보냈습니다."
+                        } else {
+                            "저장됨"
+                        }
+                        .into();
+                        if matches!(pending, Some(Command::Quit)) {
+                            self.close(After::Quit, w, cx);
+                        } else if after != After::Stay {
+                            self.close(after, w, cx);
+                        } else if let Some(op) = pending {
+                            self.run(op, w, cx);
                         }
                     }
+                    Err(e) => self.issue(anyhow!(e.clone()), w, cx),
+                }
+                self.drain_files(w, cx);
+            }
+            Signal::Failed(error) => {
+                if current && self.project_save.take().is_some() {
+                    self.busy = false;
+                    self.saving = false;
+                    self.after_save = None;
+                    self.issue(anyhow!(error.clone()), w, cx);
+                }
+                // The worker has released its lease. Offer failed restores again.
+                recovery::discover(cx, |desk| &mut desk.history);
+                self.drain_files(w, cx);
+            }
+            _ => {}
+        }
+        if current
+            && !pane.read(cx).pending()
+            && let Some(after) = self.waiting.take()
+        {
+            self.busy = false;
+            self.close(after, w, cx);
+        }
+        self.refresh(w, cx);
+    }
+
+    fn save_project(
+        &mut self,
+        other: bool,
+        after: After,
+        export: Option<(String, String)>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(pane) = self.pane().cloned() else {
+            return;
+        };
+        pane.update(cx, |p, cx| p.commit(w, cx));
+        let p = pane.read(cx);
+        if !p.ready || p.failed {
+            self.status = "작업을 연 다음 저장하세요.".into();
+            cx.notify();
+            return;
+        }
+        let exporting = export.is_some();
+        let (format, extension) = export.unwrap_or_else(|| (String::new(), p.ext.into()));
+        let original = p.target.clone().filter(|_| !other && !exporting);
+        let prompt = original.is_none().then(|| {
+            let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("."));
+            let parent = p.file.as_deref().and_then(Path::parent).unwrap_or(&home);
+            let stem = Path::new(&p.title)
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy();
+            let suffix = if !exporting
+                && p.file
+                    .as_ref()
+                    .and_then(|s| s.extension())
+                    .is_some_and(|s| s.eq_ignore_ascii_case(&extension))
+            {
+                " 사본"
+            } else {
+                ""
+            };
+            cx.prompt_for_new_path(parent, Some(&format!("{stem}{suffix}.{extension}")))
+        });
+        self.busy = true;
+        self.saving = true;
+        self.project_save = Some((after, exporting));
+        self.status = if exporting {
+            "내보내는 중…"
+        } else {
+            "저장 중…"
+        }
+        .into();
+        cx.notify();
+        cx.spawn_in(w, async move |desk, cx| {
+            let answer = match prompt {
+                Some(answer) => answer.await.unwrap_or(Ok(None)),
+                None => Ok(original),
+            };
+            let _ = desk.update_in(cx, |desk, w, cx| {
+                let result = answer.and_then(|path| {
+                    let Some(mut path) = path else {
+                        return Ok(false);
+                    };
+                    if path.extension().is_none() {
+                        path.set_extension(&extension);
+                    }
+                    pane.read(cx)
+                        .send
+                        .send(Request::Save(Save {
+                            path,
+                            format,
+                            extension,
+                        }))
+                        .map_err(|_| anyhow!("도구를 종료해 저장할 수 없습니다."))?;
+                    Ok(true)
+                });
+                if !matches!(result, Ok(true)) {
+                    desk.project_save = None;
+                    desk.after_save = None;
+                    desk.busy = false;
+                    desk.saving = false;
+                    desk.status.clear();
+                    if let Err(error) = result {
+                        desk.issue(error, w, cx);
+                    }
+                    desk.drain_files(w, cx);
+                    cx.notify();
                 }
             });
         })
         .detach();
-        true
     }
 
     pub fn home_action(&mut self, action: Action, w: &mut Window, cx: &mut Context<Self>) {
@@ -305,11 +529,27 @@ impl Portable {
                             Ok(recovery::Choice::Open(doc, lease)) => match desk.add(*doc, w, cx) {
                                 Ok(()) => {
                                     let tab = desk.tabs.last_mut().unwrap();
-                                    tab.draft.attach(&tab.editor.read(cx).buffer.doc, lease);
+                                    if let Content::Document(editor, draft) = &mut tab.content {
+                                        draft.attach(&editor.read(cx).buffer.doc, lease);
+                                    }
                                     desk.history.drafts.remove(i);
                                 }
                                 Err(e) => desk.issue(e, w, cx),
                             },
+                            Ok(recovery::Choice::Project(project)) => {
+                                match desk.mount(
+                                    project.id,
+                                    Source::Recovery(project),
+                                    false,
+                                    w,
+                                    cx,
+                                ) {
+                                    Ok(()) => {
+                                        desk.history.drafts.remove(i);
+                                    }
+                                    Err(e) => desk.issue(e, w, cx),
+                                }
+                            }
                             Ok(recovery::Choice::Deleted) => {
                                 desk.history.drafts.remove(i);
                             }
@@ -335,8 +575,10 @@ impl Portable {
             }
             Action::Forget(i) => self.history.forget(i),
             Action::Clear => self.history.clear(),
+            Action::Tool("templates") => self.show_chooser(true, w, cx),
+            Action::Tool("chooser") => self.show_chooser(false, w, cx),
             Action::Tool(id) => {
-                if let Err(e) = self.open_tool(id, None, w, cx) {
+                if let Err(e) = self.mount(id, Source::New, false, w, cx) {
                     self.issue(e, w, cx);
                 }
             }
@@ -374,7 +616,21 @@ impl Portable {
         }
     }
 
-    fn load(&mut self, paths: Vec<PathBuf>, w: &mut Window, cx: &mut Context<Self>) {
+    fn dropped(&mut self, paths: Vec<PathBuf>, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.busy
+            && let Some(pane) = self.pane()
+            && pane.read(cx).accepts_drop(&paths, w)
+        {
+            pane.update(cx, |p, cx| {
+                p.commit(w, cx);
+                p.input(Event::Files("drop".into(), paths), cx);
+            });
+        } else {
+            self.load(paths, w, cx);
+        }
+    }
+
+    pub(crate) fn load(&mut self, paths: Vec<PathBuf>, w: &mut Window, cx: &mut Context<Self>) {
         const OPENING: &str = "문서를 여는 중…";
         if paths.is_empty() {
             return;
@@ -386,7 +642,6 @@ impl Portable {
         self.busy = true;
         self.status = OPENING.into();
         cx.notify();
-        let mut check_tabs = !self.tabs.is_empty();
         cx.spawn_in(w, async move |this, cx| {
             let mut errors = vec![];
             for path in paths {
@@ -395,40 +650,32 @@ impl Portable {
                     .unwrap_or_default()
                     .to_string_lossy()
                     .into_owned();
-                if let Some(format) = legacy::Format::from_path(&path) {
-                    let result = cx
+                // Selecting an existing tab must not reread a workbook or
+                // paginate an HWP again. Resolve relative paths off the UI
+                // thread and keep the final identity check in add().
+                let path = cx
+                    .background_spawn(async move { path.canonicalize().unwrap_or(path) })
+                    .await;
+                if this
+                    .update_in(cx, |this, w, cx| this.select_open_file(&path, w, cx))
+                    .unwrap_or(true)
+                {
+                    continue;
+                }
+                let legacy = legacy::Format::from_path(&path);
+                #[cfg(not(target_os = "macos"))]
+                if let Some(format) = legacy {
+                    let file = cx
                         .background_spawn(async move {
-                            let snapshot = std::panic::catch_unwind(|| format.snapshot(&path))
-                                .map_err(|_| anyhow!("문서 형식을 확인하세요."))??;
-                            ensure!(
-                                tools::packs().join("word.ofw").is_file(),
-                                "문서 교정 도구를 찾을 수 없습니다. DOCX로 저장한 뒤 열어 주세요."
-                            );
-                            Ok(snapshot)
+                            std::panic::catch_unwind(|| format.snapshot(&path))
+                                .map_err(|_| anyhow!("문서 형식을 확인하세요."))?
                         })
                         .await;
                     if this
-                        .update_in(cx, |this, _, cx| {
-                            match result.and_then(|file| portable_tools::open_word(file, cx)) {
-                                Ok(path) => this.history.record_opened(path),
-                                Err(e) => errors.push(format!("{name}  {e}")),
-                            }
-                        })
-                        .is_err()
-                    {
-                        return;
-                    }
-                    continue;
-                }
-                if !matches!(Kind::from_path(&path),Ok(kind) if kind != Kind::Pdf) {
-                    let id = if tools::solid_path(&path) {
-                        "solid"
-                    } else {
-                        "editor"
-                    };
-                    if this
-                        .update_in(cx, |this, w, cx| {
-                            if let Err(e) = this.open_tool(id, Some(&path), w, cx) {
+                        .update_in(cx, |desk, w, cx| {
+                            if let Err(e) = file.and_then(|file| {
+                                desk.mount("word", Source::Legacy(file), false, w, cx)
+                            }) {
                                 errors.push(format!("{name}  {e}"));
                             }
                         })
@@ -438,24 +685,23 @@ impl Portable {
                     }
                     continue;
                 }
-                // Selecting an existing tab must not reread a workbook or
-                // paginate an HWP again. Resolve relative paths off the UI
-                // thread and keep the final identity check in add().
-                let path = if check_tabs {
-                    let path = cx
-                        .background_spawn(async move { path.canonicalize().unwrap_or(path) })
-                        .await;
+                if legacy.is_none() && !matches!(Kind::from_path(&path),Ok(kind) if kind!=Kind::Pdf)
+                {
                     if this
-                        .update_in(cx, |this, w, cx| this.select_open_file(&path, w, cx))
-                        .unwrap_or(true)
+                        .update_in(cx, |desk, w, cx| {
+                            let result = engines::for_path(&path)
+                                .context("지원하지 않는 파일 형식입니다.")
+                                .and_then(|id| desk.mount(id, Source::File(path), false, w, cx));
+                            if let Err(e) = result {
+                                errors.push(format!("{name}  {e}"));
+                            }
+                        })
+                        .is_err()
                     {
-                        continue;
+                        return;
                     }
-                    path
-                } else {
-                    check_tabs = true;
-                    path
-                };
+                    continue;
+                }
                 let result = cx
                     .background_spawn(async move {
                         std::panic::catch_unwind(|| Document::open(&path))
@@ -475,8 +721,6 @@ impl Portable {
             }
             let _ = this.update_in(cx, |this, w, cx| {
                 this.busy = false;
-                // A file association or drop can start the modeler, which
-                // still owns its launch status after this batch is done.
                 if this.status == OPENING {
                     this.status.clear();
                 }
@@ -499,6 +743,7 @@ impl Portable {
         cx: &mut Context<Self>,
     ) {
         let Some(editor) = self.current().cloned() else {
+            self.save_project(other, after, None, w, cx);
             return;
         };
         editor.update(cx, |e, cx| e.commit_composition(w, cx));
@@ -599,12 +844,11 @@ impl Portable {
     }
 
     fn close(&mut self, after: After, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(pane) = self.pane() {
+            pane.update(cx, |p, cx| p.commit(w, cx));
+        }
         if after == After::Quit {
-            if let Some(i) = self
-                .tabs
-                .iter()
-                .position(|t| t.editor.read(cx).buffer.doc.dirty())
-            {
+            if let Some(i) = self.tabs.iter().position(|t| t.dirty(cx) || t.pending(cx)) {
                 self.switch(Some(i), w, cx);
             } else {
                 self.queued.clear();
@@ -612,15 +856,19 @@ impl Portable {
                 return;
             }
         }
-        let Some(editor) = self.current() else {
+        let Some(tab) = self.active.and_then(|i| self.tabs.get(i)) else {
             return;
         };
-        let doc = &editor.read(cx).buffer.doc;
-        if !doc.dirty() {
+        if tab.pending(cx) {
+            self.waiting = Some(after);
+            self.busy = true;
+            return;
+        }
+        if !tab.dirty(cx) {
             self.finish(after, w, cx);
             return;
         }
-        let question = format!("‘{}’의 변경 사항을 저장할까요?", doc.title);
+        let question = format!("‘{}’의 변경 사항을 저장할까요?", tab.title(cx));
         let answer = w.prompt(
             PromptLevel::Warning,
             &question,
@@ -650,16 +898,18 @@ impl Portable {
 
     fn finish(&mut self, after: After, w: &mut Window, cx: &mut Context<Self>) {
         if after == After::FullEditor {
-            if let Some(editor) = self.current() {
-                let path = editor.read(cx).buffer.doc.path.clone();
-                if let Err(e) = portable_tools::open("editor", path.as_deref(), cx) {
-                    self.issue(e, w, cx);
-                }
+            if let Some(path) = self
+                .current()
+                .and_then(|e| e.read(cx).buffer.doc.path.clone())
+                && let Some(id) = engines::for_path(&path)
+                && let Err(e) = self.mount(id, Source::File(path), true, w, cx)
+            {
+                self.issue(e, w, cx);
             }
         } else if matches!(after, After::Close | After::Quit)
             && let Some(i) = self.active.take()
         {
-            self.tabs.remove(i).draft.clear();
+            self.tabs.remove(i).clear(cx);
             let index = self.tabs.len().checked_sub(1).map(|last| i.min(last));
             self.switch(index, w, cx);
             if after == After::Quit {
@@ -761,11 +1011,35 @@ impl Portable {
                 }
             }
             Command::History(redo) => {
+                if let Some(pane) = self.pane() {
+                    pane.update(cx, |p, cx| {
+                        p.commit(w, cx);
+                        p.input(if redo { Event::Redo } else { Event::Undo }, cx);
+                    });
+                }
                 if let Some(editor) = self.current() {
                     editor.update(cx, |e, cx| e.history(redo, w, cx));
                 }
             }
             Command::Zoom(delta) => {
+                if let Some(pane) = self.pane() {
+                    pane.update(cx, |p, cx| {
+                        p.input(
+                            Event::Key(engines::api::Key {
+                                key: match delta {
+                                    0 => "0",
+                                    1 => "=",
+                                    _ => "-",
+                                }
+                                .into(),
+                                ctrl: true,
+                                shift: false,
+                                alt: false,
+                            }),
+                            cx,
+                        )
+                    });
+                }
                 if let Some(editor) = self.current() {
                     editor.update(cx, |e, cx| e.zoom(delta, cx));
                 }
@@ -786,6 +1060,9 @@ impl Portable {
     fn key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let key = &event.keystroke;
         let m = key.modifiers;
+        if self.handle_chooser(event, w, cx) {
+            return;
+        }
         if event.prefer_character_input || m.alt {
             return;
         }
@@ -808,6 +1085,18 @@ impl Portable {
             return;
         }
         let op = match key.key.as_str() {
+            "p" if m.shift => {
+                self.show_chooser(false, w, cx);
+                cx.stop_propagation();
+                return;
+            }
+            #[cfg(target_os = "macos")]
+            "p" => {
+                self.print(w, cx);
+                cx.stop_propagation();
+                return;
+            }
+            "h" if m.shift => Command::Home,
             "n" => Command::New(Kind::Text),
             "t" => Command::New(Kind::Markdown),
             "o" => Command::Open,
@@ -894,7 +1183,7 @@ impl Render for Portable {
             .text_size(px(13.))
             .line_height(px(20.))
             .on_key_down(cx.listener(Self::key))
-            .map(|root| crate::drop_files::listen(root, w, cx, Self::load));
+            .map(|root| crate::drop_files::listen(root, w, cx, Self::dropped));
         if !self.tabs.is_empty() {
             let mut strip = div()
                 .id("tabs")
@@ -907,7 +1196,7 @@ impl Render for Portable {
                 .track_scroll(&self.strip);
             for (i, tab) in self.tabs.iter().enumerate() {
                 let selected = self.active == Some(i);
-                let editor = tab.editor.read(cx);
+                let title = tab.title(cx);
                 strip = strip.child(
                     div()
                         .flex()
@@ -921,7 +1210,7 @@ impl Render for Portable {
                         })
                         .child(
                             button(("tab", i), Command::Tab(i), cx)
-                                .when(editor.buffer.doc.dirty(), |tab| {
+                                .when(tab.dirty(cx), |tab| {
                                     // A leading symbol can select a symbol font
                                     // for the entire Korean filename in DirectWrite.
                                     tab.child(
@@ -932,7 +1221,7 @@ impl Render for Portable {
                                             .mr(px(5.)),
                                     )
                                 })
-                                .child(div().truncate().max_w(px(200.)).child(editor.tab_name())),
+                                .child(div().truncate().max_w(px(200.)).child(title)),
                         )
                         .child(button(("close", i), Command::Close(i), cx).child("×")),
                 );
@@ -961,7 +1250,11 @@ impl Render for Portable {
                     ),
             );
         }
-        if let Some(editor) = self.current() {
+        if let Some(pane) = self.pane() {
+            root = root.child(pane.clone());
+        } else if let Some(chooser) = &self.chooser {
+            root = root.child(chooser.render(cx));
+        } else if let Some(editor) = self.current() {
             let e = editor.read(cx);
             let kind = e.buffer.doc.kind;
             let toolbar = div()
@@ -1004,7 +1297,14 @@ impl Render for Portable {
                 .when(matches!(kind, Kind::Hwp | Kind::Hwpx), |b| {
                     b.child(button("export-pdf", Command::Pdf, cx).child("PDF로 저장…"))
                 })
-                .child(button("layout", Command::FullEditor, cx).child("페이지 · 서식 편집기"))
+                .when(
+                    matches!(kind, Kind::Word | Kind::Sheet | Kind::Slides),
+                    |b| {
+                        b.child(
+                            button("layout", Command::FullEditor, cx).child("페이지 · 서식 편집기"),
+                        )
+                    },
+                )
                 .child(div().flex_1())
                 .child(button("smaller", Command::Zoom(-1), cx).child("−"))
                 .child(button("reset-zoom", Command::Zoom(0), cx).child(format!("{}%", e.zoom)))
@@ -1047,6 +1347,7 @@ impl Render for Portable {
             let summary = self
                 .current()
                 .map(|e| e.read(cx).summary())
+                .or_else(|| self.pane().map(|p| p.read(cx).summary.clone()))
                 .unwrap_or_default();
             root = root.child(
                 div()

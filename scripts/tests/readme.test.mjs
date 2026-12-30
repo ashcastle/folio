@@ -10,7 +10,7 @@ const readmes = ['README.md', 'README.ko.md', 'README.zh-CN.md', 'README.ja.md']
 
 test('all README translations link to one another and offer the same runnable commands', async () => {
   const pkg = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'));
-  const commands = ['npm start', 'npm run desktop'];
+  const commands = ['npm start', 'npm run web'];
   for (const command of commands) assert.ok(pkg.scripts[command.split(' ').at(-1)]);
   for (const name of readmes) {
     const markdown = await readFile(resolve(root, name), 'utf8');

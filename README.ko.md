@@ -12,7 +12,7 @@
 
 **[베타 0.1.0-beta.1](https://github.com/ashcastle/folio/releases/tag/v0.1.0-beta.1)**에는 문서 편집기와 창작 도구 17개가 모두 들어 있습니다. 터미널이나 개발 도구 없이 설치할 수 있습니다.
 
-> 아래 beta.1 설치본은 Tauri를 사용합니다. macOS, Windows, Linux용 [GPUI 버전](docs/native.md)은 이 소스 폴더에서 `npm run desktop`으로 실행하세요. 전용 3D 설계 창에는 Studio 팩이 필요합니다.
+> macOS, Windows, Linux용 [현재 GPUI 앱](docs/native.md)은 이 폴더에서 `npm run desktop`으로 실행하세요. 문서와 창작 도구, 3D 설계가 한 창의 탭에서 열립니다. 아래 beta.1 설치본은 이전 Tauri 버전입니다.
 
 | 운영체제 | 다운로드 | 설치 방법 |
 | --- | --- | --- |
@@ -48,9 +48,9 @@
 
 ## 소스에서 직접 실행하기
 
-### 바로 실행하기
+### GPUI 데스크톱
 
-브라우저에서 문서 편집기를 써보려면 [Node.js 24 LTS](https://nodejs.org/ko/download)를 설치하세요. 24.15.0 이상인 24.x 버전을 권장합니다. npm은 함께 설치됩니다.
+macOS, Windows, Linux에서 [Node.js 24 LTS](https://nodejs.org/ko/download) 24.15.0 이상, Git, Python 3.12 이상, Rust 1.100.0과 [운영체제별 빌드 도구](docs/native.md)를 준비하세요.
 
 1. GitHub에서 **Code → Download ZIP**을 누르고 압축을 풉니다.
 2. 압축을 푼 폴더에서 `package.json`이 있는 위치에 터미널을 엽니다.
@@ -60,25 +60,23 @@
 npm start
 ```
 
-처음 실행하면 필요한 패키지를 내려받고 편집기를 준비합니다. 브라우저가 자동으로 열리지 않으면 터미널의 **Local** 주소를 여세요. 시작 화면에서 **한글 문서**나 **Markdown**을 골라 바로 작성할 수 있습니다. 종료하려면 작업을 저장한 뒤 터미널에서 **Ctrl+C**를 누르세요.
+처음 실행하면 고정된 소스를 내려받아 편집기와 3D 계산 프로그램을 빌드합니다. 이후에는 빌드 입력이 바뀔 때까지 기존 앱을 바로 엽니다. Python 경로는 `OFFICER_PYTHON`으로 지정할 수 있습니다. `npm run desktop`도 같은 앱을 엽니다.
 
-브라우저 체험판은 내 컴퓨터에서 실행됩니다. 시스템 인쇄, 기본 파일 선택창, 운영체제별 파일 변환과 AI 서비스 로그인은 [데스크톱 앱](#folio-다운로드)을 이용하세요.
+### 브라우저 미리보기
 
-### 개발 실행
-
-macOS, Windows, Linux에서 GPUI 앱을 빌드하려면 Git, Python 3.12 이상, Rust 1.100.0과 [운영체제별 빌드 도구](docs/native.md)를 준비한 뒤 같은 폴더에서 실행하세요.
+브라우저에서 문서 편집기를 써보려면 [Node.js 24 LTS](https://nodejs.org/ko/download)를 설치하세요. 24.15.0 이상인 24.x 버전을 권장합니다. npm은 함께 설치됩니다.
 
 ```sh
-npm run desktop
+npm run web
 ```
 
-새 폴더라면 npm 패키지를 설치합니다. 처음 실행할 때 Rust 코드를 빌드하고, 이후에는 소스나 엔진이 바뀔 때까지 기존 앱을 바로 엽니다. Python 경로는 `OFFICER_PYTHON`으로 지정할 수 있습니다.
+처음 실행하면 필요한 패키지를 내려받고 편집기를 준비합니다. 브라우저가 자동으로 열리지 않으면 터미널의 **Local** 주소를 여세요. 시작 화면에서 **한글 문서**나 **Markdown**을 골라 바로 작성할 수 있습니다. 종료하려면 작업을 저장한 뒤 터미널에서 **Ctrl+C**를 누르세요.
 
 [빌드·테스트 명령](docs/guide.ko.md#개발-실행) · [플랫폼별 검증](docs/verification.md) · [Linux](docs/linux-verification.md) · [Android 빌드](docs/android.md)
 
 ## 창작 도구와 CLI
 
-- **창작 도구**는 위 설치 파일에 포함되어 있습니다. 소스에서 직접 실행할 때는 [엔진을 빌드](engines/studio/README.md)하거나 [같은 버전의 팩을 추가](docs/guide.ko.md#창작-도구를-포함하려면)하세요. 브라우저 체험판과 Android 빌드에는 문서 편집기만 포함됩니다.
+- **창작 도구**는 GPUI 앱에 포함됩니다. 별도의 [엔진 팩](engines/studio/README.md)과 [가져오기 명령](docs/guide.ko.md#창작-도구를-포함하려면)은 웹과 호환 버전을 빌드할 때 사용합니다.
 - **CLI와 MCP**는 선택 사항입니다. Apple Silicon Mac에서 CLI나 기본 앱 연결을 설정하려면 DMG 대신 [설치 마법사 PKG](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-macOS-arm64.pkg)를 열고 원하는 확장자를 확인하세요. CLI가 필요하면 **Folio CLI 함께 설치**를 선택한 뒤 [전용 폴더에 읽기 권한만 부여](docs/cli.md)해 시작하세요.
 - **AI 편집**을 켜면 변경 제안을 검토하고 원하는 부분만 적용할 수 있습니다. 문서 문맥·첨부·대화·저장한 지침이 [선택한 AI 서비스](docs/agent-harness.md)에 전달될 수 있습니다.
 

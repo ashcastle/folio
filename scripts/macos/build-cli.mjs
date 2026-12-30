@@ -1,5 +1,5 @@
-// Only the engine data files come from the app. Runtime JS, glue and the
-// packaged RHWP library are linked into the signed, windowless command.
+// The optional, windowless command owns its engines. Launching the GPUI
+// application never requires the CLI component or any of its resources.
 import {build} from 'esbuild';
 import {buildPages} from './cli-print.mjs';
 import {execFileSync} from 'node:child_process';
@@ -16,7 +16,7 @@ process.chdir(root);
 const dev=process.argv.includes('--development');
 const option=(flag,fallback)=>process.argv.includes(flag)?process.argv[process.argv.indexOf(flag)+1]:fallback;
 const out=resolve(option('--out','outputs/folio'));
-const app=option('--app','/Applications/Folio.app');
+const app=option('--app',null);
 const dir=await mkdtemp(join(tmpdir(),'officer-cli-'));
 const write=(name,data)=>writeFile(join(dir,name),data);
 const run=(exe,...args)=>execFileSync(exe,args,{stdio:'inherit'});
@@ -24,6 +24,12 @@ const engines=['word','grid','deck','photo','cad','solid','vector'];
 const {manifest}=await installedStudio();
 const version=JSON.parse(await readFile('package.json','utf8')).desktopBuild;
 try {
+  if (app) {
+    const info = join(app,'Contents/Info.plist');
+    const field = key => execFileSync('plutil',['-extract',key,'raw','-o','-',info],{encoding:'utf8'}).trim();
+    if (field('CFBundleIdentifier') !== 'com.estimate.editor' || field('CFBundleVersion') !== String(version)
+        || field('CFBundleExecutable') !== 'folio-desktop') throw Error('Check the matching GPUI build for this installer');
+  }
   await verifyStudioSources();
   const rhwpInputs=JSON.parse(await readFile('vendor/rhwp/source/manifest.json','utf8'));
   if(digest(await readFile('vendor/rhwp/RUNTIME-NOTICES.txt'))!==rhwpInputs.verification.runtimeNoticesSha256)
@@ -32,18 +38,17 @@ try {
   const hashes=[],factories=[];
   for(const id of engines){
     const glue='public/studio/'+id+'.js',pack='vendor/studio/'+id+'.ofw';
-    const js=await readFile(glue,'utf8'),hash=digest(await readFile(pack));
+    const js=await readFile(glue,'utf8'),bytes=await readFile(pack),hash=digest(bytes);
     if(manifest.files[glue]!==digest(js)||manifest.files[pack]!==hash)throw Error('Check CLI engine files: '+id);
     if(!dev){
       if(!js.includes(id==='photo'?'officerBatch':'officerHeadless'))throw Error('Missing headless support: '+id);
-      if(process.argv.includes('--app')&&digest(await readFile(join(app,'Contents/Resources/studio',id+'.ofw')))!==hash)
-        throw Error('Application and CLI engines must match: '+id);
     }
+    await write('__ofw'+id,bytes);
     hashes.push(JSON.stringify(id)+':'+JSON.stringify(hash));
     factories.push(id+':function(){\n'+js+'\nreturn OfficerEngine;}');
   }
   const cfg='enum OfficerBuild {\nstatic let engines = ['+hashes.join(',')+']\nstatic let version = '+JSON.stringify(version)+
-    '\nstatic let studio = '+JSON.stringify(dev?join(root,'vendor/studio'):'/Applications/Folio.app/Contents/Resources/studio')+'\n}\n';
+    '\n}\n';
   await write('CLIConfig.swift',cfg);
   const rhwp=await build({entryPoints:['vendor/rhwp/core/rhwp.js'],write:false,bundle:true,format:'iife',globalName:'OfficerRhwp',target:'es2020',
     define:{'import.meta.url':'"about:blank"'},minify:true});
@@ -79,10 +84,14 @@ try {
   const staged=join(dir,'officer');
   run('xcrun','swiftc','-target',target,dev?'-Onone':'-O','-whole-module-optimization',
     ...['main','Files','Media','Clips','Raster','Print','Runtime'].map(n=>'cli/macos/'+n+'.swift'),join(dir,'CLIConfig.swift'),join(dir,'Embedded.o'),pages.library,'-Xlinker','-dead_strip','-lz','-lcompression',
-    ...sections.flatMap(name=>['-sectcreate','__TEXT',name,join(dir,name)].flatMap(v=>['-Xlinker',v])),'-o',staged);
+    ...sections.flatMap(name=>['-sectcreate','__TEXT',name,join(dir,name)].flatMap(v=>['-Xlinker',v])),
+    ...engines.flatMap(id=>['-sectcreate','__FOLIO','__ofw'+id,join(dir,'__ofw'+id)].flatMap(v=>['-Xlinker',v])),
+    ...['-segprot','__FOLIO','r--','r--'].flatMap(v=>['-Xlinker',v]),'-o',staged);
   if(!dev)run('xcrun','strip','-S',staged);
   run('codesign','--force','--sign','-','--identifier','com.estimate.editor.cli',staged);
   run('codesign','--verify','--strict',staged);
+  const check=JSON.parse(execFileSync(staged,['doctor'],{encoding:'utf8'}));
+  if (!check.ok || !engines.every(id=>check.engines[id]===true)) throw Error('Embedded CLI data failed verification');
   const catalog=JSON.parse(execFileSync(staged,['tools','--format','mcp'],{encoding:'utf8'}));
   if(!catalog.tools?.length)throw Error('CLI tools missing');
   const embedded=execFileSync(staged,['--licenses'],{encoding:'utf8',maxBuffer:24*1024*1024});

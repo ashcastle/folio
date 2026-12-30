@@ -2,6 +2,22 @@
 
 [한국어 README](../README.ko.md) · [English guide](guide.en.md)
 
+## 현재 데스크톱 앱에서 시작하기
+
+macOS, Windows, Linux에서 `npm start`로 [GPUI 앱](native.md)을 엽니다. 설치한 버전이 다운로드 페이지의 beta.1이라면 아래 **이전 버전 사용법**을 참고하세요.
+
+1. 시작 화면의 **새로 만들기**에서 문서를 고릅니다. **+**를 누르면 작업을 열어 둔 채 다른 편집기를 고를 수 있습니다.
+2. **창작 도구 → 3D 설계**를 선택합니다. **직육면체**에서 길이·너비·높이를 입력하고 **미리보기**로 위치와 크기를 본 뒤 **적용**을 누릅니다.
+3. 설계 화면을 드래그해서 돌려 보세요. 오른쪽 버튼으로 드래그하면 이동하고 휠을 굴리면 확대·축소합니다. **맞춤**을 누르면 모델 전체가 보입니다.
+4. **저장**으로 설계 이력을 담은 `.solidcraft` 파일을 만듭니다. 다른 프로그램으로 가져갈 사본은 **내보내기**에서 만듭니다. 위쪽 탭을 누르면 열어 둔 문서와 설계를 오갈 수 있습니다.
+
+[운영체제별 빌드](#개발-실행) · [지원 형식, 단축키와 복구](native.md) · [Mac 명령줄 도구](cli.md)
+
+<details>
+<summary>이전 버전 사용법 · beta.1과 호환 빌드</summary>
+
+아래 언어 선택, 메뉴, 인쇄와 AI 연결 설명은 이전 인터페이스 기준입니다. 현재 GPUI 앱의 메뉴는 한국어로 표시하며 이전 버전의 AI 제공자 로그인은 지원하지 않습니다.
+
 ## 화면 언어
 
 시작 화면 오른쪽 위에서 **한국어**와 **English**를 바꿀 수 있습니다. 처음에는 시스템이 한국어면 한국어로, 그 외에는 영어로 열립니다. 선택한 언어를 기기에 기억합니다. 창작 도구를 열어 둔 채 시작 화면에서 언어를 바꾸고 작업으로 돌아갈 수 있습니다. 도구에서 언어를 따로 지정하면 그 설정을 우선합니다. 일부 세부 대화상자, 엔진 메시지와 양식은 원래 언어로 표시됩니다. [검증 결과](verification.md)와 [영문 소스 안내](guide.en.md#where-the-code-lives)에서 빌드 환경과 구현 범위를 확인할 수 있습니다.
@@ -63,6 +79,8 @@ AI는 선택 기능입니다. 실행하면 요청·문서 문맥·선택한 첨�
 
 문서나 AI 대화를 바꾸면 미전송 요청과 첨부 목록을 비웁니다. Markdown 읽기 화면에서 선택한 문구가 원문에 한 번만 나오면 그 범위를 AI 편집 대상으로 지정할 수 있습니다. 중복되거나 서식 때문에 일치하지 않으면 원문에서 범위를 직접 선택합니다.
 
+</details>
+
 ## Mac에서 창 없이 작업하기
 
 전체 Mac 설치본을 직접 만들어 설치할 때 **설치 유형 → Folio CLI 함께 설치**를 선택하면 `/usr/local/bin/folio` 명령을 사용할 수 있습니다. **설치 결과 → AI 도구 연결**에서 작업 폴더를 고르고 Codex 또는 MCP 설정을 복사하세요. 기본값은 읽기 전용입니다. [CLI와 AI 도구 연결](cli.md)에서 읽기 전용 MCP 설정과 문서 일괄 작성, 도면·미디어 처리 예시를 확인하세요.
@@ -84,24 +102,24 @@ npm run test:release
 npm run release:check -- --source-only
 ```
 
-- `npm run desktop`으로 GPUI 앱을 실행합니다. 빌드 결과는 기본적으로 `native/target/release/bundle`에 있습니다. 운영체제별 실행 파일과 설치 방법은 [데스크톱 빌드 안내](native.md)를 참조하세요.
-- `npm run dev`는 브라우저에서 편집기를 확인하는 Vite 개발 서버를 엽니다.
+- `npm start`, `npm run dev` 또는 `npm run desktop`으로 GPUI 앱을 실행합니다. 브라우저 미리보기는 `npm run web`으로 실행합니다. 빌드 결과는 기본적으로 `native/target/release/bundle`에 있습니다. 운영체제별 실행 파일과 설치 방법은 [데스크톱 빌드 안내](native.md)를 참조하세요.
+- `npm run web:dev`는 브라우저에서 편집기를 확인하는 Vite 개발 서버를 엽니다.
 - [Android 개발 빌드](android.md)는 문서 편집기 전용입니다. Windows·Linux는 [검증 범위](verification.md)를 먼저 확인하세요.
 - `npm run bench:rust`로 문서 열기와 저장, 파일 형식 검사, 로컬 AI 응답 처리 시간을 측정합니다. [측정 방법과 한계](verification.md#rust-성능-비교)를 확인하세요.
 
 ### 창작 도구를 포함하려면
 
-[고정된 원본과 Folio 패치에서 엔진 17개를 모두 빌드](../engines/studio/README.md)하거나, 같은 버전의 ZIP 파일이 있으면 아래 명령으로 추가합니다. 엔진이 일부만 있거나 버전이 다르면 검증을 중단합니다. 별도 편집 프로그램을 설치할 필요가 없습니다.
+GPUI 데스크톱은 빌드할 때 창작 도구를 함께 컴파일합니다. 웹 또는 이전 호환 버전에 창작 도구를 넣으려면 [고정된 소스로 엔진 팩 17개를 빌드](../engines/studio/README.md)하거나 아래 명령으로 같은 버전의 ZIP 파일을 가져옵니다.
 
 ```sh
 npm run studio:install -- /path/to/Folio-Studio-0.1.0-beta.1.zip
 npm run studio:verify
 ```
 
-**Windows·Linux 데스크톱**에서는 엔진 17개를 추가한 뒤 `npm run desktop`으로 다시 실행하세요. 첫 빌드에서 전용 3D 설계 실행 파일도 만듭니다.
+**Windows·Linux·macOS 데스크톱**은 `npm run desktop`으로 실행합니다. Studio ZIP은 필요하지 않습니다.
 
 - **macOS**에서는 `npm run build:mac`으로 앱을 빌드합니다. Apple Silicon Mac에서 CLI도 설치하려면 같은 엔진 세트로 [Mac 앱과 CLI 패키지 만들기](open-source-release.md#mac에서-전체-앱과-cli를-로컬로-빌드할-때)를 따르세요.
-- **개발 중**이라면 실행 중인 명령을 중지하고 데스크톱 앱은 `npm run desktop`, Vite 개발 서버는 `npm run dev`로 다시 실행합니다.
+- **개발 중**이라면 실행 중인 명령을 중지하고 데스크톱 앱은 `npm run desktop`, Vite 개발 서버는 `npm run web:dev`로 다시 실행합니다.
 - **정적 웹사이트**는 `npm run build:web`으로 빌드하면 `dist`에 창작 엔진도 포함됩니다.
 
 이제 시작 화면과 **파일 → 창작 도구**에서 편집기를 열 수 있습니다.
@@ -110,4 +128,4 @@ npm run studio:verify
 
 ### GPUI 데스크톱
 
-시작 화면, 탭, 문단·셀 편집과 저장은 [Rust와 GPUI](native.md)가 담당합니다. 3D 설계는 별도 네이티브 창에서 열립니다. 고급 편집기와 나머지 창작 도구는 Mac에서는 앱 안의 WebKit 탭에서, Windows와 Linux에서는 기본 브라우저에서 실행됩니다. 이전 버전의 AI 로그인은 GPUI에서 지원하지 않습니다.
+[Rust와 GPUI](native.md)가 세 운영체제의 창, 탭, 메뉴, 입력, 편집 도구를 담당합니다. 3D 설계는 같은 창의 탭에서 모델을 그리며 창이 없는 전용 프로세스가 형상을 계산합니다. 이전 버전의 AI 로그인은 GPUI에서 지원하지 않습니다.

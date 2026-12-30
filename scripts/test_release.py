@@ -13,13 +13,13 @@ import subprocess
 import tarfile
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 import xml.etree.ElementTree as ET
 import zipfile
 from audit_rust import classify, report_for
 from benchmark_rust import samples, summarize
 from desktop_binary import MAC_MODELER, bundle_architecture, check_mac_build_paths, mac_modeler, required_glibc
-from desktop_assets import frame_digest
+from desktop_assets import check_resources
 from linux import run_native
 from macos.installer_plugins import installer_documents
 from public_source import (
@@ -553,30 +553,22 @@ class DesktopTests(unittest.TestCase):
         rectangle(68, 40, 1, 20, 50)
         self.assertFalse(plate_has_two_bores(pixels, width, height))
 
-    def test_model_window_capture_only_retries_a_missing_frame(self):
+    def test_native_worker_rejects_stale_or_invalid_buffers(self):
         spec = importlib.util.spec_from_file_location('model_check', ROOT / 'engines/studio/native-solid/check.py')
         model = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(model)
-        no_frame = RuntimeError('ui.screenshot: no frame was presented (window hidden?); use ui.render')
-        with tempfile.TemporaryDirectory() as temp, patch.object(model.time, 'sleep'):
-            output = Path(temp) / '화면.png'
-            output.write_bytes(b'\x89PNG\r\n\x1a\n')
-            request = Mock(side_effect=[no_frame, None])
-            model.capture_window(request, output)
-            self.assertEqual(request.call_count, 2)
-            for call in request.call_args_list:
-                self.assertEqual((call.args, call.kwargs), (('ui.screenshot',), {'path': str(output)}))
-            request = Mock(side_effect=no_frame)
-            with self.assertRaisesRegex(RuntimeError, 'no frame'):
-                model.capture_window(request, output)
-            self.assertEqual(request.call_count, 3)
-            request = Mock(side_effect=RuntimeError('ui.screenshot: write failed'))
-            with self.assertRaisesRegex(RuntimeError, 'write failed'):
-                model.capture_window(request, output)
-            request.assert_called_once()
-            output.write_bytes(b'')
-            with self.assertRaisesRegex(RuntimeError, 'Invalid window screenshot'):
-                model.capture_window(Mock(), output)
+        payload = dict(bodies=[dict(vertices=1, triangles=1, edges=0)], sketches=[], clouds=[])
+        vertex = struct.pack('<3d3f', 0, 0, 0, 1, 0, 0)
+        triangle = struct.pack('<4I', 0, 0, 0, 0)
+        model.geometry(payload, vertex + triangle)
+        with self.assertRaisesRegex(RuntimeError, 'Missing triangle'):
+            model.geometry(payload, vertex + struct.pack('<4I', 0, 1, 0, 0))
+        with self.assertRaisesRegex(RuntimeError, 'Invalid vertex'):
+            model.geometry(payload, struct.pack('<3d3f', float('nan'), 0, 0, 0, 0, 0) + triangle)
+        with self.assertRaisesRegex(RuntimeError, 'Unexpected trailing'):
+            model.geometry(payload, vertex + triangle + b'x')
+        with self.assertRaisesRegex(RuntimeError, 'expected bytes'):
+            model.exact(io.BytesIO(vertex), len(vertex) + 1)
 
     def test_mac_modeler_is_a_matching_private_bundle(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -588,16 +580,38 @@ class DesktopTests(unittest.TestCase):
             versions = dict(CFBundleVersion='20261230.1', CFBundleShortVersionString='0.1.0',
                             LSMinimumSystemVersion='11.0')
             info = dict(versions, CFBundleExecutable='folio-solid', CFBundlePackageType='APPL',
-                        CFBundleIdentifier='com.estimate.editor.model')
+                        CFBundleIdentifier='com.estimate.editor.model', LSBackgroundOnly=True)
             plist = contents / 'Info.plist'
             plist.write_bytes(plistlib.dumps(info))
             self.assertEqual(mac_modeler(app, versions), exe)
-            for change in [dict(CFBundleIdentifier='com.estimate.editor'), dict(CFBundleVersion='1'),
+            for change in [dict(LSBackgroundOnly=False), dict(CFBundleIdentifier='com.estimate.editor'), dict(CFBundleVersion='1'),
                            dict(CFBundleExecutable='folio-desktop'), dict(LSMinimumSystemVersion='99.0'),
                            dict(CFBundleDocumentTypes=[{'CFBundleTypeExtensions': ['step']}])]:
                 with self.subTest(change=change), self.assertRaises(ValueError):
                     plist.write_bytes(plistlib.dumps({**info, **change}))
                     mac_modeler(app, versions)
+
+    def test_desktop_projects_registered_as_alternate_handlers(self):
+        package = runpy.run_path(str(ROOT / 'scripts/package-desktop.py'))
+        custom = {item['mimeType']: item['ext'] for item in package['ASSOCIATIONS']
+                  if item.get('mimeType', '').startswith('application/x-folio-')}
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            package['linux_associations'](base)
+            share = base / 'usr/share'
+            xml = ET.parse(share / 'mime/packages/com.estimate.editor.xml')
+            types = (share / 'applications/com.estimate.editor.desktop').read_text(encoding='utf8')
+            with patch.dict(package['nsis_script'].__globals__, bundle_architecture=lambda *_: 'x86_64'):
+                nsis = package['nsis_script'](base)
+            for mime, exts in custom.items():
+                glob = xml.findall(f'{{*}}mime-type[@type="{mime}"]/{{*}}glob')
+                self.assertCountEqual([g.get('pattern') for g in glob], ['*.' + e for e in exts])
+                self.assertIn(mime + ';', types)
+                for ext in exts:
+                    self.assertIn(f'".{ext}"', nsis)
+            self.assertNotIn('".html"', nsis)
+            self.assertNotIn('".asm"', nsis)
+            self.assertTrue(all(item['rank'] == 'Alternate' for item in package['ASSOCIATIONS']))
 
     def test_finder_models_do_not_change_installer_document_defaults(self):
         items = json.loads((ROOT / 'native/desktop.json').read_bytes())['fileAssociations']
@@ -685,36 +699,35 @@ class DesktopTests(unittest.TestCase):
                 self.assertIn(r'Delete "$INSTDIR\folio-solid.exe"', script)
                 self.assertIn(r'\folio-desktop.exe\SupportedTypes" ".solidcraft"', script)
 
-    def test_windows_portable_preserves_folder_and_engine_bytes(self):
+    def test_windows_portable_preserves_folder_and_font_bytes(self):
         spec = importlib.util.spec_from_file_location('package_desktop', Path(__file__).with_name('package-desktop.py'))
         package = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(package)
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             bundle = root / 'stage'
-            (bundle / 'resources/studio').mkdir(parents=True)
+            (bundle / 'resources/fonts').mkdir(parents=True)
             output = root / 'out'
             output.mkdir()
             for tool in ('folio-desktop.exe', 'folio-solid.exe'):
                 self.binary(bundle / tool, True, True)
-            data = b'OFB1' + bytes(range(256))
-            (bundle / 'resources/studio/solid.ofw').write_bytes(data)
+            data = b'font' + bytes(range(256))
+            (bundle / 'resources/fonts/FolioSans-Regular.ttf').write_bytes(data)
             package.portable_windows(bundle, output, root)
             with zipfile.ZipFile(output / 'Folio-portable.zip') as archive:
-                name = 'Folio/resources/studio/solid.ofw'
+                name = 'Folio/resources/fonts/FolioSans-Regular.ttf'
                 self.assertEqual(set(archive.namelist()), {'Folio/folio-desktop.exe', 'Folio/folio-solid.exe', name})
                 self.assertEqual(archive.read(name), data)
-                self.assertEqual(archive.getinfo(name).compress_type, zipfile.ZIP_STORED)
+                self.assertEqual(archive.getinfo(name).compress_type, zipfile.ZIP_DEFLATED)
 
-    def test_staged_studio_frame_matches_the_exact_reviewed_policy(self):
-        src = (ROOT / 'public/studio/frame.html').read_bytes()
-        expected = json.loads((ROOT / 'vendor/studio.json').read_bytes())['files']['public/studio/frame.html']
-        for mac, scheme in ((True, b'folio://localhost '), (False, b'')):
-            frame = src.replace(b'tauri://localhost ', scheme)
-            self.assertEqual(frame_digest(frame, mac), expected)
-            self.assertNotEqual(frame_digest(frame + b'x', mac), expected)
-            with self.assertRaisesRegex(ValueError, 'frame policy'):
-                frame_digest(frame + frame, mac)
+    def test_native_package_rejects_legacy_panels_and_engines(self):
+        for entry in ['web/index.html', 'studio/solid.ofw', 'other/script.mjs', 'other/engine.wasm']:
+            with self.subTest(entry=entry), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / entry
+                path.parent.mkdir()
+                path.write_bytes(b'legacy panel')
+                with self.assertRaisesRegex(ValueError, 'Unexpected desktop resource'):
+                    check_resources(Path(directory))
 
     def test_mac_path_check_scans_beyond_modeler_constants(self):
         with tempfile.TemporaryDirectory() as directory:

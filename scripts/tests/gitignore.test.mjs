@@ -82,6 +82,7 @@ const visible = [
   'public/pdfjs/fonts/FolioSans-Regular.ttf', 'public/third-party/upstream/provenance.json',
   'tests/fixtures/office-tables.docx', 'tests/fixtures/document-layout-reference.docx',
   'tests/fixtures/presentation-independent-reference.pptx', 'docs/assets/folio-en.png',
+  'docs/assets/gpui-solid.png',
   ...['gradlew', 'gradle.properties', 'gradle/wrapper/gradle-wrapper.jar', 'app/build.gradle.kts',
     'app/src/main/AndroidManifest.xml', 'app/src/main/res/mipmap-xhdpi/ic_launcher.png',
     'app/src/main/java/example/MainActivity.kt'].map(name => android + '/' + name),

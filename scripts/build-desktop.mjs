@@ -3,14 +3,13 @@
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {existsSync} from 'node:fs';
-import {copyFile, cp, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile} from 'node:fs/promises';
+import {copyFile, cp, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile} from 'node:fs/promises';
 import {basename, dirname, join, resolve} from 'node:path';
-import {root, expected, digest} from './studio-pins.mjs';
-import {installedStudio} from './studio-variants.mjs';
+import {root} from './studio-pins.mjs';
 import {desktopEnvironment,desktopPlatform} from './desktop-environment.mjs';
 import {nativeNotices} from './desktop-notices.mjs';
 import {stripDesktop} from './desktop-strip.mjs';
-import {addDesktopInput,buildPanels} from './desktop-assets.mjs';
+import {addDesktopInput,installFonts} from './desktop-assets.mjs';
 import {releaseEnvironment} from './macos/release-env.mjs';
 import {python} from './python.mjs';
 
@@ -18,10 +17,9 @@ const os = desktopPlatform();
 const mac = os==='macos';
 const args = process.argv.slice(2);
 const start = args.includes('--run');
-const wasmOnly = args.includes('--wasm-only');
-const paths = args.filter(s=>s!=='--run' && s!=='--wasm-only');
+const paths = args.filter(s=>s!=='--run');
 if (paths.some(s=>s.startsWith('-')) || (paths.length && !start)) {
-  throw Error('Usage: node scripts/build-desktop.mjs [--wasm-only] [--run [files…]]');
+  throw Error('Usage: node scripts/build-desktop.mjs [--run [files…]]');
 }
 const native = join(root,'native');
 const target = resolve(process.env.CARGO_TARGET_DIR || join(native,'target'));
@@ -50,19 +48,17 @@ const script = (file,...flags) => run(process.execPath,[join(root,'scripts',file
 const json = async file=>JSON.parse(await readFile(file,'utf8'));
 const {version,desktopBuild:build} = await json(join(root,'package.json'));
 const {identifier,fileAssociations} = await json(join(native,'desktop.json'));
-const packs = join(root,'vendor/studio');
-const studio = (await readdir(packs)).some(file=>file.endsWith('.ofw'));
-const solid = studio && !wasmOnly;
 const stamp = join(location,'gpui-inputs.txt');
 
 // Only the interactive launcher can reuse a completed local bundle. Release
 // builds always check sources and engine bytes, and always stage a new bundle.
 function inputs() {
-  const hash=createHash('sha256').update(JSON.stringify([os,process.arch,architecture,solid,process.versions.node]));
+  const hash=createHash('sha256').update(JSON.stringify([os,process.arch,architecture,process.versions.node]));
   const visit=name=>addDesktopInput(hash,root,name);
-  for (const item of ['package.json','package-lock.json','index.html','vite.config.ts','LICENSE','THIRD_PARTY_NOTICES.md','src','public',
-    'scripts','spreadsheet','native/src','native/art','native/build.rs','native/Cargo.toml','native/Cargo.lock',
-    'native/desktop.json','src-tauri/icons','engines/studio','vendor/compliance/mpl','vendor/native/gpui','vendor/rhwp','vendor/studio','vendor/studio.json']) {
+  for (const item of ['package.json','LICENSE','THIRD_PARTY_NOTICES.md','scripts','public/pdfjs/fonts',
+    'native/src','native/art','native/patches','native/build.rs','native/Cargo.toml','native/Cargo.lock',
+    'native/desktop.json','src-tauri/icons','engines/studio/native-solid','engines/studio/provenance.json',
+    'engines/studio/sources.json','vendor/native/gpui','vendor/rhwp']) {
     visit(item);
   }
   // The GPUI and compatibility hosts share these Rust import validators.
@@ -73,8 +69,8 @@ function inputs() {
 }
 async function cached() {
   if (!start || !existsSync(stamp) || !existsSync(join(binDir(app),binary))
-    || !existsSync(join(resourceDir(app),'web/index.html'))
-    || (solid && !existsSync(modelerPath(app)))) return false;
+    || !existsSync(join(resourceDir(app),'fonts/FolioSans-Regular.ttf'))
+    || !existsSync(modelerPath(app))) return false;
   return await readFile(stamp,'utf8')===inputs();
 }
 async function signMacApp(dir,meta) {
@@ -102,11 +98,11 @@ async function macBundle(dir) {
   };
   // Verify the staged engine before signing the nested app. Keep file
   // associations on the GPUI host so Finder never opens a second handler.
-  if (solid) {
+  {
     run('codesign',['--verify','--strict',modelerPath(dir)]);
     await signMacApp(modelerBundle(dir),{
       ...meta, CFBundleDisplayName:'Folio 3D', CFBundleName:'Folio 3D',
-      CFBundleExecutable:helper, CFBundleIdentifier:identifier+'.model',
+      CFBundleExecutable:helper, CFBundleIdentifier:identifier+'.model', LSBackgroundOnly:true,
     });
   }
   await signMacApp(dir,{
@@ -121,18 +117,14 @@ async function macBundle(dir) {
 }
 
 async function assemble() {
+  // A checkout may change while compiling a cold build. A later launch must
+  // see that change even if the previous build happened to finish successfully.
+  const stampValue=inputs();
   run('cargo',['--version']);
   script('native-art.mjs','--check');
   python('prepare-native.py');
-  script('prepare-studio.mjs',studio?'--full':'--allow-missing');
-  // The installer job exercises the same release build on older CPUs.
-  // Keep the test executable out of the distributed application.
-  const targets = ['--bin','folio-desktop'];
-  if (env.FOLIO_BUILD_LOAD_PROBE === '1') targets.push('--example','studio_load');
-  run('cargo',['build','--locked','--release',...targets],releaseEnv,native);
-  if (solid) script('macos/build-solid.mjs');
-  const panels = join(target,architecture,'panels');
-  await buildPanels(panels);
+  run('cargo',['build','--locked','--release','--bin','folio-desktop'],releaseEnv,native);
+  script('macos/build-solid.mjs');
   await mkdir(location,{recursive:true});
   const stage=await mkdtemp(join(location,'.gpui-'));
   const dir=join(stage,basename(app)), resources=resourceDir(dir), bin=binDir(dir);
@@ -142,9 +134,9 @@ async function assemble() {
     await copyFile(join(release,binary),join(bin,binary));
     stripDesktop(join(bin,binary),env,architecture,mac?'darwin':os==='windows'?'win32':'linux');
     for (const name of ['LICENSE','THIRD_PARTY_NOTICES.md']) await copyFile(join(root,name),join(resources,name));
-    await cp(join(panels,'web'),join(resources,'web'),{recursive:true});
+    await installFonts(resources);
     await nativeNotices(resources,env);
-    if (solid) {
+    {
       const source=join(target,'solid',architecture,'release');
       script('macos/build-solid.mjs','--verify');
       const dest=modelerPath(dir);
@@ -152,21 +144,10 @@ async function assemble() {
       await copyFile(join(source,helper),dest);
       await cp(join(source,'folio-solid-notices'),join(resources,'folio-solid-notices'),{recursive:true});
     }
-    if (studio) {
-      const {manifest:{files}}=await installedStudio();
-      await mkdir(join(resources,'studio'));
-      for (const id of expected) {
-        const name=id+'.ofw';
-        const data=await readFile(join(packs,name));
-        if (digest(data)!==files['vendor/studio/'+name]) throw Error('Unexpected engine: '+id);
-        await writeFile(join(resources,'studio',name),data);
-      }
-    }
     if (mac) await macBundle(dir);
     else await copyFile(join(root,os==='windows'?'src-tauri/icons/icon.ico':'src-tauri/icons/128x128@2x.png'),
       join(resources,os==='windows'?'Folio.ico':'Folio.png'));
     const previous=join(stage,'previous');
-    const stampValue=inputs();
     if (existsSync(app)) {
       if (!(await lstat(app)).isDirectory() || !(await lstat(join(binDir(app),binary))).isFile()) {
         throw Error('Unexpected existing build destination: '+app);

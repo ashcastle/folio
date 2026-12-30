@@ -1,22 +1,9 @@
 //! Use the bundled PDF font if the system font stack cannot draw Korean.
+use crate::tools::read_font;
 use gpui::{App, Global, Styled, Window, px};
-use std::{fs::File, io::Read, path::Path};
 
 struct FolioSans;
 impl Global for FolioSans {}
-
-fn read_font(path: &Path) -> Option<Vec<u8>> {
-    let manifest: serde_json::Value =
-        serde_json::from_str(include_str!("../../../public/pdfjs/fonts/conversion.json")).ok()?;
-    let mut data = Vec::new();
-    File::open(path)
-        .ok()?
-        .take(16 * 1024 * 1024)
-        .read_to_end(&mut data)
-        .ok()?;
-    let digest = crate::portable_tools::sha256_hex(&data);
-    (digest == manifest["output_sha256"].as_str()?).then_some(data)
-}
 
 pub(super) fn prepare(window: &Window, cx: &mut App) {
     // Test the actual shaped run, including OS fallbacks. Avoid enumerating
@@ -37,9 +24,9 @@ pub(super) fn prepare(window: &Window, cx: &mut App) {
     {
         return;
     }
-    let font = cx.background_executor().spawn(async {
-        read_font(&crate::tools::web_root().join("pdfjs/fonts/FolioSans-Regular.ttf"))
-    });
+    let font = cx
+        .background_executor()
+        .spawn(async { read_font(&crate::tools::font_path()) });
     cx.spawn(async move |cx| {
         if let Some(data) = font.await {
             cx.update(|cx| {
@@ -64,6 +51,7 @@ pub(super) fn apply<T: Styled>(element: T, cx: &App) -> T {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
 
     #[test]
     fn only_the_bundled_font_is_loaded() {

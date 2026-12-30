@@ -1,0 +1,155 @@
+diff --git a/crates/media/src/video.rs b/crates/media/src/video.rs
+index 0ac5557..82b8303 100644
+--- a/crates/media/src/video.rs
++++ b/crates/media/src/video.rs
+@@ -345,6 +345,7 @@ pub(crate) fn codec_name(c: &CodecConfig) -> String {
+         CodecConfig::Ac3 { .. } => "AC-3".into(),
+         CodecConfig::Eac3 { .. } => "E-AC-3".into(),
+         CodecConfig::Timecode(_) => "timecode".into(),
++        CodecConfig::Cinepak { .. } => "Cinepak".into(),
+         CodecConfig::Unknown { fourcc, .. } => format!("{fourcc:?}"),
+     }
+ }
+diff --git a/crates/pptx/src/convert.rs b/crates/pptx/src/convert.rs
+index 3b306ef..b7327a4 100644
+--- a/crates/pptx/src/convert.rs
++++ b/crates/pptx/src/convert.rs
+@@ -712,7 +712,7 @@ fn hyperlink_from(h: cd_text::Hyperlink) -> dm_text::Hyperlink {
+ }
+
+ fn run_props_to(r: &dm_text::RunProps) -> cd_text::RunProps {
+-    cd_text::RunProps {
++    cd_text::RunProps { own_effects: None,
+         font: r.font.clone(),
+         font_ea: r.font_ea.clone(),
+         font_cs: r.font_cs.clone(),
+@@ -1281,7 +1281,7 @@ fn chart_kept_from(k: cd_chart::ChartKept) -> dm_chart::ChartKept {
+
+ fn chart_to(c: &dm_chart::Chart) -> cd_chart::Chart {
+     // PLAN: plan error: the sheet assigns these Chart fields here, but their P3(unowned) marker forbids replacing their initializer.
+-    let mut out = cd_chart::Chart {
++    let mut out = cd_chart::Chart { cat_deleted: false, cat_hidden: false, y_deleted: false,
+         // P3(unowned): earlier framework Chart fields (no contract id)
+         category_format: Default::default(),
+         date_1904: Default::default(),
+@@ -1294,7 +1294,7 @@ fn chart_to(c: &dm_chart::Chart) -> cd_chart::Chart {
+         legend_entries: c
+             .legend_entries
+             .iter()
+-            .map(|e| cd_chart::LegendEntry { idx: e.idx, size: e.size, bold: e.bold, color: e.color.as_ref().map(color_ref_to) })
++            .map(|e| cd_chart::LegendEntry { deleted: false, idx: e.idx, size: e.size, bold: e.bold, color: e.color.as_ref().map(color_ref_to) })
+             .collect(),
+         text_size: c.text_size,
+         title_size: c.title_size,
+@@ -1709,7 +1709,7 @@ fn geom_from(g: craft_pptx::Geom) -> deckcraft_model::Geom {
+ }
+
+ fn diagram_to(d: &deckcraft_model::Diagram) -> cd_dgm::Diagram {
+-    cd_dgm::Diagram {
++    cd_dgm::Diagram { font_size: None, text_color: None,
+         kind: d.kind.clone(),
+         nodes: d
+             .nodes
+@@ -1869,7 +1869,7 @@ fn shape_kind_from(k: craft_pptx::ShapeKind) -> deckcraft_model::ShapeKind {
+ }
+
+ fn shape_to(s: &deckcraft_model::Shape) -> craft_pptx::Shape {
+-    craft_pptx::Shape {
++    craft_pptx::Shape { aspect_lock: None,
+         id: shape_id_to(s.id),
+         name: s.name.clone(),
+         xfrm: s.xfrm,
+@@ -2079,7 +2079,7 @@ fn layout_from(l: craft_pptx::Layout) -> deckcraft_model::Layout {
+ }
+
+ pub(crate) fn master_to_craft(m: &deckcraft_model::Master) -> craft_pptx::Master {
+-    craft_pptx::Master {
++    craft_pptx::Master { body_style_present: None,
+         id: master_id_to(m.id),
+         name: m.name.clone(),
+         theme: theme_to_craft(&m.theme),
+diff --git a/crates/fonts/src/fontdb.rs b/crates/fonts/src/fontdb.rs
+--- a/crates/fonts/src/fontdb.rs
++++ b/crates/fonts/src/fontdb.rs
+@@ -853,7 +853,26 @@
+     s.contains("italic") || s.contains("oblique") || s == "it"
+ }
+
++thread_local! {
++    // Only the interactive preview can use provisional glyphs. Export,
++    // printing and other tabs must retain the complete document metrics.
++    static LOADED_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
++}
++
+ impl FontDb {
++    pub fn catalog_ready(&self) -> bool {
++        self.catalog.is_ready()
++    }
++
++    pub fn with_loaded_fonts<T>(&self, render: impl FnOnce() -> T) -> T {
++        struct Reset(bool);
++        impl Drop for Reset {
++            fn drop(&mut self) { LOADED_ONLY.set(self.0); }
++        }
++        let _guard = Reset(LOADED_ONLY.replace(true));
++        render()
++    }
++
+     /// An isolated database of bundled fonts and fonts discovered only in `font_dirs`.
+     /// Neither platform services nor the process catalogue contribute fixture fonts.
+     pub fn with_font_dirs(font_dirs: Vec<std::path::PathBuf>) -> Self {
+@@ -1112,6 +1131,9 @@
+     }
+
+     fn try_family(&self, family: &str, style: &str) -> Option<Arc<FontFace>> {
++        if LOADED_ONLY.get() {
++            return self.find(family, style);
++        }
+         // Every installed file of the family first, so the best style is among the candidates. The
+         // lock is held while the files load, so another thread looking up the family waits for
+         // them rather than finding none and falling back to another family.
+@@ -1140,7 +1162,7 @@
+         if self.is_loaded(family) {
+             return true;
+         }
+-        self.catalog.family(family).is_some() || !self.legacy_faces(family).is_empty()
++        !LOADED_ONLY.get() && (self.catalog.family(family).is_some() || !self.legacy_faces(family).is_empty())
+     }
+
+     /// The cataloged faces whose Windows family is `family` ("Segoe UI Semibold"): the catalogue
+@@ -1294,7 +1316,7 @@
+
+     #[cfg(not(target_arch = "wasm32"))]
+     fn system_fallback_filtered(&self, c: char, accept: &impl Fn(&FontFace) -> bool, remember_miss: bool) -> bool {
+-        if c.is_control() || c.is_whitespace() {
++        if LOADED_ONLY.get() || c.is_control() || c.is_whitespace() {
+             return false;
+         }
+         let _ = self.catalog.families();
+@@ -1396,7 +1418,7 @@
+         };
+         #[cfg(not(target_arch = "wasm32"))]
+         {
+-            let cataloged = if self.system_fallback_enabled() { self.catalog.families().to_vec() } else { Vec::new() };
++            let cataloged = if !LOADED_ONLY.get() && self.system_fallback_enabled() { self.catalog.families().to_vec() } else { Vec::new() };
+             for fam in SYSTEM_FALLBACKS.iter().filter(|f| f.contains("Symbol")) {
+                 if !self.is_loaded(fam) && cataloged.iter().any(|f| f.eq_ignore_ascii_case(fam)) {
+                     self.load_cataloged(fam);
+@@ -1417,7 +1439,7 @@
+     /// Load an installed font without colour tables covering `c`. True if one was loaded.
+     #[cfg(not(target_arch = "wasm32"))]
+     fn system_plain_fallback(&self, c: char) -> bool {
+-        if c.is_control() || c.is_whitespace() {
++        if LOADED_ONLY.get() || c.is_control() || c.is_whitespace() {
+             return false;
+         }
+         let _ = self.catalog.families();
+@@ -1438,7 +1460,7 @@
+     /// Load an installed colour font covering `c`. True if one was loaded.
+     #[cfg(not(target_arch = "wasm32"))]
+     fn system_color_fallback(&self, c: char) -> bool {
+-        if c.is_control() || c.is_whitespace() {
++        if LOADED_ONLY.get() || c.is_control() || c.is_whitespace() {
+             return false;
+         }
+         let _ = self.catalog.families();

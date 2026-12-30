@@ -2,6 +2,22 @@
 
 [English README](../README.md) · [한국어 사용법](guide.ko.md)
 
+## Start with the current desktop app
+
+Run `npm start` on macOS, Windows or Linux for the [GPUI desktop](native.md). Menu labels are currently in Korean. The beta.1 installers on the download page use the earlier interface described below.
+
+1. Choose a document under **새로 만들기** (New). Use **+** to keep it open while you choose another editor.
+2. Select **창작 도구 → 3D 설계** (Creative tools → 3D design). Select **직육면체** (Box), enter the length, width and height, then click **미리보기** (Preview) and **적용** (Apply).
+3. Drag to orbit, right-drag to pan and scroll to zoom. **맞춤** (Fit) frames the whole model.
+4. Choose **저장** (Save) to save the history in a `.solidcraft` project. Choose **내보내기** (Export) to create a copy for another program. Click the tabs along the top to switch between the document and your design.
+
+[Build instructions](#building-and-testing) · [Mac command line](cli.md)
+
+<details>
+<summary>Earlier interface · beta.1 and compatibility builds</summary>
+
+The language selector, menus and AI connections below describe the earlier app. The current GPUI desktop does not support signing in to an AI provider.
+
 ## Language and windows
 
 Choose **English** or **한국어** at the top right of the start screen. The first launch uses Korean for a Korean system locale and English elsewhere. Folio remembers the choice on this device. You can change the language on the start screen and return to open projects. An explicit language setting inside an editor takes priority. Some dialogs, engine messages and templates still use their original language.
@@ -28,6 +44,8 @@ On macOS you can choose among named AI connections, use browser sign-in for Open
 
 Ordinary editing is local. Recovery copies, conversations and saved instructions can persist on the device. Optional AI actions can send your request, document context, attachments, conversations and saved instructions to the chosen provider. Limit CLI and MCP access to a dedicated directory. Never commit personal documents, tokens, stamps or signing material.
 
+</details>
+
 ## Building and testing
 
 ### Build the document editors
@@ -47,23 +65,23 @@ npm run test:release
 npm run release:check -- --source-only
 ```
 
-Run `npm run desktop` for the GPUI app. Bundles are written to `native/target/release/bundle` by default. Use `npm run dev` for the Vite server. See the [desktop guide](native.md) for the platform requirements and test commands. The [earlier verification record](verification.en.md) covers the beta release.
+Run `npm start`, `npm run dev` or `npm run desktop` for the GPUI app. Run `npm run web` for the local browser preview. Bundles are written to `native/target/release/bundle` by default. Use `npm run web:dev` for the Vite server. See the [desktop guide](native.md) for the platform requirements and test commands. The [earlier verification record](verification.en.md) covers the beta release.
 
 Run `npm run bench:rust` to measure document I/O, format checks and local response handling in release mode. The default run measures each case 54 times across six processes. Use `npm run -s bench:rust -- --case open --json` to collect a single case. The timings exclude rendering and network latency.
 
 ### Optional Studio and CLI
 
-The default checkout works without the 17 large creative engines. Build all 17 from [pinned sources and Folio adapters](../engines/studio/README.md), or use the commands below to import a matching local ZIP. The importer checks the manifest, licenses and pack digests and leaves conflicting files untouched. No download happens when opening an editor.
+The GPUI app builds its editors from pinned native sources. Only the web and compatibility targets use the 17 Studio packs. To prepare those targets, [build the packs from source](../engines/studio/README.md) or import the matching ZIP.
 
 ```sh
 npm run studio:install -- /path/to/Folio-Studio-0.1.0-beta.1.zip
 npm run studio:verify
 ```
 
-**Windows and Linux desktop** — After adding all 17 engines, run `npm run desktop`. The first build also compiles the native 3D modeler.
+Run `npm run desktop` to launch the native workspace on Windows, Linux or macOS. A fresh desktop checkout needs no Studio ZIP.
 
 - **macOS** — Run `npm run build:mac` for a local app. To include the [CLI and MCP tools](cli.md) on Apple Silicon, follow the [Mac packaging steps](open-source-release.md#mac에서-전체-앱과-cli를-로컬로-빌드할-때) with the same engine set.
-- **Development** — Stop and restart `npm run desktop` for the desktop app or `npm run dev` for the browser preview.
+- **Development** — Stop and restart `npm run desktop` for the desktop app or `npm run web:dev` for the browser preview.
 - **Static website** — Run `npm run build:web` to include the Studio engines in `dist`.
 
 After a CLI upgrade, check `type -a folio` in your shell and run `folio doctor`. An MCP client using an older absolute path can still point to a different CLI. See the [capability notes](creative-coverage.md) for tested workflows and limitations. Android uses the document editors only. Its [build instructions](android.md) are separate.
@@ -72,12 +90,14 @@ After a CLI upgrade, check `type -a folio` in your shell and run `folio doctor`.
 
 | Area | Entry points |
 | --- | --- |
-| Start screen, file handling, editor lifecycle | [bootstrap](../src/bootstrap.ts), [main editor](../src/main.ts), [recent files](../src/recent-documents.ts) |
-| Document formats | [DOCX](../src/docx.ts), [Hangul](../src/hwp-editor.ts), [spreadsheets](../spreadsheet/src), [presentations](../src/pptx-editor.ts), [PDF](../src/pdf-editor.ts), [Markdown](../src/markdown-editor.ts) |
+| Desktop tabs, file handling and recovery | [GPUI workspace](../native/src/portable.rs), [documents](../native/src/document.rs), [recovery](../native/src/recovery.rs) |
+| Desktop editors and modeling | [GPUI controls](../native/src/portable/studio.rs), [editor engines](../native/src/studio), [3D worker](../engines/studio/native-solid/README.md) |
+| Web start screen, file handling and editor lifecycle | [bootstrap](../src/bootstrap.ts), [main editor](../src/main.ts), [recent files](../src/recent-documents.ts) |
+| Web document formats | [DOCX](../src/docx.ts), [Hangul](../src/hwp-editor.ts), [spreadsheets](../spreadsheet/src), [presentations](../src/pptx-editor.ts), [PDF](../src/pdf-editor.ts), [Markdown](../src/markdown-editor.ts) |
 | Native shell and OS integration | [Rust and GPUI](../native/src) |
-| Studio project tabs and commands | [workspace](../src/studio), [adapters and rebuild steps](../engines/studio/README.md), [pack manifest](../vendor/studio.json) |
+| Web Studio project tabs and commands | [workspace](../src/studio), [adapters and rebuild steps](../engines/studio/README.md), [pack manifest](../vendor/studio.json) |
 | Tests and release checks | [Verification guide](verification.en.md), [scripts](../scripts), [CI](../.github/workflows/ci.yml) |
 
-The optional Studio build integrates 17 pinned ArtCraft engines. The Studio panels load their WebAssembly modules in sandboxed frames. Sending an image to the photo editor opens a new Folio tab and passes the pixels in memory. The original project stays open with its undo history. Folio supplies the host, project lifecycle, cross-editor transfers, localized controls and engine patches. See [the engine inventory and attribution](../public/studio/NOTICE.txt) and [feature limits](creative-coverage.md) before choosing a workflow. Individual projects can use capabilities outside the scope of the current host.
+The optional web Studio build integrates 17 pinned ArtCraft engines. The Studio panels load their WebAssembly modules in sandboxed frames. Sending an image to the photo editor opens a new Folio tab and passes the pixels in memory. The original project stays open with its undo history. Folio supplies the host, project lifecycle, cross-editor transfers, localized controls and engine patches. See [the engine inventory and attribution](../public/studio/NOTICE.txt) and [feature limits](creative-coverage.md) before choosing a workflow. Individual projects can use capabilities outside the scope of the current host.
 
-[GPUI](native.md) runs the desktop home screen, tabs and native editing of text, paragraphs and cells. 3D Design opens in a native modeling window. Advanced layout editing and other Studio tools use an on-demand WebKit tab on macOS or the default browser on Windows and Linux. The earlier desktop AI provider sign-in is unavailable in GPUI.
+[GPUI](native.md) owns the desktop window, tabs, input, menus and editing controls on all three systems. The 3D tab draws the model inside that same window. Its private Rust process computes geometry and has no window. The earlier desktop AI provider sign-in is unavailable in GPUI.

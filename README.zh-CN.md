@@ -12,7 +12,7 @@
 
 **[测试版 0.1.0-beta.1](https://github.com/ashcastle/folio/releases/tag/v0.1.0-beta.1)** 已包含文档编辑器和全部 17 款 Studio 创作工具。无需打开终端或安装开发工具。
 
-> 下方的 beta.1 安装包使用 Tauri。在 macOS、Windows 或 Linux 上运行 [GPUI 版本](docs/native.md)，请在当前源码目录执行 `npm run desktop`。使用原生 3D 设计窗口需要安装 Studio 资源包。
+> 在 macOS、Windows 或 Linux 上运行[当前的 GPUI 桌面应用](docs/native.md)，请在源码目录执行 `npm run desktop`。文档、创意工具和 3D 设计都在同一窗口的标签页中打开。下方的 beta.1 安装包仍使用 Tauri。
 
 | 系统 | 下载 | 安装方法 |
 | --- | --- | --- |
@@ -48,9 +48,9 @@
 
 ## 从源码运行
 
-### 快速开始
+### GPUI 桌面应用
 
-想先在浏览器里试用文档编辑器，只需安装自带 npm 的 [Node.js 24 LTS](https://nodejs.org/zh-cn/download)。请使用 24.15.0 或更新的 24.x 版本。
+请在 macOS、Windows 或 Linux 上安装 [Node.js 24 LTS](https://nodejs.org/zh-cn/download) 24.15.0 或更高版本、Git、Python 3.12 或更高版本、Rust 1.100.0 和[对应系统的构建工具](docs/native.md)。
 
 1. 在 GitHub 上选择 **Code → Download ZIP**，下载并解压源码。
 2. 在包含 `package.json` 的文件夹中打开终端。
@@ -60,25 +60,23 @@
 npm start
 ```
 
-首次运行时，程序会按锁定的版本下载依赖并构建编辑器。如果浏览器没有自动打开，请访问终端里 **Local** 后面显示的网址。选择 **Word document** 或 **Markdown** 即可新建文档。结束时先保存文件，再回到终端按 **Ctrl+C** 停止服务。
+首次运行时会下载锁定版本的源码，并编译编辑器和 3D 计算程序。如果构建输入没有变化，后续会直接启动已构建的应用。可用 `OFFICER_PYTHON` 指定 Python 路径。 也可以用 `npm run desktop` 启动同一个应用。
 
-浏览器预览在本机运行。系统打印、原生文件选择窗口、系统文件转换和 AI 服务登录等功能需要使用[桌面应用](#下载-folio)。
+### 浏览器预览
 
-### 运行桌面应用
-
-在 macOS、Windows 或 Linux 上构建 GPUI 桌面应用还需要 Git、Python 3.12 或更高版本、Rust 1.100.0 和[对应系统的构建工具](docs/native.md)。在同一目录中运行以下命令。
+想先在浏览器里试用文档编辑器，只需安装自带 npm 的 [Node.js 24 LTS](https://nodejs.org/zh-cn/download)。请使用 24.15.0 或更新的 24.x 版本。
 
 ```sh
-npm run desktop
+npm run web
 ```
 
-在新目录中会自动安装 npm 依赖。首次运行时会编译 Rust 代码，以后只要源代码和引擎未发生变化，就会直接启动已构建的应用。可用 `OFFICER_PYTHON` 指定 Python 路径。
+首次运行时，程序会按锁定的版本下载依赖并构建编辑器。如果浏览器没有自动打开，请访问终端里 **Local** 后面显示的网址。选择 **Word document** 或 **Markdown** 即可新建文档。结束时先保存文件，再回到终端按 **Ctrl+C** 停止服务。
 
 [构建和测试命令（英文）](docs/guide.en.md#build-the-document-editors) · [各平台验证结果（英文）](docs/verification.en.md) · [Linux（英文）](docs/linux-verification.md) · [Android 构建（韩文）](docs/android.md)
 
 ## 可选的 Studio 工具与命令行
 
-- **Studio** 已随上述安装包提供。从源码运行时，可[自行构建引擎](engines/studio/README.md)或[导入版本匹配的资源包](docs/guide.en.md#optional-studio-and-cli)。浏览器预览和 Android 版仅包含文档编辑器。
+- **Studio** 已包含在 GPUI 桌面应用中。单独的[引擎资源包](engines/studio/README.md)和[导入命令](docs/guide.en.md#optional-studio-and-cli)用于构建网页和兼容版本。
 - **CLI 和 MCP** 为可选功能。在搭载 Apple 芯片的 Mac 上，如需安装 CLI 或选择文件关联，请改用 [Mac 安装向导 PKG](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-macOS-arm64.pkg)。安装时勾选 CLI，建议先[仅授予专用文件夹的只读权限](docs/cli.md)。
 - **AI 编辑**可按需启用。你可以先审阅修改建议，再决定是否应用。请求可能会将文档上下文、附件、对话记录和已保存的指令发送给[所选 AI 服务](docs/agent-harness.md)。
 

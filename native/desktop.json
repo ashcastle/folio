@@ -166,6 +166,152 @@
       ],
       "role": "Editor",
       "rank": "Alternate"
+    },
+    {
+      "ext": [
+        "dxf"
+      ],
+      "name": "CAD 도면",
+      "role": "Editor",
+      "rank": "Alternate",
+      "mimeType": "image/vnd.dxf"
+    },
+    {
+      "ext": [
+        "dwg"
+      ],
+      "name": "AutoCAD 도면",
+      "role": "Editor",
+      "rank": "Alternate",
+      "mimeType": "image/vnd.dwg"
+    },
+    {
+      "ext": [
+        "svg"
+      ],
+      "name": "벡터 그림",
+      "role": "Editor",
+      "rank": "Alternate",
+      "mimeType": "image/svg+xml"
+    },
+    {
+      "ext": [
+        "vectorcraft"
+      ],
+      "name": "벡터 디자인",
+      "role": "Editor",
+      "rank": "Alternate",
+      "mimeType": "application/x-folio-vector"
+    },
+    {
+      "ext": [
+        "figcraft"
+      ],
+      "name": "인터페이스 디자인",
+      "role": "Editor",
+      "rank": "Alternate",
+      "mimeType": "application/x-folio-fig"
+    },
+    {
+      "ext": [
+        "designcraft"
+      ],
+      "name": "편집 디자인",
+      "role": "Editor",
+      "rank": "Alternate",
+      "mimeType": "application/x-folio-design"
+    },
+    {
+      "ext": [
+        "pcraft"
+      ],
+      "name": "사진 편집",
+      "role": "Editor",
+      "rank": "Alternate",
+      "mimeType": "application/x-folio-photo"
+    },
+    {
+      "ext": [
+        "olight"
+      ],
+      "name": "사진 현상",
+      "role": "Editor",
+      "rank": "Alternate",
+      "mimeType": "application/x-folio-light"
+    },
+    {
+      "ext": [
+        "fbatch"
+      ],
+      "name": "사진 일괄 처리",
+      "role": "Editor",
+      "rank": "Alternate",
+      "mimeType": "application/x-folio-batch"
+    },
+    {
+      "ext": [
+        "tcraft"
+      ],
+      "name": "텍스처 페인팅",
+      "role": "Editor",
+      "rank": "Alternate",
+      "mimeType": "application/x-folio-texture"
+    },
+    {
+      "ext": [
+        "mcraft",
+        "mcmat",
+        "sbs"
+      ],
+      "name": "재질 디자인",
+      "role": "Editor",
+      "rank": "Alternate",
+      "mimeType": "application/x-folio-material"
+    },
+    {
+      "ext": [
+        "ofvideo"
+      ],
+      "name": "영상 편집",
+      "role": "Editor",
+      "rank": "Alternate",
+      "mimeType": "application/x-folio-film"
+    },
+    {
+      "ext": [
+        "ofani"
+      ],
+      "name": "애니메이션",
+      "role": "Editor",
+      "rank": "Alternate",
+      "mimeType": "application/x-folio-animation"
+    },
+    {
+      "ext": [
+        "ofmotion"
+      ],
+      "name": "모션 그래픽",
+      "role": "Editor",
+      "rank": "Alternate",
+      "mimeType": "application/x-folio-motion"
+    },
+    {
+      "ext": [
+        "ofaudio"
+      ],
+      "name": "오디오 편집",
+      "role": "Editor",
+      "rank": "Alternate",
+      "mimeType": "application/x-folio-audio"
+    },
+    {
+      "ext": [
+        "deckcraft"
+      ],
+      "name": "프레젠테이션",
+      "role": "Editor",
+      "rank": "Alternate",
+      "mimeType": "application/x-folio-deck"
     }
   ]
 }

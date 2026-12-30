@@ -1,107 +1,212 @@
-# Native 3D editor
+# GPUI 3D design
 
-GPUI starts `folio-solid` as a separate native window. The editor uses the
-pinned SolidCraft kernel, its egui editing tools and the platform wgpu backend.
-The optional first argument is a design or import file. `FOLIO_LANGUAGE=ko`
-or `en` supplies the system language until a user picks one in Preferences.
+The 3D editor lives in the GPUI tab in
+[`native/src/studio/solid.rs`](../../../native/src/studio/solid.rs). It owns
+the camera, sketch input, property fields, selection, timeline and drawing.
+Each tab starts one private `folio-solid --worker-v1` process for the exact
+SolidCraft model, solver, undo history, import and export. It has no window
+or listening port. The worker exits on pipe close.
 
-## Build on the target host
+When Folio starts on the home screen, it sends one empty state request
+in the background after the window draws. This overlaps first-use OS
+validation with browsing the home screen. A tab opened during validation
+can claim the worker once. Its commands follow the empty request on the
+same private pipe. If no tab claims it, the worker is reaped as soon as
+it answers. Launching with a file path skips this preparation.
 
-From the repository root, use the same Rust toolchain as Folio (Rust 1.98+
-for the CAD workspace), Node, Git and Python 3. The first build downloads the
-pinned Git source and Cargo dependencies.
-It does not need a browser, wasm32 target or JavaScript package installation.
+A new tab paints its grid while the OS starts the worker. For a saved
+`.solidcraft`, `.sc`, `.scprt` or `.scasm` project, the tab can show the project's 512 × 384
+thumbnail until the model opens. The picture is read-only. The loader
+checks the document and PNG digests and caps archive reads, decoded image
+size and metadata. Missing or stale pictures are skipped.
+
+The host requests progress during file opens. If no usable saved picture
+exists, the worker can also send temporary 512 × 384 RGBA frames of the
+parts already evaluated. These frames never enter history, selection,
+measurement or saving. A large scene can skip a frame when it exceeds
+the preview budget. The last reply always contains the regular model or
+an error. Clients that omit `progress` still receive a single reply.
+
+The worker sends display meshes and sketch paths after model changes.
+When at least four visible bodies need new meshes, SolidCraft schedules
+that work on up to eight threads. The worker reads each body's normal
+mesh cache in document order to keep face and edge picks stable.
+GPUI reuses the display data for
+orbit, pan, zoom and picking. The display mesh carries the original B-rep
+face and edge numbers. Geometry changes go through SolidCraft commands.
+The inspector can preview a command on a temporary session before applying
+it. A failed model change restores the previous state.
+
+## Build
+
+Run from the repository root with Git, Python 3, Node and the Folio Rust
+toolchain. The first build fetches the pinned Git commit and Cargo packages.
 
 ```sh
 node scripts/macos/build-solid.mjs
 node scripts/macos/build-solid.mjs --verify
 ```
 
-The output under `native/target/solid/release` is `folio-solid` (with
-`.exe` on Windows), its `folio-solid-notices` directory and a build receipt.
-`CARGO_TARGET_DIR` replaces the `native/target` prefix. The receipt checks the
-source inputs and every output before packaging. Distribute the notices
-with the helper. The first build compiles a large kernel. A matching receipt
-skips the build entirely.
+The same builder runs on macOS, Windows and Linux. It installs
+[`worker.rs`](worker.rs) as a binary target in the upstream
+`solidcraft-engine-app` crate. Cargo uses the project's pinned dependency
+patch and lockfile. The build checks the target's normal dependency tree
+for unexpected GUI and web runtimes. Distribute `folio-solid-notices`
+alongside the worker. It includes upstream attribution, SolidCore licenses
+and supplemental Rust dependency notices.
 
-On macOS use `CARGO_BUILD_TARGET=x86_64-apple-darwin` or
-`CARGO_BUILD_TARGET=aarch64-apple-darwin` to produce a specific architecture.
-The target name then appears between `solid` and `release`. Use the same
-target and deployment settings for verification. Each build checks the
-resulting Mach-O architecture before signing.
+The default output is `native/target/solid/release/folio-solid` with a
+`.exe` suffix on Windows. `CARGO_TARGET_DIR` replaces the `native/target`
+prefix. An explicit `CARGO_BUILD_TARGET` inserts a target directory before
+`release`. Use the same target and deployment settings for verification.
+The builder strips a staged copy and signs it on macOS. It checks the
+receipt, executable and notices before reuse. Builds of the same target
+serialize publication.
 
-The build strips private symbols from the staged macOS executable before
-signing. Linux and MinGW use the target's GNU strip tool when available.
-For linked MinGW executables the build removes the COFF symbol table.
-The PE sections still contain the runtime loader and exception information.
-Set `STRIP` to select a specific GNU-compatible executable. Cargo's original
-output remains available for debugging.
+Set `FOLIO_SOLID_SOURCE` to a Git repository containing the pinned commit
+for local builds. Only the Git objects are read. With the Rust dependencies
+cached, set `CARGO_NET_OFFLINE=true` for offline builds. The builder patches
+a private checkout and removes it after compilation. Use `--prepare` to
+retain a checkout for inspection. `FOLIO_SOLID_BUILD_ROOT` selects a short
+working path when required by Windows tooling.
 
-Windows builds support MSVC and MinGW. To cross-build with MinGW, install
-the Rust target and its C compiler and linker, then set
-`CARGO_BUILD_TARGET=x86_64-pc-windows-gnu`. With LLVM-MinGW on macOS or
-Linux, use `aarch64-pc-windows-gnullvm` or `x86_64-pc-windows-gnullvm`.
-The GNU build uses the target's `<cpu>-w64-mingw32-windres` (or `windres`
-on Windows) to convert the icon and version resource to COFF. Set
-`WINDRES` to use another executable.
-The two linkers reserve 8 MiB for the main thread's CAD operations.
-
-Windows uses Direct3D 12 by default. Under Wine the Direct3D probe can
-succeed even if opening the window fails. The [Windows adapter](windows-graphics.patch)
-selects Vulkan for the automatic setting under Wine. It leaves explicit
-graphics choices and `WGPU_BACKEND` alone.
-
-For LLVM-MinGW only, install libclang on the build machine. QuickJS does
-not ship Rust bindings for the Windows `gnullvm` triples. A target-specific
-[lockfile patch](quickjs-gnullvm.patch) enables its bindgen feature. This
-keeps the script runtime available on both architectures. Set `LIBCLANG_PATH`
-to the directory containing libclang when necessary. For an ARM64 cross
-build with LLVM-MinGW in `$MINGW`, for example, use the target's own headers.
+Cross builds for LLVM-MinGW use the target-specific
+[QuickJS patch](quickjs-gnullvm.patch) to derive bindings from the
+target headers. Supply libclang on the build machine. For ARM64 with
+LLVM-MinGW in `$MINGW`, use the matching Clang and headers.
 
 ```sh
 export CLANG_PATH="$MINGW/bin/aarch64-w64-mingw32-clang"
 export BINDGEN_EXTRA_CLANG_ARGS_aarch64_pc_windows_gnullvm="--target=aarch64-w64-mingw32 -isystem '$MINGW/aarch64-w64-mingw32/include'"
 ```
 
-For an offline rebuild set `FOLIO_SOLID_SOURCE` to a Git repository containing
-the pinned commit and `CARGO_NET_OFFLINE=true` once the Rust dependencies
-are cached. Only Git objects from that repository are used. To inspect the
-adapted source, pass `--prepare` and keep the checkout at the printed path.
-Normal builds remove their disposable checkout after compilation. Set
-`FOLIO_SOLID_BUILD_ROOT` to choose a short local directory for these working
-copies, for example on a Windows host with a long project path.
+## Verify the worker and GPUI editor
 
-## Exercise a real window
-
-Use a graphical desktop with hardware acceleration. On Windows append
-`.exe` and use `python`. A screenshot requires an unobscured
-window. Omit `--screenshot` if the desktop cannot guarantee that. In a VM
-without a hardware GPU, add `--allow-software` to check the fallback path.
-The Windows test runs with native Windows Python and the normal Windows
-`icacls` utility on an interactive desktop. The edit and reopen timings
-work independently of a console or screenshot capture.
+The Python smoke test runs without a display. It creates a drilled plate
+and a sketch extrusion, checks revision identity, validates mesh records,
+and verifies the measured volumes after project and STEP round trips.
+Use `--artifacts` with an existing output directory to keep the generated
+models. Add `--startup-design path/to/part.solidcraft` to time loading
+a specific model. Reported worker wall times include OS validation and
+preparing the first display data.
 
 ```sh
-python3 -B engines/studio/native-solid/check.py native/target/solid/release/folio-solid --startup 3 --screenshot
+worker="$PWD/native/target/solid/release/folio-solid"
+python3 -B engines/studio/native-solid/check.py "$worker" --startup 3
+python3 -B engines/studio/native-solid/check.py "$worker" --startup 3 --startup-design path/to/part.solidcraft
+FOLIO_TEST_SOLID="$worker" cargo test --manifest-path native/Cargo.toml studio::solid:: -- --include-ignored --test-threads=1 --nocapture
 ```
 
-The optional startup pass measures ordinary launches in a fresh profile
-and then in the same profile. It closes the test window between launches.
-On Windows this includes the window started by the modeler's watchdog.
-On Linux each run has its own process group so the signal reaches both
-the supervisor and the window.
-Use `--startup-design path/to/model.solidcraft` with `--startup`
-to launch with a disposable copy of a known design. Wall time includes OS
-executable validation and shader compilation. Existing system GPU caches
-may affect the first run. The edit and reopen tests separately report
-`interactive_ms` for a nonempty viewport after loading. The edit pass enables the authenticated
-loopback test interface only for the windows it starts. It drills a plate,
-renders it, exports STEP and saves the design. It reopens both files in
-separate processes, accepts the STEP import options and checks the volume
-of both models. It also saves a converted copy and checks that the exported
-STEP file stayed intact. To inspect its files and logs, add
-`--artifacts` followed by an existing output directory.
+On Windows, use the full `.exe` path and set `FOLIO_TEST_SOLID` in the
+test environment. The path override exists only in test builds.
 
-Production builds omit usage statistics. Automatic updates, installation
-of CLI tools and registration with other apps are disabled. Preferences,
-recovery data and caches use Folio's own directories.
+In Folio, open **3D 설계**, choose **스케치** and **XY · 위**, then click
+opposite rectangle corners or enter the exact coordinates and choose
+**적용**. Choose **스케치 완료**, **돌출**, enter the distance and choose
+**미리보기** or **적용**. Drag to orbit, right-drag to pan, use the wheel
+to zoom and press **F** to fit. Click a face or edge to select it.
+Double-click to select its body. Use Shift to select more than one item.
+Press **Shift+F** to frame the selected bodies and **F** to see the whole
+assembly. The camera also frames new arrays, mirrors and copies.
+Use **선택 바디만 표시** to isolate parts and **바디 표시 복원** to restore
+the previous visibility, including bodies hidden before isolation. Without
+an isolation in effect the latter shows every body. Visibility changes can
+be undone and saved. Framing only changes the camera.
+
+Use **측정** or **추가 도구** to find **질량 중심** and **간섭 검사**.
+The centre marker uses SolidCraft's material densities and world
+placements. With one selected body the overlap check compares it with the
+rest of the design. With more than one selection it compares only that
+group. An empty selection checks the whole design. Numbered markers locate
+the reported overlaps. The inspector lists up to 16 by volume and indicates
+skipped pairs, results below tolerance or a partial check after 10 seconds.
+
+For an interactive dimension, drag the arrows on a box, cylinder,
+sphere, extrusion or move. Release to preview the exact operation, then
+press Enter to apply or Esc to cancel. The same fields accept numeric
+expressions and named design parameters. Pick two circular edges and
+choose **측정** to read their centre spacing and minimum clearance.
+
+To edit an STL, select its mesh in the body list. **메시를 솔리드로 변환**
+uses the chosen tolerance to fit editable faces. **메시 단순화** keeps
+the original and makes a lower-resolution copy, by triangle count or
+percentage. Save imported work as a project to retain the feature tree.
+
+Copy and paste of sketch geometry and features work inside the same
+design. Pasting a body opens the move or copy preview so the new
+position can be set before applying the edit. The system clipboard gets
+a text description. Pasting arbitrary text cannot execute a command.
+
+## Measuring project reads
+
+Measure the saved thumbnail, first editable model and subsequent camera
+motion separately. A fresh worker launch includes OS verification, which
+can dominate the first launch of a newly signed build. The Python check
+also validates every vertex and triangle before reporting a load.
+
+For the mesh comparison, two already-running release workers on Apple
+Silicon opened arrays of a drilled flange and translucent cover. The
+request timer ran from writing the request to receiving the final display
+byte. One warm-up preceded six timed reads with alternating worker order.
+The serialized headers and geometry matched byte for byte.
+
+| Model | Display triangles | Serial median | Parallel median |
+| --- | ---: | ---: | ---: |
+| 3 × 3 array, 18 bodies | 18,342 | 321 ms | 131 ms |
+| 6 × 6 array, 72 bodies | 73,368 | 1,231 ms | 375 ms |
+
+These local measurements include concurrent build activity. The editor
+test for the six-body array separately checks hidden members, ordering,
+mesh sizes, selection framing and exact volume after a project round trip.
+The exchange test writes each export into the same kind of temporary file
+the GPUI host uses, reopens each model, and checks the OBJ material link.
+
+## Data and recovery
+
+Every request and reply starts with a little-endian 32-bit JSON length.
+The reply header declares the subsequent binary payload length. Header
+and geometry sizes are bounded, and the tab validates coordinates, counts
+and indices before drawing. Requests are limited to modeling operations
+and file actions selected by the host.
+
+The host writes project and recovery files through a scratch copy of the
+session. Saving a recovery copy leaves the live source path and history
+unchanged. Exchange files require Save As. OBJ and MTL are exported
+together as a single ZIP. If the worker stops, the tab can replay successful
+commands while the original input files remain unchanged. Save and export
+requests are excluded from that journal. The host's recovery snapshots
+remain independent of this live recovery path.
+
+## Large design histories
+
+The [native engine patch](large-designs.patch) shares unchanged bodies
+across timeline steps. A write detaches just the edited body. The
+per-step lineage marker stays local. When saving, two successive steps
+that reference the same body in the same slot share its record index.
+Changing the body or moving it to another slot invokes the standard
+record lookup.
+
+When a normal model cache exceeds its byte budget, Folio tries to
+store repeated, ordered lists of feature outputs once before discarding
+intermediate model states. This extension is confined to the optional
+`cache/model.json` entry and has a distinct format identifier.
+Older readers can rebuild the model from the design. The reader checks
+the indices, ranges and total expansion cost before constructing lists.
+For a long timeline, a background worker prepares the disposable local
+cache. An explicit save still waits for the requested project.
+
+To measure an existing self-contained design, use a release worker and
+an empty directory for the new copies.
+
+```sh
+mkdir -p results
+python3 -B engines/studio/native-solid/check.py "$worker" --artifacts results --roundtrip-design path/to/part.solidcraft
+```
+
+This reports the first progress and partial frames when available,
+time to receive the entire model, recovery and regular save times, bytes
+written, retained timeline states and time to reopen in a fresh profile.
+Worker timings stop after receiving the binary payload. Python then checks
+geometry indices and coordinates, compares feature and body summaries and
+checks that the original file is unchanged. See the
+[GPUI window checks](../../../docs/native.md) for rendering times.

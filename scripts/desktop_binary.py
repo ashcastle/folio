@@ -20,6 +20,7 @@ def mac_modeler(app: Path, parent: dict) -> Path:
             or info.get('CFBundleIdentifier') != 'com.estimate.editor.model'
             or info.get('CFBundleExecutable') != executable.name
             or info.get('CFBundlePackageType') != 'APPL' or info.get('CFBundleDocumentTypes')
+            or info.get('LSBackgroundOnly') is not True
             or any(info.get(key) != parent[key] for key in
                    ('CFBundleShortVersionString', 'CFBundleVersion', 'LSMinimumSystemVersion'))):
         raise ValueError('Missing or incompatible Folio 3D helper application')

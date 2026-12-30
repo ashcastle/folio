@@ -17,13 +17,13 @@ def main():
         root = Path(name)
         data = root / 'Library/Application Support/com.estimate.editor/Recovery-v1'
         env = dict(os.environ, HOME=name, FOLIO_CHECK_RECOVERY='write')
-        env.pop('FOLIO_CHECK_PANEL', None)
+        env.pop('FOLIO_CHECK_DESIGN', None)
         writer = subprocess.Popen([binary, '--native-check', root / 'write'], env=env, cwd=root)
         try:
-            until = time.monotonic() + 45
-            while not any(data.glob('*.edits')):
+            until = time.monotonic() + 120
+            while not (any(data.glob('*.edits')) and any(data.glob('*.project/revision.ofani'))):
                 if writer.poll() is not None or time.monotonic() >= until:
-                    raise RuntimeError('No complete draft was written')
+                    raise RuntimeError('Both the document and project need a complete draft')
                 time.sleep(0.05)
         finally:
             writer.kill()
@@ -32,10 +32,10 @@ def main():
             raise RuntimeError('The writer must be force-quit before reopening')
         env['FOLIO_CHECK_RECOVERY'] = 'read'
         out = args.captures.absolute() if args.captures else root / 'read'
-        subprocess.run([binary, '--native-check', out], env=env, cwd=root, check=True, timeout=50)
+        subprocess.run([binary, '--native-check', out], env=env, cwd=root, check=True, timeout=130)
         if any(data.iterdir()):
             raise RuntimeError('Saving the recovered copy left draft data behind')
-        print('GPUI force-quit, restore, verify, Save As and cleanup passed')
+        print('GPUI force-quit, restore, Save As and cleanup passed for the document and project')
 
 
 if __name__ == '__main__':

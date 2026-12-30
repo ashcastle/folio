@@ -12,7 +12,7 @@ Draft a report, adjust a chart, then mark up the PDF. Folio keeps ordinary editi
 
 **[Beta 0.1.0-beta.1](https://github.com/ashcastle/folio/releases/tag/v0.1.0-beta.1)** includes the document editors and all 17 Studio tools. No terminal or developer tools required.
 
-> The beta.1 installers below use Tauri. For the [GPUI desktop build](docs/native.md) on macOS, Windows or Linux, run `npm run desktop` from this checkout. The native 3D editor requires the Studio packs.
+> For the current [GPUI desktop app](docs/native.md) on macOS, Windows and Linux, run `npm run desktop`. Documents, creative tools and 3D Design share the same window. The beta.1 installers linked below still use Tauri.
 
 | System | Download | Install |
 | --- | --- | --- |
@@ -48,9 +48,9 @@ The app interface is available in **English** and **한국어**. Switch language
 
 ## Run from source
 
-### Try it locally
+### GPUI desktop
 
-The quickest way to try the document editors is in your browser. You only need [Node.js 24 LTS](https://nodejs.org/en/download) (24.15.0 or later in the 24.x series) with npm.
+On macOS, Windows or Linux, install [Node.js 24 LTS](https://nodejs.org/en/download) 24.15.0 or later, Git, Python 3.12+, Rust 1.100.0 and the [build tools for your OS](docs/native.md).
 
 1. On GitHub, choose **Code → Download ZIP** and extract the archive.
 2. Open a terminal in the extracted folder containing `package.json`.
@@ -60,25 +60,23 @@ The quickest way to try the document editors is in your browser. You only need [
 npm start
 ```
 
-The first run downloads the locked dependencies and builds the editors. Your browser opens automatically. If it stays closed, open the **Local** URL printed in the terminal. Choose **Word document** or **Markdown** to start. Save your work before pressing **Ctrl+C** in the terminal to stop the server.
+The first build downloads the pinned sources and compiles the editors and geometry worker. Later launches reuse the bundle until its inputs change. Use `OFFICER_PYTHON` to select a Python interpreter. You can also use `npm run desktop` to open the same app.
 
-The preview runs on your computer. For system printing, native file dialogs, desktop conversions and provider sign-in, use the [desktop app](#download-folio).
+### Browser preview
 
-### Build the document editors
-
-To build the GPUI app for macOS, Windows or Linux, also install Git, Python 3.12+, Rust 1.100.0 and the [build tools for your OS](docs/native.md). Run this command in the project folder.
+The quickest way to try the document editors is in your browser. You only need [Node.js 24 LTS](https://nodejs.org/en/download) (24.15.0 or later in the 24.x series) with npm.
 
 ```sh
-npm run desktop
+npm run web
 ```
 
-This installs npm packages on a fresh checkout and opens Folio. The first build compiles the Rust code. Subsequent launches reuse the local app until its inputs change. Set `OFFICER_PYTHON` to select a Python interpreter.
+The first run downloads the locked dependencies and builds the editors. Your browser opens automatically. If it stays closed, open the **Local** URL printed in the terminal. Choose **Word document** or **Markdown** to start. Save your work before pressing **Ctrl+C** in the terminal to stop the server.
 
 [Build and test commands](docs/guide.en.md#build-the-document-editors) · [Platform checks](docs/verification.en.md) · [Linux](docs/linux-verification.md) · [Android build (Korean)](docs/android.md)
 
 ## Optional Studio and CLI
 
-- **Studio** is built into the downloads above. For a source build, [build the engines](engines/studio/README.md) or [import a matching pack](docs/guide.en.md#optional-studio-and-cli). The browser preview and Android build contain the document editors only.
+- **Studio** is included in the GPUI build. The separate [engine packs](engines/studio/README.md) and [import commands](docs/guide.en.md#optional-studio-and-cli) are for web and compatibility builds.
 - **CLI and MCP** are optional. On Apple silicon, use the [Mac installer with CLI and file association choices](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-macOS-arm64.pkg) instead of the DMG. Select the CLI during installation. Start with [read-only access to a dedicated folder](docs/cli.md).
 - **AI editing** is optional. Review suggested changes before applying them. Requests can include document context, attachments, chat history and saved instructions. Check what you share with your [chosen provider](docs/agent-harness.md).
 

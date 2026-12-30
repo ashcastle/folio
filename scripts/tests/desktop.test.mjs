@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
 import {execFileSync} from 'node:child_process';
+import test from 'node:test';
 import {createHash} from 'node:crypto';
-import {mkdir, mkdtemp, readFile, rm, utimes, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {dirname, join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {desktopPlatform} from '../desktop-environment.mjs';
-import {addDesktopInput,desktopFrame} from '../desktop-assets.mjs';
+import {addDesktopInput} from '../desktop-assets.mjs';
 import {stripDesktop} from '../desktop-strip.mjs';
 import {installedStudio} from '../studio-variants.mjs';
 import {digest, root} from '../studio-pins.mjs';
@@ -33,41 +33,41 @@ test('cross builds strip static PE symbols with the target tool only', {skip:pro
   ]);
 });
 
-test('a second architecture can regenerate panel assets without invalidating the first GPUI build', async t => {
+test('the GPUI build tracks native and Korean font inputs independently from browser assets', async t => {
   const dir=await mkdtemp(join(tmpdir(),'gpui-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
+  const entries=['native/src','public/pdfjs/fonts'];
   const stamp=()=>{
     const hash=createHash('sha256');
-    addDesktopInput(hash,dir,'public');
+    for (const entry of entries) addDesktopInput(hash,dir,entry);
     return hash.digest('hex');
   };
-  const generated=['pdfjs/wasm/image.wasm','pptx/NOTICE','compliance/mpl/index.html'];
-  const upstream='third-party/upstream/NOTICE';
-  for (const name of [...generated,upstream]) {
-    const file=join(dir,'public',name);
+  for (const item of ['native/src/main.rs','public/pdfjs/fonts/FolioSans-Regular.ttf','public/studio/frame.html']) {
+    const file=join(dir,item);
     await mkdir(dirname(file),{recursive:true});
     await writeFile(file,'old');
   }
   const first=stamp();
-  for (const name of generated) {
-    const file=join(dir,'public',name);
-    await writeFile(file,'old');
-    await utimes(file,1,1);
-    assert.equal(stamp(),first,name);
-    await writeFile(file,'new');
-    await utimes(file,1,1);
-    assert.notEqual(stamp(),first,name);
-    await writeFile(file,'old');
-  }
-  await writeFile(join(dir,'public/third-party/index.html'),'browser only');
+  await writeFile(join(dir,'public/studio/frame.html'),'browser only');
   assert.equal(stamp(),first);
-  await writeFile(join(dir,'public',upstream),'changed');
-  assert.notEqual(stamp(),first);
+  await writeFile(join(dir,'native/src/main.rs'),'changed');
+  const second=stamp();
+  assert.notEqual(second,first);
+  await writeFile(join(dir,'public/pdfjs/fonts/FolioSans-Regular.ttf'),'changed');
+  assert.notEqual(stamp(),second);
 });
 
 test('desktop commands start GPUI and the legacy CLI is explicitly named', async () => {
   const {scripts}=JSON.parse(await readFile(join(root,'package.json'),'utf8'));
   assert.equal(scripts.desktop,'node scripts/start.mjs --desktop');
+  assert.equal(scripts.start,scripts.desktop);
+  assert.equal(scripts.dev,scripts.desktop);
+  for(const cmd of ['dev','start','desktop']) assert.equal(scripts['pre'+cmd],undefined);
+  assert.equal(scripts.web,'node scripts/start.mjs --web');
+  assert.equal(scripts['preweb:dev'],'npm run build:assets');
+  const {build}=JSON.parse(await readFile(join(root,'src-tauri/tauri.conf.json'),'utf8'));
+  assert.equal(build.beforeDevCommand,'npm run web:dev');
+  assert.match(scripts['web:dev'],/^vite .*--port 1420\b/);
   for(const entry of ['build:native','build:desktop']) assert.equal(scripts[entry],'node scripts/build-desktop.mjs');
   assert.equal(scripts['tauri:compat'],'tauri');
   assert.equal(scripts.tauri,undefined);
@@ -77,17 +77,25 @@ test('desktop commands start GPUI and the legacy CLI is explicitly named', async
   assert.match(mac,/build-desktop\.mjs/);
   const lock=await readFile(join(root,'native/Cargo.lock'),'utf8');
   assert.match(lock,/^name = "gpui"$/m);
+  const shared=[...lock.matchAll(/^source = "git\+https:\/\/github.com\/storytold\/craft-libs[^#"]*#([a-f0-9]{40})"$/gm)];
+  assert.ok(shared.length > 0);
+  assert.equal(new Set(shared.map(match=>match[1])).size,1, 'link a single revision of craft-libs');
   assert.doesNotMatch(lock,/^name = "(?:tauri|tauri-runtime|wry)"$/m);
 });
 
-test('Mac exports publish complete chunks and preserve concurrent edits', {skip:process.platform!=='darwin'}, async t => {
-  const folder=await mkdtemp(join(tmpdir(),'folio-panel-save-'));
-  t.after(()=>rm(folder,{recursive:true,force:true}));
-  const program=join(folder,'test-writer');
-  execFileSync('xcrun',['clang','-fobjc-arc','-Wall','-Wextra','-Werror','-mmacosx-version-min=11.0',
-    '-Inative/src','native/src/panel_export.m','scripts/tests/panel-export.m','-framework','Foundation',
-    '-o',program],{cwd:root});
-  execFileSync(program,[folder],{cwd:folder});
+test('the default launcher forwards project names to GPUI without a web install',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'folio launch-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const start=join(dir,'scripts','start.mjs');
+  await mkdir(dirname(start));
+  await writeFile(start,await readFile(join(root,'scripts/start.mjs')));
+  await writeFile(join(dirname(start),'build-desktop.mjs'),
+    'console.log(JSON.stringify(process.argv.slice(2)))');
+  const names=['조립품 설계.solidcraft','도면 (1).dxf'];
+  for (const args of [names,['--desktop',...names]]) {
+    const received=execFileSync(process.execPath,[start,...args],{cwd:dir,encoding:'utf8'});
+    assert.deepEqual(JSON.parse(received),['--run',...names]);
+  }
 });
 
 test('desktop staging follows the target system, including explicit native triples', () => {
@@ -107,21 +115,19 @@ test('desktop staging follows the target system, including explicit native tripl
   assert.throws(()=>desktopPlatform('other',''),/Unsupported Folio desktop target/);
 });
 
-test('only the macOS scheme handler is listed in the embedded frame', async () => {
-  const src=await readFile(join(root,'public/studio/frame.html'),'utf8');
-  const mac=desktopFrame(src,'macos');
-  assert.ok(mac.includes("script-src 'self' folio://localhost 'wasm-unsafe-eval'"));
-  assert.ok(!mac.includes('tauri://'));
-  for (const platform of ['linux','windows',desktopPlatform('darwin','aarch64-pc-windows-gnullvm')]) {
-    const browser=desktopFrame(src,platform);
-    assert.ok(browser.includes("script-src 'self' 'wasm-unsafe-eval'"));
-    assert.doesNotMatch(browser,/(?:tauri|folio):\/\//);
+test('desktop builds only the native editors and headless worker', async () => {
+  const build=await readFile(join(root,'scripts/build-desktop.mjs'),'utf8');
+  assert.match(build,/installFonts\(resources\)/);
+  assert.match(build,/LSBackgroundOnly:true/);
+  assert.doesNotMatch(build,/wasm-only|[.]ofw|installedStudio|prepare-studio[.]mjs|buildPanels|web\/index/);
+  const lock=await readFile(join(root,'native/Cargo.lock'),'utf8');
+  for(const id of ['cad','vector','design','fig','grid','word','deck','pdf']){
+    assert.ok(lock.includes('name = "'+id+'craft-engine"'));
   }
-  assert.throws(()=>desktopFrame(mac,'windows'),/Review/);
-  assert.throws(()=>desktopFrame(src+src,'linux'),/Review/);
+  assert.doesNotMatch(lock,/^name = "(?:eframe|egui|webkit2gtk|tauri|wry|wasmer|wasmtime)"$/m);
 });
 
-test('document-only builds always use current bindings', async t => {
+test('browser builds without installed packs use current bindings', async t => {
   const folder=await mkdtemp(join(tmpdir(),'folio-no-engines-'));
   t.after(()=>rm(folder,{recursive:true,force:true}));
   const {manifest,beta}=await installedStudio(folder);

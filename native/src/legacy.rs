@@ -1,12 +1,12 @@
 //! Inspect a bounded byte copy on a GPUI background worker. Neither the
-//! sandboxed Mac converter nor the local WordCraft panel gets a source path.
-#[cfg(macos_ui)]
+//! sandboxed Mac converter nor the local WordCraft engine gets a source path.
+#[cfg(target_os = "macos")]
 use crate::{document::Document, presentation_import};
 use crate::{document::Kind, document_import};
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
-#[cfg(macos_ui)]
+#[cfg(target_os = "macos")]
 #[derive(Clone)]
 pub(crate) struct Import {
     pub source: PathBuf,
@@ -14,13 +14,13 @@ pub(crate) struct Import {
 }
 
 /// Constructible only after both signature and active-content checks pass.
-#[cfg(not(macos_ui))]
+#[cfg(not(target_os = "macos"))]
 pub(crate) struct WordSnapshot {
     path: PathBuf,
     bytes: Vec<u8>,
 }
 
-#[cfg(not(macos_ui))]
+#[cfg(not(target_os = "macos"))]
 impl WordSnapshot {
     pub fn path(&self) -> &Path {
         &self.path
@@ -51,7 +51,7 @@ impl Format {
         Some(Self { extension, output })
     }
 
-    #[cfg(not(macos_ui))]
+    #[cfg(not(target_os = "macos"))]
     pub fn snapshot(self, path: &Path) -> Result<WordSnapshot> {
         anyhow::ensure!(
             self.output == Kind::Word,
@@ -68,7 +68,7 @@ impl Format {
         Ok(WordSnapshot { path, bytes })
     }
 
-    #[cfg(macos_ui)]
+    #[cfg(target_os = "macos")]
     pub fn import(self, source: PathBuf, input: &[u8]) -> Result<Document> {
         // Only the semaphore and timeout need an async driver. No additional
         // worker threads, network driver or global runtime are needed.
@@ -90,7 +90,7 @@ impl Format {
         self.open_copy(source, bytes, warnings)
     }
 
-    #[cfg(macos_ui)]
+    #[cfg(target_os = "macos")]
     fn open_copy(
         self,
         source: PathBuf,
@@ -113,7 +113,7 @@ impl Format {
     }
 }
 
-#[cfg(all(test, macos_ui))]
+#[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
     use crate::native_conversion::{PROTECTED, libreoffice_available, native::run_textutil};

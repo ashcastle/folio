@@ -11,7 +11,8 @@ static BOOL OFMatchesCLI(NSString *path, NSString *expected) {
     if (fd < 0) return NO;
     struct stat info;
     BOOL ok = fstat(fd, &info) == 0 && S_ISREG(info.st_mode) && (info.st_mode & S_IXUSR)
-        && info.st_size > 0 && info.st_size <= 64*1024*1024;
+        // Includes the seven signed, compressed CLI engines.
+        && info.st_size > 0 && info.st_size <= 320*1024*1024;
     CC_SHA256_CTX ctx;
     CC_SHA256_Init(&ctx);
     uint8_t block[32768], digest[CC_SHA256_DIGEST_LENGTH];

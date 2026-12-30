@@ -55,9 +55,9 @@ ZIP은 소스 공개와 별도로 검토합니다. 배포할 때는 같은 태�
 
 배포할 조합과 일치하는 [런타임 고지](../public/studio/runtime-notices.txt), [의존성 목록](../engines/studio/runtime-dependencies.json), [MPL 대응 소스](../engines/studio/dependencies/mpl/)도 검토합니다. 엔진을 새로 컴파일했다면 [빌드에 사용한 소스 트리에서 목록을 대조](../engines/studio/README.md)합니다. 기본 문서 빌드의 네이티브 고지 검사는 선택 엔진의 의존성까지 검사하지 않습니다.
 
-## 별도 Rust 시험판
+## GPUI 데스크톱
 
-[GPUI 데스크톱](native.md)의 진입점과 플랫폼 의존성은 `native/`에 있습니다. 앱은 `native-notices`, 전용 3D 설계 도구는 `folio-solid-notices`에 각 빌드의 의존성 목록과 고지를 포함합니다. 기존 웹·CLI 고지와 별도로 검토하세요.
+[GPUI 데스크톱](native.md)의 진입점과 플랫폼 의존성은 `native/`에 있습니다. 앱은 `native-notices`, 화면 없이 동작하는 3D 계산 프로그램은 `folio-solid-notices`에 각 빌드의 의존성 목록과 고지를 포함합니다. 기존 웹·CLI 고지와 별도로 검토하세요.
 
 ## 승인 전 마지막 확인
 
@@ -71,10 +71,9 @@ ZIP은 소스 공개와 별도로 검토합니다. 배포할 때는 같은 태�
 
 ## Mac에서 전체 앱과 CLI를 로컬로 빌드할 때
 
-Apple Silicon Mac에서 전체 엔진을 준비한 뒤 진행합니다. `build:mac`은 컴파일 경로를 공통 경로로 바꿉니다. 설치본은 별도 권리 검토, 서명과 공증, 새 Mac에서의 실행 확인이 필요합니다. 이 단계는 Git 소스 공개 절차에 포함되지 않습니다.
+Apple Silicon Mac에서 [빌드 도구](native.md)를 준비한 뒤 진행합니다. 첫 명령은 GPUI 앱을 빌드합니다. 두 번째 명령은 선택 설치용 CLI도 패키징하므로 먼저 `npm ci`를 실행하고 [해당 버전의 엔진 팩](../engines/studio/README.md)을 준비하세요. CLI에 필요한 7개의 압축 엔진은 CLI의 읽기 전용 영역에 포함되고 앱 번들과 분리됩니다. `build:mac`은 컴파일 경로를 공통 경로로 바꿉니다. 설치본은 별도 권리 검토, 서명과 공증, 새 Mac에서의 실행 확인이 필요합니다. 이 단계는 Git 소스 공개 절차에 포함되지 않습니다.
 
 ```sh
-npm run studio:verify
 npm run build:mac
 python3 -B scripts/package-macos.py \
   --app "${CARGO_TARGET_DIR:-native/target}/release/bundle/macos/Folio.app" \
@@ -85,6 +84,6 @@ python3 -B scripts/package-macos.py \
 
 ## 데스크톱 설치본 준비
 
-- **macOS**는 같은 소스와 Studio 팩으로 Apple Silicon용 앱과 Intel용 앱을 각각 빌드합니다. Intel용 빌드는 Rust의 `x86_64-apple-darwin` 타깃을 준비하고 별도 작업 폴더에서 `OFFICER_LICENSE_TARGET=x86_64-apple-darwin npm run build:mac -- --target x86_64-apple-darwin`을 실행합니다. `python3 -B scripts/package-universal-mac.py --arm "$ARM_APP" --intel "$INTEL_APP" --output "$DMG"`에 두 앱 경로와 새 DMG 경로를 전달합니다. 이 도구는 로컬 서명 후 디스크 이미지를 다시 열어 두 아키텍처와 앱 내용을 확인합니다. CLI 선택이 필요한 경우 위에서 생성한 Apple Silicon용 PKG도 제공합니다.
-- **Windows와 Linux**는 `v`와 `package.json`의 `officerRelease`를 합친 태그로 GitHub 릴리즈 초안을 만들고 같은 버전의 검증된 Studio ZIP을 첨부합니다. `main`에서 **Desktop installers**에 초안의 숫자 ID를 입력해 실행합니다. Windows는 EXE, Ubuntu는 DEB를 설치한 후 창이 열리는지 확인합니다. RPM은 압축을 풀어 엔진을 검증하고 DEB와 실행 파일을 대조한 뒤 Ubuntu에서 실행합니다. RPM 배포판에서의 실행은 따로 확인해야 합니다.
+- **macOS**는 같은 소스로 Apple Silicon용 앱과 Intel용 앱을 각각 빌드합니다. Intel용 빌드는 Rust의 `x86_64-apple-darwin` 타깃을 준비하고 `CARGO_BUILD_TARGET=x86_64-apple-darwin MACOSX_DEPLOYMENT_TARGET=11.0 npm run build:mac`을 실행합니다. `python3 -B scripts/package-universal-mac.py --arm "$ARM_APP" --intel "$INTEL_APP" --output "$DMG"`에 두 앱 경로와 새 DMG 경로를 전달합니다. 이 도구는 로컬 서명 후 디스크 이미지를 다시 열어 두 아키텍처와 앱 내용을 확인합니다. CLI 선택이 필요한 경우 위에서 생성한 Apple Silicon용 PKG도 제공합니다.
+- **Windows와 Linux**는 `v`와 `package.json`의 `officerRelease`를 합친 태그로 GitHub 릴리즈 초안을 만듭니다. 네이티브 엔진은 빌드 과정에서 준비합니다. `main`에서 **Desktop installers**에 초안의 숫자 ID를 입력해 실행합니다. Windows는 EXE, Ubuntu는 DEB를 설치한 후 창이 열리는지 확인합니다. RPM은 압축을 풀어 엔진을 검증하고 DEB와 실행 파일을 대조한 뒤 Ubuntu에서 실행합니다. RPM 배포판에서의 실행은 따로 확인해야 합니다.
 - **공개 전** 소스와 설치본의 커밋, 엔진, 서명·공증 상태를 검토합니다. 최종 첨부 파일 전체의 SHA-256으로 `SHA256SUMS`를 만들고 네 언어 README의 다운로드 링크를 대조합니다.

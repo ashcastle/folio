@@ -1,13 +1,14 @@
-// Build the full native modeling window for the host platform. The GPUI app
-// never downloads an engine at launch. No npm packages or WASM tools required.
+// Build the headless SolidCraft kernel used by GPUI on macOS, Linux and
+// Windows. Only the private adapter and model libraries are compiled.
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {createReadStream, existsSync} from 'node:fs';
-import {copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile} from 'node:fs/promises';
+import {copyFile, lstat, mkdir, mkdtemp, open, readFile, readdir, rename, rm, writeFile} from 'node:fs/promises';
 import {basename, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {digest, engineStamp, pins, root} from '../studio-pins.mjs';
-import {verifyStudioSources} from '../studio-sources.mjs';
+import {homedir} from 'node:os';
+import {setTimeout as delay} from 'node:timers/promises';
+import {digest, pins, root} from '../studio-pins.mjs';
 import {python} from '../python.mjs';
 import {desktopEnvironment} from '../desktop-environment.mjs';
 import {stripDesktop} from '../desktop-strip.mjs';
@@ -30,37 +31,38 @@ const build = join(target, triple);
 const release = join(build, 'release');
 const engine = join(root, 'engines/studio');
 const adapter = join(engine, 'native-solid');
-const pipelines = join(engine, 'solid-pipelines');
-// QuickJS 0.15 ships bindings for Windows MSVC and x64 GNU, but LLVM-MinGW
-// needs to derive the FFI for its own target from the same pinned C headers.
-const platformPatches = [
+const nativePatches = [
+  join(adapter, 'large-designs.patch'),
+  // QuickJS ships bindings for Windows MSVC and x64 GNU. LLVM-MinGW
+  // derives its own bindings from the same pinned C headers.
   ...(triple.endsWith('-pc-windows-gnullvm') ? [join(adapter, 'quickjs-gnullvm.patch')] : []),
-  ...(platform === 'win32' ? [join(adapter, 'windows-graphics.patch')] : []),
 ];
 const name = 'folio-solid' + (platform === 'win32' ? '.exe' : '');
 const notices = 'folio-solid-notices';
 const receipt = join(release, 'folio-solid.json');
 const pin = pins.solid;
+const readJson = async path => JSON.parse(await readFile(path, 'utf8'));
+const info = (await readJson(join(engine, 'provenance.json'))).inputs.solid;
+const runtime = await readJson(join(engine, 'runtime-dependencies.json'));
+const deps = runtime.engines.solid;
+const patch = join(engine, 'dependencies/solid.patch');
+const licenseText = join(root, 'public/studio/runtime-notices.txt');
+if (!/^[a-f0-9]{40}$/.test(pin.revision) || pin.revision !== info.revision ||
+    pin.revision !== deps.revision || pin.repo !== info.repo || pin.repo !== 'tangency-labs/solidcraft' ||
+    info.license.path !== 'LICENSE-MIT' || deps.patchSha256 !== digest(await readFile(patch)) ||
+    runtime.noticeSha256 !== digest(await readFile(licenseText))) {
+  throw Error('Unexpected 3D source or runtime dependency metadata');
+}
 const inputFiles = [
   fileURLToPath(import.meta.url), join(import.meta.dirname, 'release-env.mjs'), join(root, 'scripts/desktop-strip.mjs'),
-  join(adapter, 'desktop.py'), join(adapter, 'capture.rs'), join(adapter, 'parallel.py'), join(adapter, 'reuse.py'),
-  ...platformPatches,
-  ...(await readdir(pipelines)).filter(file => /\.(py|rs)$/.test(file)).sort().map(file => join(pipelines, file)),
-  ...['src-tauri/icons/icon.ico', 'src-tauri/icons/128x128@2x.png',
-    'public/pdfjs/fonts/FolioSans-Regular.ttf', 'public/pdfjs/fonts/FolioSans-NOTICE.txt',
-    'public/pdfjs/fonts/NotoSans-OFL.txt', 'public/studio/NOTICE.txt',
-    'public/studio/runtime-notices.txt'].map(file => join(root, file)),
+  join(adapter, 'desktop.py'), join(adapter, 'worker.rs'), join(adapter, 'folio/loading.rs'), join(adapter, 'folio/preview.rs'),
+  join(adapter, 'reuse.py'), ...nativePatches,
 ];
 const inputs = digest(JSON.stringify({
-  // Hash the native pipelines directly, independently of browser pack rollout.
-  host: [process.platform, process.arch], target: triple,
-  macOS: process.env.MACOSX_DEPLOYMENT_TARGET,
-  studio: await engineStamp('solid', {solidPipelines:false}),
+  host: [process.platform, process.arch], target: triple, macOS: process.env.MACOSX_DEPLOYMENT_TARGET,
+  version: pin.version, info, deps, licenses: runtime.noticeSha256, registry:digest(JSON.stringify(runtime.registry)),
   files: await Promise.all(inputFiles.map(async file => digest(await readFile(file)))),
 }));
-const features = ['solidcore', 'mesh-convert', 'cadir', 'raytrace-cpu', 'bundled-render-library', 'profile'];
-// The host-side lighting generator also needs rustc when this file is run
-// directly. Keep the desktop toolchain local to this script and its children.
 if (!args.includes('--verify')) Object.assign(process.env, desktopEnvironment());
 const env = releaseEnvironment({
   ...process.env, CARGO_TARGET_DIR: target, CARGO_BUILD_JOBS: process.env.CARGO_BUILD_JOBS || '4',
@@ -69,8 +71,6 @@ const env = releaseEnvironment({
   GIT_TERMINAL_PROMPT: '0',
 });
 const run = (cwd, exe, argv) => execFileSync(exe, argv, {cwd, env, stdio:'inherit'});
-const readJson = async path => JSON.parse(await readFile(path, 'utf8'));
-
 async function hashFile(file) {
   if (!(await lstat(file)).isFile()) throw Error('Expected a regular file: ' + file);
   const hash = createHash('sha256');
@@ -100,7 +100,6 @@ async function verified() {
 // Only a new, private checkout is patched. Cached or explicitly supplied
 // upstream trees contribute Git objects only, never working files or hooks.
 async function prepare() {
-  await verifyStudioSources();
   const cached = join(target, 'upstream-' + pin.revision);
   const local = process.env.FOLIO_SOLID_SOURCE;
   if (!local && !existsSync(cached)) {
@@ -108,8 +107,14 @@ async function prepare() {
     const scratch = await mkdtemp(join(target, '.fetch-'));
     try {
       const fresh = join(scratch, 'solid');
-      run(root, process.execPath, ['scripts/studio-sources.mjs', '--fetch', fresh, 'solid']);
-      await rename(join(fresh, 'repos/solid'), cached);
+      run(scratch, 'git', ['init', '--bare', '--template=', '-q', fresh]);
+      run(fresh, 'git', ['-c', 'credential.helper=', 'fetch', '-q', '--no-tags', '--depth=1',
+        'https://github.com/' + pin.repo + '.git', pin.revision + ':refs/heads/pinned']);
+      try {
+        await rename(fresh, cached);
+      } catch (e) {
+        if (!existsSync(cached)) throw e; // Another target fetched the same pin.
+      }
     } finally {
       await rm(scratch, {recursive:true, force:true});
     }
@@ -130,24 +135,13 @@ async function prepare() {
     git('init', '-q', '--template=');
     git('fetch', '-q', '--no-tags', '--depth=1', local ? resolve(local) : cached, pin.revision);
     git('checkout', '-q', '--detach', pin.revision);
-    const info = (await readJson(join(engine, 'provenance.json'))).inputs.solid;
     for (const [file, sha] of [[info.license.path, info.license.sha256],
       ['Cargo.toml', info.cargoSha256], ['Cargo.lock', info.lockSha256]]) {
       if (await hashFile(join(work, file)) !== sha) throw Error('3D source mismatch: ' + file);
     }
-    // Share the pinned model, translations, motion fixes, replacement icons
-    // and dependency lock with the browser engine. Restore the native menus last.
-    for (const file of ['adapt.py', 'solid-web.py', 'shell.py', 'solid-icons.py']) {
-      const params = ['adapt.py', 'shell.py'].includes(file) ? ['solid', work] : [work];
-      python(join(engine, file), params);
-    }
-    git('apply', '--whitespace=error', join(engine, 'dependencies/solid.patch'));
-    const lock = (await readJson(join(engine, 'runtime-dependencies.json'))).engines.solid.lockSha256;
-    if (await hashFile(join(work, 'Cargo.lock')) !== lock) throw Error('Native 3D dependency lock mismatch');
-    for (const patch of platformPatches) git('apply', '--whitespace=error', patch);
-    python(join(pipelines, 'apply.py'), [work]);
-    python(join(pipelines, 'bake.py'), [work]);
-    python(join(adapter, 'parallel.py'), [work]);
+    git('apply', '--whitespace=error', patch);
+    if (await hashFile(join(work, 'Cargo.lock')) !== deps.lockSha256) throw Error('Native 3D dependency lock mismatch');
+    for (const file of nativePatches) git('apply', '--whitespace=error', file);
     python(join(adapter, 'desktop.py'), [work]);
     return work;
   } catch (error) {
@@ -158,7 +152,7 @@ async function prepare() {
 
 async function stage(work, dir) {
   const binary = join(dir, name);
-  const exe = 'solidcraft' + (platform === 'win32' ? '.exe' : '');
+  const exe = 'folio-solid-worker' + (platform === 'win32' ? '.exe' : '');
   await copyFile(join(release, exe), binary);
   stripDesktop(binary, env, triple, platform);
   if (platform === 'darwin') {
@@ -172,10 +166,7 @@ async function stage(work, dir) {
     'THIRD-PARTY-LICENSES.txt', 'solidcore/LICENSE', 'solidcore/NOTICE', 'solidcore/ATTRIBUTION.md']) {
     await copyFile(join(work, file), join(texts, file.replace('/', '-')));
   }
-  for (const file of ['public/studio/NOTICE.txt', 'public/studio/runtime-notices.txt',
-    'public/pdfjs/fonts/FolioSans-NOTICE.txt', 'public/pdfjs/fonts/NotoSans-OFL.txt']) {
-    await copyFile(join(root, file), join(texts, basename(file)));
-  }
+  await writeNotices(work, texts);
   const meta = {inputs, revision:pin.revision, version:pin.version, files:await filesIn(dir)};
   await writeFile(join(dir, basename(receipt)), JSON.stringify(meta, null, 2) + '\n');
   // Publish the receipt last. A partial or stale build never passes --verify.
@@ -186,30 +177,123 @@ async function stage(work, dir) {
   await rename(join(dir, basename(receipt)), receipt);
 }
 
+// Serialize publishers targeting the same release directory. Cargo locks its
+// own output, but does not lock our staged executable, notices or receipt.
+async function publish() {
+  const lock = join(build, '.folio-solid.lock');
+  let owner;
+  while (!owner) {
+    try {
+      owner = await open(lock, 'wx');
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      const pid = Number(await readFile(lock, 'utf8').catch(() => ''));
+      if (pid > 0) {
+        try { process.kill(pid, 0); } catch (error) {
+          if (error.code === 'ESRCH') throw Error('Interrupted build. Remove stale lock ' + lock);
+        }
+      }
+      await delay(1000);
+    }
+  }
+  try {
+    await owner.writeFile(String(process.pid));
+    if (await verified()) return;
+    const work = await prepare();
+    try {
+      python(join(adapter, 'reuse.py'), [work, join(build, 'source-times.json')]);
+      run(root, 'cargo', ['build', ...cargoArgs(work), '--release', '--bin', 'folio-solid-worker']);
+      const dir = await mkdtemp(join(build, '.stage-'));
+      try {
+        await stage(work, dir);
+        if (!await verified()) throw Error('3D build changed before verification');
+        console.log('Built Folio 3D ' + pin.version, join(release, name));
+      } finally {
+        await rm(dir, {recursive:true, force:true});
+      }
+    } finally {
+      await rm(work, {recursive:true, force:true});
+    }
+  } finally {
+    await owner.close();
+    await rm(lock, {force:true});
+  }
+}
+
+function cargoArgs(work) {
+  return ['--manifest-path', join(work, 'Cargo.toml'), ...(triple ? ['--target', triple] : []),
+    '--locked', '-p', 'solidcraft-engine-app'];
+}
+
+// Audit the actual target tree, not the upstream workspace lock (which also
+// lists UI applications). Keep original notices alongside the adapted versions.
+// Reuse the reviewed, deduplicated license texts for the shared Rust crates.
+async function writeNotices(work, texts) {
+  const tree = execFileSync('cargo', ['tree', ...cargoArgs(work), '--offline',
+    '--edges', 'normal', '--prefix', 'none', '--format', '{p}|{l}|{r}', '--color', 'never'],
+    {cwd: root, env, encoding:'utf8', maxBuffer:32*1024*1024});
+  const packages = new Map();
+  for (const row of tree.trim().split(/\r?\n/)) {
+    const match = /^(\S+) v([^ |]+)(?: \(.+\))?\|([^|]*)\|(.*)$/.exec(row.replace(/ \(\*\)$/, ''));
+    if (!match) throw Error('Unexpected Cargo package row: ' + row);
+    const [,pkg,version,license,source] = match;
+    if (/^(?:egui|eframe|tauri|wry|wgpu|winit|web-sys|wasm-bindgen|wasmtime)$/.test(pkg)) {
+      throw Error('UI or web runtime unexpectedly linked into 3D worker: ' + pkg);
+    }
+    const location = row.split('|')[0];
+    if (!location.includes(' (') || location.includes(' (https://')) {
+      packages.set(pkg+'-'+version, {pkg,version,license,source});
+    }
+  }
+  const blocks = (await readFile(licenseText, 'utf8')).split(/^---- \[([a-f0-9]{16})\] ----\r?$/m);
+  const reviewed = new Map();
+  for (let i=1; i<blocks.length; i+=2) reviewed.set(blocks[i], blocks[i+1].trim());
+  const upstream = await readFile(join(texts,'THIRD-PARTY-LICENSES.txt'),'utf8');
+  // Do not duplicate upstream entries. This also gives the two macOS
+  // architectures a single set of installable license files.
+  const listed = new Set([...upstream.matchAll(/^([\w-]+) ([\w.+-]+)  \(/gm)].map(m => m[1]+'-'+m[2]));
+  const entries = ['Folio 3D • SolidCraft '+pin.version+' ('+pin.revision+')',
+    'Additional Rust packages used by the native modeling kernel and Folio pipe adapter.',
+    'See THIRD-PARTY-LICENSES.txt for the matching upstream versions.'];
+  const used = new Map();
+  for (const key of [...packages.keys()].sort()) {
+    if (listed.has(key)) continue;
+    const {license,source} = packages.get(key);
+    const item = runtime.registry[key];
+    entries.push('', key + ' • ' + license, item?.source || source);
+    if (item) {
+      for (const [file, sha] of Object.entries(item.notices)) {
+        const id = sha.slice(0,16);
+        if (!reviewed.get(id) || digest(reviewed.get(id)) !== sha) throw Error('Missing 3D dependency license: ' + key);
+        entries.push('  '+file+' ['+id+']');
+        used.set(id, reviewed.get(id));
+      }
+    } else {
+      // Native-only crates with a newer version than the upstream notice.
+      const dir = join(env.CARGO_HOME || join(homedir(),'.cargo'),'registry/src');
+      const registry = (await readdir(dir)).sort().find(r => existsSync(join(dir,r,key)));
+      if (!registry) throw Error('Missing crate source for notices: '+key);
+      const crate = join(dir,registry,key);
+      for (const file of (await readdir(crate)).sort()) {
+        if (!/^(licen[cs]e|copying|copyright|notice|unlicense)(?:[._-]|$)/i.test(file) ||
+            !(await lstat(join(crate,file))).isFile()) continue;
+        const bytes = await readFile(join(crate,file));
+        const id = digest(bytes).slice(0,16);
+        entries.push('  '+file+' ['+id+']');
+        used.set(id, bytes.toString('utf8').trim());
+      }
+    }
+  }
+  for (const [id, text] of used) entries.push('', '---- ['+id+'] ----', text);
+  await writeFile(join(texts,'runtime-notices.txt'),entries.join('\n')+'\n');
+}
+
 if (!args.includes('--prepare') && await verified()) {
   console.log('Verified Folio 3D ' + pin.version, join(release, name));
 } else if (args.includes('--verify')) {
   throw Error('Missing or stale native 3D engine. Run node scripts/macos/build-solid.mjs.');
 } else {
   await mkdir(build, {recursive:true});
-  const work = await prepare();
-  if (args.includes('--prepare')) {
-    console.log(work);
-  } else {
-    const dir = await mkdtemp(join(build, '.stage-'));
-    try {
-      python(join(adapter, 'reuse.py'), [work, join(build, 'source-times.json')]);
-      // Keep Folio's Rust toolchain. Running rustup inside the upstream repo
-      // also installs web-development components that this build never uses.
-      run(root, 'cargo', ['build', '--manifest-path', join(work, 'Cargo.toml'), ...(triple ? ['--target', triple] : []),
-        '--release', '--locked', '-p', 'solidcraft', '--bin', 'solidcraft',
-        '--no-default-features', '--features', features.join(',')]);
-      await stage(work, dir);
-      if (!await verified()) throw Error('3D build changed before verification');
-      console.log('Built Folio 3D ' + pin.version, join(release, name));
-    } finally {
-      await rm(dir, {recursive:true, force:true});
-      await rm(work, {recursive:true, force:true});
-    }
-  }
+  if (args.includes('--prepare')) console.log(await prepare());
+  else await publish();
 }

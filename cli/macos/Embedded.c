@@ -2,11 +2,13 @@
 #include <mach-o/ldsyms.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 #include <limits.h>
 #include <zlib.h>
 
 const uint8_t *officer_section(const char *name, unsigned long *size) {
-    return getsectiondata(&_mh_execute_header, "__TEXT", name, size);
+    const char *segment = strncmp(name, "__ofw", 5) == 0 ? "__FOLIO" : "__TEXT";
+    return getsectiondata(&_mh_execute_header, segment, name, size);
 }
 
 // Compressed data reaches here only from the executable or a matching,

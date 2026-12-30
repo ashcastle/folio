@@ -1,0 +1,162 @@
+//! Runs only in a visual-tests build. Capture actual GPUI frames without
+//! activating the window or sending keyboard events to other applications.
+mod interactions;
+mod restart;
+mod tools;
+use super::*;
+use gpui::{AnyWindowHandle, App, AsyncApp, WindowHandle};
+use std::time::{Duration, Instant};
+
+type Handle = WindowHandle<Portable>;
+fn draw(handle: Handle, cx: &mut AsyncApp) -> Result<()> {
+    AnyWindowHandle::from(handle).update(cx, |_, w, cx| w.draw(cx).clear(cx))
+}
+async fn settle(handle: Handle, cx: &mut AsyncApp) -> Result<()> {
+    let started = Instant::now();
+    loop {
+        draw(handle, cx)?;
+        let ready = handle.read_with(cx, |d, cx| -> Result<bool> {
+            if let Some(p) = d.pane() {
+                let pane = p.read(cx);
+                ensure!(
+                    !pane.failed,
+                    "{}: {} {:?}",
+                    pane.title,
+                    pane.summary,
+                    pane.error
+                );
+                Ok(pane.ready && !pane.pending() && !d.busy)
+            } else {
+                Ok(!d.busy)
+            }
+        })??;
+        if ready {
+            break;
+        }
+        ensure!(
+            started.elapsed() < Duration::from_secs(90),
+            "화면 준비 시간 초과"
+        );
+        cx.background_executor()
+            .timer(Duration::from_millis(15))
+            .await;
+    }
+    for _ in 0..3 {
+        draw(handle, cx)?;
+        cx.background_executor()
+            .timer(Duration::from_millis(55))
+            .await;
+    }
+    Ok(())
+}
+async fn capture(handle: Handle, cx: &mut AsyncApp, out: &Path, id: &str) -> Result<()> {
+    settle(handle, cx).await?;
+    let frame = AnyWindowHandle::from(handle).update(cx, |_, w, _| w.render_to_image())??;
+    ensure!(
+        frame.width() > 500 && frame.pixels().any(|p| p != frame.get_pixel(0, 0)),
+        "빈 화면"
+    );
+    let path = out.join(format!("{id}.png"));
+    cx.background_spawn(async move { frame.save(path) }).await?;
+    Ok(())
+}
+async fn exercise(handle: Handle, out: &Path, cx: &mut AsyncApp) -> Result<()> {
+    std::fs::create_dir_all(out)?;
+    ensure!(
+        out.read_dir()?.next().is_none(),
+        "검증 결과는 빈 폴더에 저장하세요."
+    );
+    if let Ok(mode) = std::env::var("FOLIO_CHECK_RECOVERY") {
+        return restart::run(handle, cx, out, &mode).await;
+    }
+    handle.update(cx, |d, _, _| d.history = History::default())?;
+    capture(handle, cx, out, "home").await?;
+    if let Some(count) = std::env::var_os("FOLIO_CHECK_LAUNCHES") {
+        let count = count.to_string_lossy().parse::<usize>()?;
+        ensure!((1..=30).contains(&count), "1~30회 사이에서 선택하세요.");
+        if let Some(ms) = std::env::var_os("FOLIO_CHECK_HOME_MS") {
+            let ms = ms.to_string_lossy().parse::<u64>()?;
+            ensure!(ms <= 60_000, "홈 대기 시간은 60초 이하여야 합니다.");
+            eprintln!("Folio GPUI home idle {ms} ms before first launch");
+            cx.background_executor()
+                .timer(Duration::from_millis(ms))
+                .await;
+        }
+        return tools::launches(handle, out, cx, count).await;
+    }
+    handle.update(cx, |d, w, cx| d.show_chooser(true, w, cx))?;
+    capture(handle, cx, out, "templates").await?;
+    for (id, kind) in [
+        ("docx", Kind::Word),
+        ("sheet", Kind::Sheet),
+        ("slides", Kind::Slides),
+        ("markdown", Kind::Markdown),
+        ("hangul", Kind::Hwpx),
+    ] {
+        handle.update(cx, |d, w, cx| d.run(Command::New(kind), w, cx))?;
+        capture(handle, cx, out, id).await?;
+    }
+    if let Some(path) = std::env::var_os("FOLIO_CHECK_LOADING") {
+        interactions::loading(handle, out, cx, Path::new(&path)).await?;
+    }
+    let selected = std::env::var("FOLIO_CHECK_TOOLS").ok();
+    for id in home::tools().filter(|id| {
+        selected
+            .as_ref()
+            .is_none_or(|s| s.split(',').any(|k| k == *id))
+    }) {
+        handle.update(cx, |d, w, cx| d.mount(id, Source::New, false, w, cx))??;
+        capture(handle, cx, out, id).await?;
+        tools::verify(handle, out, cx, id)
+            .await
+            .with_context(|| format!("{} 작업 확인", home::title(id)))?;
+    }
+    if let Some(path) = std::env::var_os("FOLIO_CHECK_DESIGN") {
+        handle.update(cx, |d, w, cx| {
+            d.mount("solid", Source::File(path.into()), false, w, cx)
+        })??;
+        capture(handle, cx, out, "solid-input").await?;
+        if std::env::var_os("FOLIO_CHECK_INSPECTOR").is_some() {
+            tools::inspector(handle, out, cx).await?;
+        }
+        handle.update(cx, |d, w, cx| d.finish(After::Close, w, cx))?;
+    }
+    handle.update(cx, |d, w, cx| d.switch(Some(0), w, cx))?;
+    draw(handle, cx)?;
+    ensure!(
+        handle.read_with(cx, |d, cx| d.current().is_some_and(|e| e
+            .read(cx)
+            .buffer
+            .doc
+            .kind
+            == Kind::Word))?,
+        "문서 탭 상태가 바뀌었습니다."
+    );
+    Ok(())
+}
+
+pub fn check(handle: Handle, out: PathBuf, cx: &mut App) {
+    cx.spawn(async move |cx| {
+        // A deliberately hidden window qualifies for App Nap even in the
+        // middle of a render. Mark just the verification run as active work.
+        #[cfg(target_os = "macos")]
+        let activity = objc2_foundation::NSProcessInfo::processInfo()
+            .beginActivityWithOptions_reason(
+                objc2_foundation::NSActivityOptions::UserInitiatedAllowingIdleSystemSleep,
+                objc2_foundation::ns_string!("Verify Folio GPUI input and rendering"),
+            );
+        let result = exercise(handle, &out, cx).await;
+        #[cfg(target_os = "macos")]
+        // SAFETY: This is the token from the matching begin call above, ended once.
+        unsafe {
+            objc2_foundation::NSProcessInfo::processInfo().endActivity(&activity);
+        }
+        if let Err(error) = result {
+            eprintln!("Folio native check FAILED {error:#}");
+            std::process::exit(1);
+        }
+        eprintln!("Folio native check OK");
+        cx.update(|cx| cx.quit());
+    })
+    .detach();
+}

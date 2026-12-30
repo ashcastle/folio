@@ -28,6 +28,9 @@ pub(super) struct Editor {
     pub preview: Option<Preview>,
     preview_job: Option<Task<()>>,
     query: bool,
+    // Password characters never enter a document, a text run, a system text
+    // query, clipboard copy, undo stack, draft or tab title.
+    secret: Option<String>,
     layout: Option<Visible>,
     pages: Option<Pages>,
     preview_pages: Option<Pages>,
@@ -50,6 +53,7 @@ impl Editor {
             preview: None,
             preview_job: None,
             query: false,
+            secret: None,
             layout: None,
             pages: None,
             preview_pages: None,
@@ -68,6 +72,62 @@ impl Editor {
         let mut input = Self::new(doc, false, cx);
         input.query = true;
         input
+    }
+
+    pub fn mask(&mut self) {
+        debug_assert!(self.query && self.buffer.text().is_empty());
+        self.secret = Some(String::new());
+    }
+    pub fn take_value(&mut self) -> String {
+        match self.secret.as_mut() {
+            Some(s) => std::mem::take(s),
+            None => self.buffer.text().to_owned(),
+        }
+    }
+    fn input_text(
+        &mut self,
+        explicit: Option<Range<usize>>,
+        text: &str,
+        composing: bool,
+        selected: Option<Range<usize>>,
+    ) {
+        let Some(secret) = &mut self.secret else {
+            self.buffer.replace(explicit, text, composing, selected);
+            return;
+        };
+        if text.contains(['\n', '\r', '\0']) || secret.len() + text.len() > 16384 {
+            return;
+        }
+        // Use one bullet per Unicode scalar. Platform positions refer to the
+        // masked buffer, so replacing a non-BMP character stays atomic.
+        let range = explicit.clone().unwrap_or_else(|| {
+            let bytes = self
+                .buffer
+                .marked
+                .clone()
+                .unwrap_or_else(|| self.buffer.selection.range());
+            utf16_range(self.buffer.text(), bytes)
+        });
+        let offset = |i| {
+            secret
+                .char_indices()
+                .nth(i)
+                .map(|(i, _)| i)
+                .unwrap_or(secret.len())
+        };
+        let from = offset(range.start);
+        let to = offset(range.end).max(from);
+        secret.replace_range(from..to, text);
+        let selected = selected.map(|units| {
+            let bytes = utf8_range(text, units);
+            text[..bytes.start].chars().count()..text[..bytes.end].chars().count()
+        });
+        self.buffer.replace(
+            explicit,
+            &"•".repeat(text.chars().count()),
+            composing,
+            selected,
+        );
     }
 
     pub fn focus_query(&mut self, selected: Option<&str>, w: &mut Window, cx: &mut Context<Self>) {
@@ -362,7 +422,7 @@ impl Editor {
         }
     }
 
-    fn key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         if event.prefer_character_input {
             return;
         }
@@ -370,6 +430,10 @@ impl Editor {
         let m = k.modifiers;
         let key = k.key.as_str();
         let command = m.control || m.secondary(cx);
+        if self.secret.is_some() && command && matches!(key, "c" | "x" | "z" | "y") {
+            cx.stop_propagation();
+            return;
+        }
         if self.query && key == "enter" {
             return;
         }
@@ -430,7 +494,14 @@ impl Editor {
         } else {
             match key {
                 "backspace" | "delete" => {
-                    self.buffer.delete(key == "delete");
+                    if self.secret.is_some() {
+                        if self.buffer.selection.range().is_empty() {
+                            self.buffer.move_to(self.buffer.step(key == "delete"), true);
+                        }
+                        self.input_text(None, "", false, None);
+                    } else {
+                        self.buffer.delete(key == "delete");
+                    }
                     self.content_changed(w, cx);
                 }
                 "tab" if !self.buffer.doc.kind.plain() => self.next_field(!m.shift, w, cx),
@@ -898,7 +969,7 @@ impl EntityInputHandler for Editor {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.buffer.replace(r, text, false, None);
+        self.input_text(r, text, false, None);
         self.content_changed(w, cx);
     }
     fn replace_and_mark_text_in_range(
@@ -909,7 +980,7 @@ impl EntityInputHandler for Editor {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.buffer.replace(r, text, true, selected);
+        self.input_text(r, text, true, selected);
         self.content_changed(w, cx);
     }
     fn bounds_for_range(

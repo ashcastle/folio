@@ -122,6 +122,8 @@ def verify_cli(run, expanded, cli, inventory):
     assert run(alias, '--version') == run(binary, '--version')
     assert inventory(binary.parents[3]) == inventory(cli.parents[3])
     run('codesign', '--verify', '--strict', CLI_REQUIREMENT, binary)
+    doctor = json.loads(run(binary, 'doctor'))
+    assert doctor['ok'] and len(doctor['engines']) == 7 and all(doctor['engines'].values())
     metadata = list(expanded.rglob('OfficerApply.bundle/Contents/Info.plist'))
     assert len(metadata) == 1
     import hashlib

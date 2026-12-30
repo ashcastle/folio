@@ -12,7 +12,7 @@
 
 **[ベータ版 0.1.0-beta.1](https://github.com/ashcastle/folio/releases/tag/v0.1.0-beta.1)** には文書エディターと 17 種類の Studio ツールがすべて含まれています。ターミナルや開発ツールは不要です。
 
-> 以下の beta.1 インストーラーは Tauri 版です。macOS、Windows、Linux で [GPUI 版](docs/native.md)を使うには、このソースフォルダーで `npm run desktop` を実行してください。3D 設計の専用ウインドウには Studio パックが必要です。
+> macOS、Windows、Linux で[現在の GPUI アプリ](docs/native.md)を使うには、このフォルダーで `npm run desktop` を実行します。文書、クリエイティブツール、3D 設計は同じウインドウのタブで開きます。以下の beta.1 インストーラーは従来の Tauri 版です。
 
 | OS | ダウンロード | インストール方法 |
 | --- | --- | --- |
@@ -48,9 +48,9 @@
 
 ## ソースから実行する
 
-### すぐに試す
+### GPUI デスクトップ
 
-ブラウザーで文書エディターを試すには、npm 付属の [Node.js 24 LTS](https://nodejs.org/ja/download) をインストールします。24.15.0 以降の 24.x をお使いください。
+macOS、Windows、Linux で [Node.js 24 LTS](https://nodejs.org/ja/download) 24.15.0 以降、Git、Python 3.12 以降、Rust 1.100.0 と [OS ごとのビルドツール](docs/native.md) を用意します。
 
 1. GitHub で **Code → Download ZIP** を選び、ダウンロードしたファイルを展開します。
 2. 展開先の `package.json` があるフォルダーでターミナルを開きます。
@@ -60,25 +60,23 @@
 npm start
 ```
 
-初回は指定されたバージョンの依存パッケージを取得し、エディターをビルドします。ブラウザーが自動で開かない場合は、ターミナルの **Local** に表示された URL を開いてください。**Word document** または **Markdown** を選ぶと書き始められます。終了するときは、作業を保存してからターミナルで **Ctrl+C** を押してください。
+初回は指定されたリビジョンのソースを取得し、エディターと 3D 計算プログラムをビルドします。以降は入力ファイルが変わるまで既存のアプリを起動します。Python のパスは `OFFICER_PYTHON` で指定できます。 `npm run desktop` でも同じアプリを起動できます。
 
-プレビューは手元のパソコンで動作します。OS の印刷機能やファイル選択画面、システムを使った形式変換、AI サービスへのログインには[デスクトップアプリ](#folio-をダウンロード)をお使いください。
+### ブラウザーでプレビュー
 
-### デスクトップアプリを起動する
-
-macOS、Windows、Linux 用の GPUI アプリをビルドするには、Git、Python 3.12 以降、Rust 1.100.0 と [OS ごとのビルドツール](docs/native.md) を用意し、同じフォルダーで以下を実行します。
+ブラウザーで文書エディターを試すには、npm 付属の [Node.js 24 LTS](https://nodejs.org/ja/download) をインストールします。24.15.0 以降の 24.x をお使いください。
 
 ```sh
-npm run desktop
+npm run web
 ```
 
-新規のフォルダーでは npm パッケージをインストールします。初回は Rust コードをビルドし、以降はソースやエンジンが変わるまで既存のアプリを起動します。Python のパスは `OFFICER_PYTHON` で指定できます。
+初回は指定されたバージョンの依存パッケージを取得し、エディターをビルドします。ブラウザーが自動で開かない場合は、ターミナルの **Local** に表示された URL を開いてください。**Word document** または **Markdown** を選ぶと書き始められます。終了するときは、作業を保存してからターミナルで **Ctrl+C** を押してください。
 
 [ビルドとテストの手順（英語）](docs/guide.en.md#build-the-document-editors) · [動作確認の範囲（英語）](docs/verification.en.md) · [Linux（英語）](docs/linux-verification.md) · [Android のビルド（韓国語）](docs/android.md)
 
 ## Studio とコマンドライン
 
-- **Studio** は上記のインストーラーに含まれています。ソースから実行する場合は、[エンジンをビルド](engines/studio/README.md)するか、[同じバージョンのパックを読み込んでください](docs/guide.en.md#optional-studio-and-cli)。ブラウザーでのプレビューと Android 版は文書編集専用です。
+- **Studio** は GPUI アプリに含まれます。個別の[エンジンパック](engines/studio/README.md)と[読み込みコマンド](docs/guide.en.md#optional-studio-and-cli)は Web 版と互換ビルドに使用します。
 - **CLI と MCP** はオプションです。Apple シリコン搭載の Mac で CLI やファイルの関連付けを設定する場合は、DMG の代わりに [Mac 用インストーラー PKG](https://github.com/ashcastle/folio/releases/download/v0.1.0-beta.1/Folio-0.1.0-beta.1-macOS-arm64.pkg) を使います。インストール時に CLI を選び、まずは[専用フォルダーへの読み取りだけを許可](docs/cli.md)してください。
 - **AI 編集**は任意です。修正案を確認してから反映できます。文書の一部、添付ファイル、会話履歴、保存した指示が[選択した AI サービス](docs/agent-harness.md)に送信される場合があります。
 

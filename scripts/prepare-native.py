@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare the pinned RHWP and GPUI inputs offline for all desktop targets."""
+"""Prepare the pinned RHWP, GPUI and Studio inputs for all desktop targets."""
 import json
 from pathlib import Path
 import runpy
@@ -55,6 +55,8 @@ def prepare_windows():
 
 
 prepare_windows()
+runpy.run_path(str(Path(__file__).with_name('prepare-studio-font.py')))['main']()
+runpy.run_path(str(Path(__file__).with_name('prepare-studio-native.py')))['main']()
 if (out / marker).is_file() and (out / marker).read_text() == key:
     raise SystemExit(0)
 if out.exists() and not (out / marker).is_file():

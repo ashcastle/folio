@@ -1,335 +1,308 @@
-"""Exercise a real Folio 3D window in a disposable profile (requires a GUI)."""
+"""Exercise the installed Folio 3D kernel through its private worker protocol."""
 
 import argparse
 from contextlib import contextmanager
+import hashlib
 import json
 import math
 import os
 from pathlib import Path
-import re
-import shutil
-import signal
-import socket
+import struct
 import subprocess
-import sys
 import tempfile
+import threading
 import time
+import zipfile
 
 
-def elapsed(start):
-    return round((time.monotonic() - start) * 1000)
+class Reply(dict):
+    """Stop the worker clock before validating millions of mesh records in Python."""
+
+    def __init__(self, header):
+        self.received = time.monotonic()
+        super().__init__(header)
 
 
-def wait_for(process, condition, label, timeout=60):
-    deadline = time.monotonic() + timeout
-    while process.poll() is None and time.monotonic() < deadline:
-        value = condition()
-        if value:
-            return value
-        time.sleep(0.01)
-    raise RuntimeError(f"Failed waiting for {label}, exit status {process.poll()}")
+def elapsed(start, reply=None):
+    end = time.monotonic() if reply is None else reply.received
+    return round((end - start) * 1000, 2)
+
+
+def require(ok, message):
+    if not ok:
+        raise RuntimeError(message)
+
+
+def exact(pipe, n):
+    data = pipe.read(n)
+    require(len(data) == n, f"3D worker sent {len(data)} of {n} expected bytes")
+    return data
+
+
+def geometry(head, data):
+    """Validate all typed arrays and face picks independently of GPUI."""
+    offset = 0
+
+    def array(code, n):
+        nonlocal offset
+        layout = struct.Struct("<" + code)
+        for _ in range(n):
+            row = layout.unpack_from(data, offset)
+            offset += layout.size
+            yield row
+
+    def line():
+        size, = next(array("I", 1))
+        for point in array("3d", size):
+            require(all(map(math.isfinite, point)), "Invalid polyline")
+
+    for body in head["bodies"]:
+        for vertex in array("3d3f", body["vertices"]):
+            require(all(map(math.isfinite, vertex)), "Invalid vertex")
+        for a, b, c, _ in array("4I", body["triangles"]):
+            require(max(a, b, c) < body["vertices"], "Missing triangle vertex")
+        for _ in range(body["edges"]):
+            next(array("I", 1))
+            line()
+    for sketch in head["sketches"]:
+        for _ in sketch["lines"]:
+            line()
+    for cloud in head["clouds"]:
+        for point in array("3d3B", cloud["count"]):
+            require(all(map(math.isfinite, point)), "Invalid cloud")
+    require(offset == len(data), "Unexpected trailing display data")
 
 
 @contextmanager
-def window(binary, profile, label, *args):
-    # No preference, document, control token or recovery data is shared with
-    # a running instance. Only talk to a process created by this test.
-    env = {k: v for k, v in os.environ.items() if not k.startswith("SOLIDCRAFT_")}
-    profile.mkdir(exist_ok=True)
+def worker(binary, profile, *, timeout=180):
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("SOLIDCRAFT_")}
     for key in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME"):
         env[key] = str(profile)
-    for key in ("SETTINGS", "RECOVERY", "CONTROL"):
-        env["SOLIDCRAFT_" + key + "_DIR"] = str(profile / key)
-    env.update(FOLIO_LANGUAGE="ko", SOLIDCRAFT_PROFILE_STARTUP="1")
-    log = profile / (label + ".log")
-    with log.open("wb") as output:
+    env["SOLIDCRAFT_IMPORT_CACHE_DIR"] = str(profile / "cache")
+    env["RUST_MIN_STACK"] = "8388608"
+    with tempfile.TemporaryFile() as errors:
         start = time.monotonic()
-        linux = sys.platform.startswith("linux")
-        process = subprocess.Popen([binary, *args], cwd=profile, env=env, stdout=output, stderr=subprocess.STDOUT,
-                                   start_new_session=linux)
+        child = subprocess.Popen(
+            [str(binary), "--worker-v1"], cwd=profile, env=env,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        timer = threading.Timer(timeout, child.kill)
+        timer.daemon = True
+        timer.start()
+
+        def invoke(op, command=None, *, failed=False, update=None, **params):
+            payload = dict(op=op, command=command, params=params) if command else dict(op=op, **params)
+            request = json.dumps(payload, ensure_ascii=False, default=str, allow_nan=False).encode()
+            child.stdin.write(struct.pack("<I", len(request)) + request)
+            child.stdin.flush()
+            while True:
+                size, = struct.unpack("<I", exact(child.stdout, 4))
+                require(0 < size <= 16 << 20, "Invalid worker response header")
+                reply = json.loads(exact(child.stdout, size))
+                require(reply.get("v") == 1 and 0 <= reply["bytes"] <= 512 << 20, "Wrong worker protocol")
+                if not reply.get("progress"):
+                    data = exact(child.stdout, reply["bytes"])
+                    reply = Reply(reply)
+                    break
+                require(op == "open" and params.get("progress"), "Unexpected progress notification")
+                done, total = reply["features"]
+                require(0 <= done <= total, "Invalid feature count")
+                allowed = (0, 512 * 384 * 4) if params.get("partial") else (0,)
+                require(reply["bytes"] in allowed, "Invalid preview length")
+                exact(child.stdout, reply["bytes"])
+                if update:
+                    update(reply)
+            if failed:
+                require("error" in reply, f"Expected failure for {op} {command}")
+            elif "error" in reply:
+                raise RuntimeError(f"{op} {command} failed: {reply['error']}")
+            if "bodies" in reply:
+                geometry(reply, data)
+            return reply
+
         try:
-            yield process, start, log
-        except Exception:
-            print(log.read_text(encoding="utf-8", errors="replace")[-4000:])
+            yield invoke, start
+            child.stdin.close()
+            require(child.wait(timeout=10) == 0, "Worker did not exit on pipe close")
+        except BaseException:
+            errors.seek(0)
+            print(errors.read().decode(errors="replace")[-4000:])
             raise
         finally:
-            if process.poll() is None:
-                if linux:
-                    # The normal Linux launch supervises a separate window.
-                    # Signal only this test session, including its window.
-                    try:
-                        os.killpg(process.pid, signal.SIGTERM)
-                    except ProcessLookupError:
-                        pass
-                else:
-                    process.terminate()
-                try:
-                    process.wait(60 if linux else 8)
-                except subprocess.TimeoutExpired:
-                    if linux:
-                        os.killpg(process.pid, signal.SIGKILL)
-                    else:
-                        process.kill()
-                    process.wait()
-                    raise
+            timer.cancel()
+            if child.poll() is None:
+                child.kill()
+            child.wait(timeout=10)
+            child.stdin.close()
+            child.stdout.close()
 
 
-def close_windows_modeler(process, binary):
-    """Close the test's window, which can belong to its watchdog's child."""
-    import ctypes as c
-    from ctypes import wintypes as w
-
-    class ProcessEntry(c.Structure):
-        _fields_ = [
-            ("size", w.DWORD), ("usage", w.DWORD), ("pid", w.DWORD), ("heap", c.c_size_t),
-            ("module", w.DWORD), ("threads", w.DWORD), ("parent", w.DWORD),
-            ("priority", w.LONG), ("flags", w.DWORD), ("name", w.WCHAR * 260),
-        ]
-
-    kernel = c.WinDLL("kernel32", use_last_error=True)
-    kernel.CreateToolhelp32Snapshot.argtypes = [w.DWORD, w.DWORD]
-    kernel.CreateToolhelp32Snapshot.restype = w.HANDLE
-    kernel.CloseHandle.argtypes = [w.HANDLE]
-    kernel.Process32FirstW.argtypes = kernel.Process32NextW.argtypes = [w.HANDLE, c.POINTER(ProcessEntry)]
-    snapshot = kernel.CreateToolhelp32Snapshot(2, 0)  # TH32CS_SNAPPROCESS
-    if snapshot == w.HANDLE(-1).value:
-        raise c.WinError(c.get_last_error())
-    owners = {process.pid}
-    try:
-        entry = ProcessEntry(size=c.sizeof(ProcessEntry))
-        more = kernel.Process32FirstW(snapshot, c.byref(entry))
-        while more:
-            if entry.parent == process.pid and entry.name.casefold() == binary.name.casefold():
-                owners.add(entry.pid)
-            more = kernel.Process32NextW(snapshot, c.byref(entry))
-    finally:
-        kernel.CloseHandle(snapshot)
-
-    user = c.WinDLL("user32", use_last_error=True)
-    callback = c.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
-    user.EnumWindows.argtypes = [callback, w.LPARAM]
-    user.GetWindowThreadProcessId.argtypes = [w.HWND, c.POINTER(w.DWORD)]
-    user.IsWindowVisible.argtypes = [w.HWND]
-    user.PostMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
-
-    def close():
-        windows = []
-
-        @callback
-        def collect(hwnd, _):
-            owner = w.DWORD()
-            user.GetWindowThreadProcessId(hwnd, c.byref(owner))
-            if owner.value in owners and user.IsWindowVisible(hwnd):
-                windows.append(hwnd)
-            return True
-
-        if not user.EnumWindows(collect, 0):
-            raise c.WinError(c.get_last_error())
-        if not windows or process.poll() is not None:
-            return False
-        if not user.PostMessageW(windows[0], 0x0010, 0, 0):  # WM_CLOSE
-            raise c.WinError(c.get_last_error())
-        return True
-
-    wait_for(process, close, "test window on Windows")
-    if process.wait(60):
-        raise RuntimeError("3D window did not quit cleanly between benchmark runs")
+def measure(call):
+    return call("query", "inspect.measure")["result"]["total"]["volume_mm3"]
 
 
-def launch(binary, directory, count, design=None):
-    # No control flags in this pass. Measure the same startup path GPUI uses.
-    files = []
-    if design is not None:
-        # Route even the editor's file lock and any recovery writes to scratch.
-        directory.mkdir(exist_ok=True)
-        fixture = directory / design.name
-        shutil.copyfile(design, fixture)
-        files.append(str(fixture))
-    for i in range(count):
-        with window(binary, directory, f"start-{i+1}", *files) as (process, start, log):
-            def markers():
-                return {step: int(ms) for ms, step in re.findall(
-                    r"startup\s+(\d+) ms\s+([^\n\r]+)", log.read_text(encoding="utf-8", errors="replace"))}
-
-            ready = "app up (3D view ready)"
-            wait_for(process, lambda: markers().get(ready), ready)
-            report = {"launch": i + 1, "with_design": bool(files), "wall_ms": elapsed(start), "startup_ms": markers()}
-            print(json.dumps(report), flush=True)
-            if any((directory / "CONTROL").glob("*.token")):
-                raise RuntimeError("An ordinary launch should not start a control server")
-            if sys.platform == "win32":
-                close_windows_modeler(process, binary)
-            elif sys.platform == "darwin":
-                # Close through AppKit as a user would. Let the window finish
-                # shutting down before timing a new process in this profile.
-                quit_child = """ObjC.import("AppKit");
-function run(args) {
-    const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(args[0]));
-    if (!app || ObjC.unwrap(app.executableURL.path) !== args[1]) throw Error("Unexpected test process");
-    if (!app.terminate) throw Error("Test editor did not accept quit");
-}"""
-                subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", quit_child,
-                                str(process.pid), str(binary)], check=True, timeout=10)
-                if process.wait(15):
-                    raise RuntimeError("3D window did not quit cleanly between benchmark runs")
-        if sys.platform.startswith("linux") and process.returncode:
-            raise RuntimeError(f"3D window exited with status {process.returncode}")
-
-
-@contextmanager
-def editor(binary, profile, label, *files, allow_software=False):
-    timeout = 120 if allow_software else 60
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        endpoint = probe.getsockname()
-    port = str(endpoint[1])
-    with window(binary, profile, label, "--control", port, *files) as (process, start, _):
-        token = profile / "CONTROL" / (port + ".token")
-        owner = token.with_suffix(".pid")
-
-        def ours():
-            # On Windows the engine sets the token ACL before publishing
-            # its PID. Retry transient sharing violations and accept only
-            # the PID of this specific child process.
-            try:
-                if owner.read_text(encoding="utf-8").split()[:1] == [str(process.pid)]:
-                    return token.read_text(encoding="utf-8").strip()
-            except (FileNotFoundError, PermissionError):
-                pass
-
-        secret = wait_for(process, ours, "private control endpoint", timeout)
-        control_ms = elapsed(start)
-        with socket.create_connection(endpoint, timeout=timeout) as sock, sock.makefile("rb") as reader:
-            def request(method, **params):
-                message = {"id": 1, "method": method, "params": params, "token": secret}
-                sock.sendall(json.dumps(message).encode() + b"\n")
-                line = reader.readline()
-                if not line:
-                    raise RuntimeError(f"3D window disconnected during {method}")
-                response = json.loads(line)
-                if not response.get("ok"):
-                    raise RuntimeError(f"{method}: {response.get('error')}")
-                return response["result"]
-
-            def execute(command, **params):
-                return request("engine.execute", command=command, params=params)
-
-            def ready():
-                ui = request("ui.inspect")
-                view = ui.get("viewport")
-                return ui if not ui["file_busy"] and view and min(view[2:]) > 0 else None
-
-            ui = wait_for(process, ready, "interactive viewport", timeout)
-            print(json.dumps({"session": label, "control_ms": control_ms, "interactive_ms": elapsed(start),
-                              "renderer": ui["renderer"], "adapter": ui["adapter"]}), flush=True)
-            if ui["renderer"] != "gpu" and not (allow_software and ui["renderer"] == "cpu"):
-                raise RuntimeError("3D acceleration unavailable")
-            yield request, execute
-            request("app.quit", ask=False)
-            if process.wait(timeout):
-                raise RuntimeError("3D window did not exit cleanly")
-
-
-def capture_window(request, path):
-    # On a software GPU the first draw of an imported body can take longer
-    # than the editor's eight-second capture deadline. Only retry that read.
-    # A separate offscreen render cannot prove the actual window was drawn.
-    for attempt in range(3):
-        try:
-            request("ui.screenshot", path=str(path))
-        except RuntimeError as error:
-            if attempt == 2 or not str(error).startswith("ui.screenshot: no frame was presented"):
-                raise
-            time.sleep(0.1)
-        else:
-            with path.open("rb") as stream:
-                if stream.read(8) != b"\x89PNG\r\n\x1a\n":
-                    raise RuntimeError(f"Invalid window screenshot: {path.name}")
-            return
-
-
-def check(binary, directory, capture, allow_software):
+def check(binary, directory):
     design = directory / "판형 설계.solidcraft"
     step = design.with_suffix(".step")
-    image = design.with_suffix(".png")
-    profile = directory / "profile"
-    with editor(binary, profile, "edit", allow_software=allow_software) as (request, execute):
+    profile = directory / "workspace"
+    profile.mkdir()
+    expected = 60 * 40 * 10 - math.pi * (3 ** 2 + 4 ** 2) * 10
+    with worker(binary, profile) as (call, start):
+        before = call("state")
+        require(before["revision"] == 0 and not before["bodies"], "New design is not empty")
+        blank_ms = elapsed(start, before)
         start = time.monotonic()
-        execute("solid.box", length=60, width=40, height=10, body_name="판")
-        box_ms = elapsed(start)
+        box = call("edit", "solid.box", length=60, width=40, height=10, body_name="판")
+        box_ms = elapsed(start, box)
+        require(box["bodies"][0]["triangles"] >= 12 and box["bodies"][0]["edges"] >= 12, "Incomplete box")
+        require(box["undo"] and box["revision"] > 0, "Missing feature history")
         for x, radius in ((15, 3), (45, 4)):
-            execute("solid.cylinder", radius=radius, height=12, base=[x, 20, -1], operation="cut")
-        request("ui.view", view="iso")
-        measured = execute("inspect.measure")["total"]["volume_mm3"]
-        expected = 60 * 40 * 10 - math.pi * (3 ** 2 + 4 ** 2) * 10
-        if not math.isclose(measured, expected, rel_tol=1e-3):
-            raise RuntimeError(f"Incorrect volume {measured} for the drilled plate")
-        print(json.dumps({"first_box_ms": box_ms, "drilled_plate_ms": elapsed(start)}), flush=True)
-        if capture:
-            capture_window(request, directory / "창.png")
-        render_start = time.monotonic()
-        render = request("ui.render", width=600, height=400, path=str(image))
-        print(json.dumps({"first_offscreen_render_ms": elapsed(render_start)}), flush=True)
-        renderers = {"gpu", "gpu-software", "cpu"} if allow_software else {"gpu"}
-        if render.get("renderer") not in renderers or not image.read_bytes().startswith(b"\x89PNG"):
-            raise RuntimeError(f"Expected a PNG from {renderers}, got {render.get('renderer')}")
-        execute("file.export", path=str(step))
-        execute("file.save_as", path=str(design))
-        if not step.read_bytes().startswith(b"ISO-10303-21") or design.stat().st_size == 0:
-            raise RuntimeError("Saving or STEP export failed")
-    start = time.monotonic()
-    with editor(binary, profile, "reopen", str(design), allow_software=allow_software) as (request, execute):
-        if capture:
-            capture_window(request, directory / "다시 열기.png")
-            print(json.dumps({"reopen_to_screenshot_ms": elapsed(start)}), flush=True)
-        volume = execute("inspect.measure")["total"]["volume_mm3"]
-        if not math.isclose(volume, measured):
-            raise RuntimeError(f"Unexpected volume {volume} after reopening")
-    # Opening a STEP file asks for import options before the first body
-    # exists. A ready viewport or a valid STEP header alone misses this path.
-    exported = step.read_bytes()
-    with editor(binary, profile, "import-step", str(step), allow_software=allow_software) as (request, execute):
-        request("ui.key", key="Enter")
-        deadline = time.monotonic() + (120 if allow_software else 60)
-        while time.monotonic() < deadline:
-            if not request("ui.inspect")["file_busy"]:
-                imported = execute("inspect.measure")
-                if imported["body_count"]:
-                    break
-            time.sleep(0.05)
-        else:
-            raise RuntimeError("No solid after accepting the STEP import options")
-        step_volume = imported["total"]["volume_mm3"]
-        if imported["body_count"] != 1 or not math.isclose(step_volume, expected, rel_tol=1e-3):
-            raise RuntimeError(f"Incorrect STEP geometry after import: {imported['total']}")
-        if capture:
-            capture_window(request, directory / "STEP 가져오기.png")
-        converted = directory / "변환한 설계.solidcraft"
-        execute("file.save_as", path=str(converted))
-        if not converted.stat().st_size or step.read_bytes() != exported:
-            raise RuntimeError("Saving the imported design failed or changed the STEP source")
-    print(json.dumps({"volume_mm3": volume, "step_volume_mm3": step_volume,
-                      "design_bytes": design.stat().st_size, "step_bytes": len(exported), "render": render["renderer"]}))
+            plate = call("edit", "solid.cylinder", radius=radius, height=12, base=[x, 20, -1], operation="cut")
+        volume = measure(call)
+        require(math.isclose(volume, expected, rel_tol=1e-3), f"Incorrect drilled volume {volume}")
+        print(json.dumps(dict(blank_ms=blank_ms, first_box_ms=box_ms, drilled_plate_ms=elapsed(start))), flush=True)
+        undo = call("edit", "edit.undo")
+        require(undo["redo"] and undo["revision"] < plate["revision"], "Undo did not restore a prior revision")
+        require(measure(call) > volume, "Undo did not restore removed material")
+        redo = call("edit", "edit.redo")
+        require(redo["revision"] == plate["revision"], "Redo changed the edit identity")
+        require(math.isclose(measure(call), volume, rel_tol=1e-8), "Redo changed the volume")
+        call("edit", "solid.box", length=0, width=10, height=5, failed=True)
+        call("edit", "file.export", path=str(step), failed=True)
+        require(not step.exists() and call("state")["revision"] == plate["revision"], "Failed edit changed design")
+        draft = directory / "설계 복구본.solidcraft"
+        staged = directory / ".folio-임시.solidcraft"
+        call("save", path=draft, recovery=True, filename=design.name)
+        call("save", path=staged, filename="../outside.solidcraft", failed=True)
+        call("save", path=staged, filename=design.name)
+        require(not design.exists(), "Worker published a staging file")
+        staged.rename(design)
+        with zipfile.ZipFile(design) as saved, zipfile.ZipFile(draft) as recovery:
+            require("cache/model.json" in saved.namelist(), "Project cache missing")
+            require("cache/model.json" not in recovery.namelist(), "Autosave serialized model cache")
+            require(json.loads(saved.read("document.json"))["name"] == design.stem, "Staging name leaked")
+            require(saved.read("document.json") == recovery.read("document.json"), "Recovery changed design")
+        call("export", path=step)
+        require(call("state")["revision"] == plate["revision"], "Saving changed the history")
+        original = design.read_bytes()
+        exported = step.read_bytes()
+        require(len(original) > 100 and b"ISO-10303-21" in exported[:512], "Missing design or STEP")
+    with worker(binary, profile) as (call, start):
+        state = call("open", path=design, progress=True, partial=True)
+        ready_ms = elapsed(start, state)
+        require(len(state["features"]) >= 3 and state["bodies"][0]["name"] == "판", "Feature history lost")
+        require(math.isclose(measure(call), volume, rel_tol=1e-6), "Project changed after reopening")
+        restored = call("open", path=draft)
+        require(len(restored["features"]) == len(state["features"]), "Draft history lost")
+        require(math.isclose(measure(call), volume, rel_tol=1e-6), "Draft changed the volume")
+        call("open", path=step)
+        step_volume = measure(call)
+        require(math.isclose(step_volume, volume, rel_tol=1e-3), f"STEP geometry changed to {step_volume}")
+        call("save", path=directory / "변환한 설계.solidcraft")
+        require(design.read_bytes() == original and step.read_bytes() == exported, "Modified the source")
+    with worker(binary, profile) as (call, _):
+        sketch = call("edit", "sketch.create", plane="XY")["active"]
+        rect = call("edit", "sketch.rectangle.two_point", p0=[-20, -10], p1=[20, 10])
+        require(rect["sketches"][0]["profiles"] == 1, "Rectangle failed to close")
+        call("edit", "sketch.finish")
+        part = call("edit", "solid.extrude", sketch=sketch, distance=15, operation="new")
+        require(part["bodies"] and math.isclose(measure(call), 12000, rel_tol=1e-6), "Extrusion failed")
+        project = directory / "정밀 스케치.sc"
+        call("save", path=project)
+        call("open", path=project)
+        require(math.isclose(measure(call), 12000, rel_tol=1e-6), "Sketch extrusion lost on reopen")
+    print(json.dumps(dict(volume_mm3=volume, step_volume_mm3=step_volume, design_ready_ms=ready_ms,
+                          design_bytes=len(original), step_bytes=len(exported))), flush=True)
 
 
-if __name__ == "__main__":
+def large_design(binary, directory, source):
+    """Measure an existing timeline and the saved copy in fresh processes."""
+    def digest(path):
+        with path.open("rb") as f:
+            return hashlib.file_digest(f, "sha256").digest()
+
+    def signature(reply):
+        return (
+            [(f["id"], f["kind"], f["suppressed"], bool(f["error"])) for f in reply["features"]],
+            [(b["feature"], b["name"], b["visible"], b["triangles"]) for b in reply["bodies"]],
+        )
+
+    ext = source.suffix.lower()
+    require(ext in (".solidcraft", ".sc", ".scprt", ".scasm"), "Select a saved SolidCraft design")
+    folder = directory / "timeline"
+    folder.mkdir()
+    saved = folder / source.name
+    draft = folder / ("draft-" + source.name)
+    before = digest(source)
+    results = {}
+
+    with worker(binary, folder, timeout=900) as (call, start):
+        def update(reply):
+            if reply["features"][1]:
+                results.setdefault("first_count_ms", elapsed(start))
+            if reply["bytes"]:
+                results.setdefault("first_partial_ms", elapsed(start))
+
+        original = call("open", path=source, progress=True, partial=True, update=update)
+        results.update(open_ms=elapsed(start, original), display_bytes=original["bytes"], features=len(original["features"]),
+                       bodies=len(original["bodies"]), triangles=sum(b["triangles"] for b in original["bodies"]))
+        for path, recovery, label in ((draft, True, "draft_ms"), (saved, False, "save_ms")):
+            start = time.monotonic()
+            reply = call("save", path=path, filename=source.name, recovery=recovery)
+            results[label] = elapsed(start, reply)
+        results.update(saved_bytes=saved.stat().st_size, draft_bytes=draft.stat().st_size)
+        require(signature(call("state")) == signature(original), "Save changed the active design")
+    with zipfile.ZipFile(saved) as project, zipfile.ZipFile(draft) as recovery:
+        require("cache/model.json" not in recovery.namelist(), "Draft retained optional model cache")
+        for name in recovery.namelist():
+            if name != "container.json" and not name.startswith("cache/"):
+                require(project.read(name) == recovery.read(name), f"Draft and full project differ at {name}")
+        if "cache/model.json" in project.namelist():
+            info = project.getinfo("cache/model.json")
+            manifest = json.loads(project.read(info))
+            model = manifest["model"]
+            results.update(cache=manifest["format"], cache_bytes=info.file_size,
+                           retained=sum("state" in f for f in model["features"]), states=len(model["states"]))
+        results["thumbnail"] = "cache/thumbnail.png" in project.namelist()
+    # The second process must be able to open the file using just its own
+    # embedded cache, without the first process's per-user import cache.
+    fresh = folder / "fresh"
+    fresh.mkdir()
+    with worker(binary, fresh, timeout=900) as (call, start):
+        reopened = call("open", path=saved, progress=True)
+        results["reopen_ms"] = elapsed(start, reopened)
+        require(signature(reopened) == signature(original), "Changed feature or body on reopen")
+    require(digest(source) == before, "Modified the original")
+    print(json.dumps(results), flush=True)
+
+
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
-    parser.add_argument("--artifacts", type=Path, help="retain test artifacts in a new subdirectory")
-    parser.add_argument("--startup", type=int, default=0, help="also time this many ordinary launches")
-    parser.add_argument("--startup-design", type=Path, help="launch with a copy of this .solidcraft design")
-    parser.add_argument("--screenshot", action="store_true", help="capture the visible editor window")
-    parser.add_argument("--allow-software", action="store_true", help="exercise software fallback in a VM")
+    parser.add_argument("--artifacts", type=Path, help="retain files in a new subdirectory")
+    parser.add_argument("--startup", type=int, default=0, help="also measure this many fresh worker launches")
+    parser.add_argument("--startup-design", type=Path, help="measure opening an existing design")
+    parser.add_argument("--roundtrip-design", type=Path, help="also time and check a self-contained SolidCraft project")
+    parser.add_argument("--allow-software", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
-    if args.startup < 0:
-        parser.error("--startup cannot be negative")
-    if args.startup_design and (args.startup <= 0 or args.startup_design.suffix.lower() != ".solidcraft"):
-        parser.error("--startup-design requires a .solidcraft file and a positive --startup count")
-    executable = args.binary.resolve(strict=True)
+    if args.startup < 0 or args.startup_design and args.startup < 1:
+        parser.error("Set --startup to a positive count to use --startup-design")
+    binary = args.binary.resolve(strict=True)
+    model = args.startup_design.resolve(strict=True) if args.startup_design else None
     with tempfile.TemporaryDirectory(prefix="folio-solid-") as scratch:
         folder = Path(scratch).resolve()
         if args.artifacts:
             folder = Path(tempfile.mkdtemp(prefix="test-", dir=args.artifacts.resolve(strict=True)))
             print(folder, flush=True)
-        launch(executable, folder / "launch", args.startup, args.startup_design)
-        check(executable, folder, args.screenshot, args.allow_software)
+        for i in range(args.startup):
+            with worker(binary, folder) as (call, start):
+                state = call("open", path=model) if model else call("state")
+                print(json.dumps(dict(launch=i + 1, bodies=len(state["bodies"]), wall_ms=elapsed(start, state))), flush=True)
+        check(binary, folder)
+        if args.roundtrip_design:
+            large_design(binary, folder, args.roundtrip_design.resolve(strict=True))
+
+
+if __name__ == "__main__":
+    main()
