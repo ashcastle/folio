@@ -186,6 +186,13 @@ that reference the same body in the same slot share its record index.
 Changing the body or moving it to another slot invokes the standard
 record lookup.
 
+When reopening a complete saved history, the worker admits states to
+the private undo cache before registering the display meshes they hold.
+Only states that survive the byte and entry limits need mesh accounting.
+Shared meshes still count once. A partial history can already contain
+recomputed entries that have been charged, so it keeps updating this
+accounting one state at a time.
+
 When a normal model cache exceeds its byte budget, Folio tries to
 store repeated, ordered lists of feature outputs once before discarding
 intermediate model states. This extension is confined to the optional

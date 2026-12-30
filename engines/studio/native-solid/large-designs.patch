@@ -1,5 +1,5 @@
 diff --git a/crates/doc/src/eval.rs b/crates/doc/src/eval.rs
-index df4c534..b98c221 100644
+index df4c534..eab26e8 100644
 --- a/crates/doc/src/eval.rs
 +++ b/crates/doc/src/eval.rs
 @@ -107,6 +107,38 @@ type CamCurves = Vec<Vec<Vec3>>;
@@ -201,7 +201,40 @@ index df4c534..b98c221 100644
                          if bytes > remaining_budget {
                              return None;
                          }
-@@ -4540,7 +4613,7 @@ impl ModelState {
+@@ -3997,9 +4070,18 @@ impl<V: Clone> Store<V> {
+     fn put_with_display(&mut self, key: u64, value: V, bytes: usize, ms: f64, display: &[placed_mesh::DisplayUnit]) {
+         self.remove(key);
+         let worth = self.worth(ms, bytes);
++        let units = self.hold_display(key, display);
++        self.map.insert(key, Stored { value, bytes, ms, worth, units, display_bytes: 0 });
++        self.bytes = self.bytes.saturating_add(bytes);
++        self.by_worth.insert((worth.to_bits(), key));
++        self.trim();
++    }
++
++    /// Register the distinct display units retained by an admitted value.
++    fn hold_display(&mut self, key: u64, display: &[placed_mesh::DisplayUnit]) -> Vec<usize> {
+         // The copies of a pattern share their definition's unit: the value holds it once.
+         let mut seen = Addresses::default();
+-        let units = display
++        display
+             .iter()
+             .filter(|unit| seen.insert(unit.id()))
+             .map(|unit| {
+@@ -4009,11 +4091,7 @@ impl<V: Clone> Store<V> {
+                 self.dirty.insert(id);
+                 id
+             })
+-            .collect();
+-        self.map.insert(key, Stored { value, bytes, ms, worth, units, display_bytes: 0 });
+-        self.bytes = self.bytes.saturating_add(bytes);
+-        self.by_worth.insert((worth.to_bits(), key));
+-        self.trim();
++            .collect()
+     }
+
+     /// Lets go of the hold the value at `key` had on display units `units`: a unit it paid for
+@@ -4540,7 +4618,7 @@ impl ModelState {
      /// its own copy of those maps), excluding shared `Body` geometry and `SolvedSketch` payloads.
      fn container_bytes(&self) -> usize {
          std::mem::size_of::<Self>()
@@ -210,7 +243,7 @@ index df4c534..b98c221 100644
              .saturating_add(self.bodies.len().saturating_mul(32))
              .saturating_add(self.sketches.capacity().saturating_mul(std::mem::size_of::<Arc<SolvedSketch>>()))
              .saturating_add(self.reserved_body_names.len().saturating_mul(48))
-@@ -13832,10 +13905,7 @@ impl Model {
+@@ -13832,10 +13910,7 @@ impl Model {
                              }
                          }
                          for b in &mut next.bodies {
@@ -222,7 +255,7 @@ index df4c534..b98c221 100644
                          }
                          exact_size(&mut next);
                          state = Arc::new(next);
-@@ -27079,8 +27149,8 @@ fn surface_sheet_tools(doc: &Document, vals: &BTreeMap<String, Value>, f: &Featu
+@@ -27079,8 +27154,8 @@ fn surface_sheet_tools(doc: &Document, vals: &BTreeMap<String, Value>, f: &Featu
          .into_iter()
          .filter(|b| b.feature == f.id)
          .map(|b| match b.lineage() {
@@ -233,7 +266,7 @@ index df4c534..b98c221 100644
          })
          .collect())
  }
-@@ -42521,7 +42591,7 @@ mod body_name_tests {
+@@ -42521,7 +42596,7 @@ mod body_name_tests {
          let base = transferred_base();
          let b = base.remade(crate::lineage::Traced { body: cube_at(1.0), lineage: None, recipe: None });
          assert_eq!((b.name.as_str(), b.feature, b.source_name.as_deref()), ("Base", 3, Some("Def")));
@@ -418,7 +451,7 @@ index 38175ee..cbb7539 100644
      }
      Ok(())
 diff --git a/crates/doc/src/model_cache.rs b/crates/doc/src/model_cache.rs
-index 9da77ee..1cf168b 100644
+index 9da77ee..3683289 100644
 --- a/crates/doc/src/model_cache.rs
 +++ b/crates/doc/src/model_cache.rs
 @@ -25,6 +25,17 @@ const MAX_ITEMS: usize = 1_000_000;
@@ -715,7 +748,15 @@ index 9da77ee..1cf168b 100644
          // The pose-only features saved at the pose `doc` gives them: their results stand.
          let mut poses = HashMap::new();
          let mut stepper = super::CaptureStepper::new(doc, &vals);
-@@ -2348,7 +2478,17 @@ impl Model {
+@@ -2283,6 +2413,7 @@ impl Model {
+         let any_unkept =
+             features.iter().any(|r| r.get("state").is_none() || (r.get("errored").and_then(Json::as_bool) == Some(true) && r.get("error").is_none()));
+         let mut pass1_cache = (!any_unkept).then(EvalCache::default);
++        let mut pass1_states = Vec::new();
+         let feature_components = super::FeatureComponents::new(doc);
+         let component_digests = super::ComponentDigests::of(doc);
+         let mut pass1_component_keys = HashMap::new();
+@@ -2348,7 +2479,17 @@ impl Model {
                      if original && body.feature == f.id && before.body(&body.name).is_none() {
                          construction.insert(key, f.id);
                      }
@@ -734,7 +775,60 @@ index 9da77ee..1cf168b 100644
                  }
                  if !skipped && !errored && exact {
                      sync_adopted_feature_bodies(f, &before, &mut known_feature_bodies, current);
-@@ -2614,7 +2754,7 @@ impl Model {
+@@ -2433,6 +2574,7 @@ impl Model {
+                 {
+                     let reached = cache_adopted_result(
+                         cache,
++                        Some(&mut pass1_states),
+                         eval_doc,
+                         &vals,
+                         f,
+@@ -2579,6 +2721,7 @@ impl Model {
+                     if !pose_only(f) {
+                         let reached = cache_adopted_result(
+                             &mut cache,
++                            None,
+                             eval_doc,
+                             &vals,
+                             f,
+@@ -2603,7 +2746,8 @@ impl Model {
+                     }
+                 }
+             }
+-        } else if let Some(cache) = pass1_cache.filter(|_| !stale) {
++        } else if let Some(mut cache) = pass1_cache.filter(|_| !stale) {
++            hold_retained_displays(&mut cache, pass1_states);
+             model.cache = Arc::new(std::sync::Mutex::new(cache));
+             model.component_keys = pass1_component_keys;
+         }
+@@ -2611,10 +2755,34 @@ impl Model {
+     }
+ }
+
++/// A complete saved history starts with an empty, private cache. Admission
++/// and eviction count model bytes. Display bytes are first charged after
++/// adoption, when the live model is known. Walk the surviving states once
++/// before publishing the cache instead of enrolling and immediately
++/// removing every body's display units at each step of a long timeline.
++fn hold_retained_displays(cache: &mut EvalCache, order: Vec<u64>) {
++    let store = &mut cache.states;
++    let mut wanted: std::collections::HashSet<_> = store.map.keys().copied().collect();
++    let mut kept = Vec::with_capacity(wanted.len());
++    // Repeated keys replace earlier entries. Visit their last values in
++    // insertion order so the initial display owners are deterministic.
++    for key in order.into_iter().rev() {
++        if wanted.remove(&key) {
++            kept.push(key);
++        }
++    }
++    debug_assert!(wanted.is_empty());
++    for key in kept.into_iter().rev() {
++        let display = store.map[&key].value.state.display_units();
++        let units = store.hold_display(key, &display);
++        store.map.get_mut(&key).unwrap().units = units;
++    }
++}
++
  /// Fill missing `feature_bodies` entries on an adopted saved state from `before` -> `state` so
  /// designs saved before `feature_bodies` existed resolve modifying features (Combine, Fillet,
  /// Shell, Move, etc.) immediately without waiting for an upstream rebuild.
@@ -743,7 +837,7 @@ index 9da77ee..1cf168b 100644
      if let Some(saved) = state.feature_bodies.get(&f.id) {
          known.insert(f.id, saved.clone());
      } else {
-@@ -2622,7 +2762,7 @@ fn sync_adopted_feature_bodies(f: &Feature, before: &ModelState, known: &mut BTr
+@@ -2622,7 +2790,7 @@ fn sync_adopted_feature_bodies(f: &Feature, before: &ModelState, known: &mut BTr
          if touched.is_empty() {
              known.remove(&f.id);
          } else {
@@ -752,10 +846,108 @@ index 9da77ee..1cf168b 100644
          }
      }
      let needs_update = known.keys().any(|fid| !state.feature_bodies.contains_key(fid));
-@@ -3339,6 +3479,25 @@ mod tests {
+@@ -2846,6 +3014,7 @@ fn lost_from(v: &Json) -> Result<Vec<crate::LostProjection>> {
+ #[allow(clippy::too_many_arguments)]
+ fn cache_adopted_result(
+     cache: &mut EvalCache,
++    initial_states: Option<&mut Vec<u64>>,
+     eval_doc: &Document,
+     vals: &BTreeMap<String, Value>,
+     f: &Feature,
+@@ -2911,7 +3080,15 @@ fn cache_adopted_result(
+             cache.changes.put_with_display(k, whole.with(change), bytes, r.ms, &display);
+         }
+     }
+-    cache.states.put_with_display(key.whole, whole, r.state.retained_bytes(), r.ms, &r.state.display_units());
++    let display = if let Some(order) = initial_states {
++        order.push(key.whole);
++        Vec::new()
++    } else {
++        // A partial reopen can already have charged entries from rebuilding
++        // missing features. Maintain that cache normally.
++        r.state.display_units()
++    };
++    cache.states.put_with_display(key.whole, whole, r.state.retained_bytes(), r.ms, &display);
+     key.reached
+ }
+
+@@ -3339,6 +3516,98 @@ mod tests {
          sketch
      }
 
++    #[test]
++    fn folio_retained_states_hold_each_display_exactly_once() {
++        let mut doc = Document::new("display owners");
++        box_and_extruded_sketch(&mut doc);
++        let mut model = Model::new();
++        model.evaluate(&doc);
++        let saved = model.saved(&doc).expect("saved model");
++        let restored = Model::adopt_whole(&doc, &saved).expect("restored model");
++        let mut cache = restored.cache.lock().unwrap();
++        let store = &mut cache.states;
++        assert!(store.map.len() >= 2, "fixture needs multiple cached states");
++        assert!(!store.units.is_empty());
++        let verify = |store: &Store<CachedEval<Arc<ModelState>>>| {
++            let mut expected = std::collections::BTreeMap::new();
++            for (key, entry) in &store.map {
++                let mut seen = Addresses::default();
++                let ids: Vec<_> = entry.value.state.display_units().iter().map(|unit| unit.id()).filter(|id| seen.insert(*id)).collect();
++                assert_eq!(entry.units, ids);
++                for id in ids {
++                    expected.entry(id).or_insert_with(Vec::new).push(*key);
++                }
++            }
++            assert_eq!(store.units.len(), expected.len());
++            for (id, mut keys) in expected {
++                let mut actual = store.units[&id].holders.clone();
++                actual.sort_unstable();
++                keys.sort_unstable();
++                assert_eq!(actual, keys);
++            }
++            assert_eq!(store.bytes, store.map.values().map(|v| v.bytes).sum::<usize>());
++        };
++        verify(store);
++        let shared = store.units.values().find(|h| h.holders.len() > 1).expect("shared box").holders[0];
++        store.remove(shared);
++        verify(store);
++        while let Some(key) = store.map.keys().next().copied() {
++            store.remove(key);
++        }
++        assert!(store.units.is_empty() && store.dirty.is_empty());
++        assert_eq!(store.bytes, 0);
++    }
++
++    #[test]
++    fn folio_display_enrolment_skips_evictions_and_replaced_keys() {
++        let mut doc = Document::new("cache eviction");
++        box_and_extruded_sketch(&mut doc);
++        let mut model = Model::new();
++        model.evaluate(&doc);
++        let saved = model.saved(&doc).expect("saved model");
++        let restored = Model::adopt_whole(&doc, &saved).expect("restored model");
++        let value = restored.cache.lock().unwrap().states.map.values().find(|v| !v.units.is_empty()).unwrap().value.clone();
++        let mut cache = EvalCache::default();
++        cache.states.budget = 2;
++        let order = vec![1, 2, 3, 2];
++        for &key in &order {
++            cache.states.put_with_display(key, value.clone(), 1, if key == 1 { 0. } else { 1. }, &[]);
++        }
++        assert!(!cache.states.map.contains_key(&1));
++        hold_retained_displays(&mut cache, order);
++        let store = &mut cache.states;
++        assert!(!store.units.is_empty());
++        for held in store.units.values() {
++            assert_eq!(held.holders, [3, 2]);
++        }
++        store.charge_display(|_| true, []);
++        assert!(store.dirty.is_empty());
++        assert_eq!(store.bytes, 2);
++        store.remove(3);
++        assert!(store.units.values().all(|held| held.holders == [2]));
++        store.remove(2);
++        assert!(store.units.is_empty() && store.dirty.is_empty());
++    }
++
 +    #[test]
 +    fn folio_reuses_unchanged_body_across_evaluation_and_cache_adoption() {
 +        let mut doc = Document::new("unchanged box");
@@ -778,7 +970,7 @@ index 9da77ee..1cf168b 100644
      /// A sketch's saved result names the sketch solver's number (`Family::Sketch`), so a build
      /// whose solver gives another result solves it again instead of keeping the saved solve, and
      /// a design saved before sketches were numbered (an empty tag) has its sketches solved again
-@@ -4069,3 +4228,127 @@ mod tests {
+@@ -4069,3 +4338,127 @@ mod tests {
          assert!(!another_build.has_unkept());
      }
  }
