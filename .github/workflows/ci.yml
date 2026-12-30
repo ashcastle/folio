@@ -64,6 +64,10 @@ jobs:
           node scripts/python.mjs prepare-native.py
           cargo build --locked --manifest-path native/Cargo.toml --bin folio-desktop
           cargo test --locked --manifest-path native/Cargo.toml --features visual-tests -- --test-threads=2
+      - name: Check Windows startup without optional printing DLLs
+        if: runner.os == 'Windows'
+        working-directory: scripts
+        run: python -B -c "from pathlib import Path; from desktop_binary import check_windows_print_imports; check_windows_print_imports(Path('../native/target/debug/folio-desktop.exe'))"
       - name: Check the shared GPUI workspace
         if: runner.os == 'macOS'
         env:

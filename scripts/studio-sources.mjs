@@ -62,7 +62,7 @@ export async function verifyStudioSources(){
 async function fetchSources(work,ids){
   requireMatch(work && ids.length>0 && ids.every(id=>expected.includes(id)) && ids.length===new Set(ids).size,
     'Usage: npm run studio:fetch -- NEW_DIRECTORY [photo cad ...]');
-  const git=(cwd,...args)=>execFileSync('git',['-c','core.autocrlf=false','-c','credential.helper=',...args],{
+  const git=(cwd,...args)=>execFileSync('git',['-c','core.autocrlf=false','-c','core.eol=lf','-c','credential.helper=',...args],{
     cwd,env:{...process.env,GIT_TERMINAL_PROMPT:'0'},encoding:'utf8'
   }).trim();
   const target=resolve(work),repos=join(target,'repos');

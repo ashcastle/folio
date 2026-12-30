@@ -68,11 +68,59 @@ def architecture(binary: Path, windows: bool) -> str:
     return cpu
 
 
+def check_windows_print_imports(binary: Path) -> None:
+    """Reject a startup dependency on optional system print components.
+
+    Both delay imports and ordinary strings can mention these names. Inspect
+    only the ordinary PE32+ import table, including when packaging on Unix.
+    """
+    bad = ValueError(f'Invalid Windows import table: {binary}')
+    with binary.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        def read(fmt, at):
+            try:
+                return struct.unpack_from('<' + fmt, data, at)
+            except struct.error as exc:
+                raise bad from exc
+
+        pe, = read('I', 60)
+        sections, optional_size = read('H12xH', pe + 6)
+        optional = pe + 24
+        if not 0 < sections <= 96 or optional_size < 128 or read('I', optional + 108)[0] < 2:
+            raise bad
+        table, length = read('II', optional + 120)
+        ranges = [read('III', optional + optional_size + 40 * i + 12) for i in range(sections)]
+
+        def offset(address, size):
+            for start, raw_size, pos in ranges:
+                if start <= address and address + size <= start + raw_size:
+                    file_pos = pos + address - start
+                    if file_pos + size <= len(data):
+                        return file_pos
+            raise bad
+
+        # A Folio executable always imports functions from the Windows API.
+        for i in range(0, min(length, 20 * 4096) - 19, 20):
+            record = read('5I', offset(table + i, 20))
+            if not any(record) and i:
+                return
+            pos = offset(record[3], 1)
+            end = data.find(b'\0', pos, pos + 260)
+            if end <= pos:
+                raise bad
+            name = data[pos:end].lower()
+            if name in (b'windows.data.pdf.dll', b'prntvpt.dll'):
+                raise ValueError(f'Optional printing DLL required at startup: {name.decode()} in {binary}')
+        raise bad
+
+
 def bundle_architecture(bundle: Path, windows: bool) -> str:
     suffix = '.exe' if windows else ''
     cpu = architecture(bundle / ('folio-desktop' + suffix), windows)
     if cpu != architecture(bundle / ('folio-solid' + suffix), windows):
         raise ValueError('The GPUI editor and 3D modeler target different CPUs')
+    if windows:
+        for name in ('folio-desktop.exe', 'folio-solid.exe'):
+            check_windows_print_imports(bundle / name)
     return cpu
 
 

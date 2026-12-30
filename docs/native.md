@@ -53,6 +53,8 @@ GPUI 문서 탭에서 입력을 시작하면 약 1.5초마다 수정 사항을 �
 | Windows x64, ARM64 | 해당 CPU용 Visual Studio C++ 데스크톱 개발 도구, Windows SDK, MSVC Rust 도구 체인. ARM64는 어셈블리 빌드에 Clang이 필요합니다. 설치 파일을 만들 때는 NSIS도 필요합니다. |
 | Linux x86-64, ARM64 | Clang, CMake, pkg-config, fontconfig, ALSA 개발 헤더, X11, Wayland, xkbcommon, Vulkan 드라이버와 xdg-utils. Ubuntu 패키지 목록은 [설치본 빌드 작업](../.github/workflows/installers.yml)에서 확인할 수 있습니다. |
 
+Windows용 편집기는 시스템 인쇄에 쓰이는 `Windows.Data.Pdf.dll`과 `prntvpt.dll`을 시작할 때 요구하지 않습니다. [패키지 검사](../scripts/desktop_binary.py)는 두 실행 파일의 시작 시점 DLL 목록을 확인합니다. MSVC와 LLVM-MinGW는 링커에서 지연 로드를 처리합니다. GNU MinGW-w64로 x64를 빌드할 때는 GNU `dlltool`이 필요하며 경로는 `DLLTOOL`로 지정할 수 있습니다.
+
 ## 실행과 패키징
 
 ```sh

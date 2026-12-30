@@ -163,6 +163,45 @@ class SourceTests(unittest.TestCase):
                 core["apply_patch"](work, core["BASE"] / "patches" / name)
             self.assertEqual(lock.read_bytes(), core["verify_lock"](manifest, original))
 
+    def test_studio_native_checkout_preserves_pins_with_text_auto_and_windows_eol(self):
+        # A real local upstream with WordCraft's attributes. No network access.
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            src = root / 'repos/word'
+            src.mkdir(parents=True)
+
+            def git(*args):
+                return subprocess.check_output(
+                    ['git', '-c', 'core.autocrlf=false', '-c', 'core.eol=lf',
+                     '-c', 'user.name=Fixture', '-c', 'user.email=test@example.invalid',
+                     '-C', str(src), *args], text=True).strip()
+
+            files = {'Cargo.toml': b'[workspace]\nmembers = []\n',
+                     'Cargo.lock': b'version = 4\n', 'LICENSE': b'Fixture\n'}
+            git('init', '-q', '--template=')
+            (src / '.gitattributes').write_bytes(b'* text=auto\n')
+            for name, data in files.items():
+                (src / name).write_bytes(data)
+            git('add', '.')
+            git('commit', '--no-gpg-sign', '-qm', 'Fixture')
+            entry = dict(repo='storytold/wordcraft', revision=git('rev-parse', 'HEAD'),
+                         cargoSha256=sha(files['Cargo.toml']), lockSha256=sha(files['Cargo.lock']),
+                         license=dict(path='LICENSE', sha256=sha(files['LICENSE'])))
+            script = root / 'scripts/prepare-studio-native.py'
+            script.parent.mkdir()
+            script.write_bytes((ROOT / 'scripts' / script.name).read_bytes())
+            pins = root / 'engines/studio/provenance.json'
+            pins.parent.mkdir(parents=True)
+            pins.write_text(json.dumps(dict(inputs=dict(word=entry))), encoding='utf-8')
+            module = runpy.run_path(str(script))
+            module['OUT'].mkdir(parents=True)
+            with patch.dict(os.environ, FOLIO_ENGINE_SOURCES=str(src.parent), GIT_CONFIG_COUNT='2',
+                            GIT_CONFIG_KEY_0='core.autocrlf', GIT_CONFIG_VALUE_0='true',
+                            GIT_CONFIG_KEY_1='core.eol', GIT_CONFIG_VALUE_1='crlf'):
+                module['prepare']('word')
+            for name, data in files.items():
+                self.assertEqual((module['OUT'] / 'word' / name).read_bytes(), data)
+
     def test_rhwp_profile_matches_the_rebuilt_archive(self):
         archive = "vendor/rhwp/source/rhwp-d531bd372-core.tar.gz"
         member = "vendor/rhwp-pdf-import-backend/src/compliance/srgb_profile_placeholder.bin"
@@ -741,17 +780,36 @@ class DesktopTests(unittest.TestCase):
                     check_mac_build_paths(file)
 
     @staticmethod
-    def binary(path, windows, arm):
-        data = bytearray(128)
+    def binary(path, windows, arm, dll=b'kernel32.dll'):
+        data = bytearray(1024)
         if windows:
             data[:2] = b"MZ"
             struct.pack_into("<I", data, 60, 64)
             struct.pack_into("<4sH18xH", data, 64, b"PE\0\0", 0xaa64 if arm else 0x8664, 0x20b)
+            struct.pack_into('<H12xH', data, 64 + 6, 1, 240)
+            struct.pack_into('<I8xII', data, 88 + 108, 16, 0x1000, 40)
+            struct.pack_into('<III', data, 88 + 240 + 12, 0x1000, 512, 512)
+            struct.pack_into('<I', data, 512 + 12, 0x1040)
+            data[576:576 + len(dll)] = dll
+            # These names can also occur in the file outside the import table.
+            struct.pack_into('32s', data, 690, b'Windows.Data.Pdf.dll\0prntvpt.dll')
         else:
             data[:6] = b"\x7fELF\x02\x01"
             struct.pack_into("<H", data, 18, 183 if arm else 62)
         path.write_bytes(data)
         path.chmod(0o755)
+
+    def test_windows_starts_without_print_components(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            for arm in (False, True):
+                for name in ('folio-desktop.exe', 'folio-solid.exe'):
+                    for dll in (b'Windows.Data.Pdf.dll', b'PRNTVPT.DLL'):
+                        self.binary(base / 'folio-desktop.exe', True, arm)
+                        self.binary(base / 'folio-solid.exe', True, arm)
+                        self.binary(base / name, True, arm, dll)
+                        with self.assertRaisesRegex(ValueError, 'printing DLL required at startup'):
+                            bundle_architecture(base, True)
 
     def test_native_modeler_and_shell_must_target_the_same_cpu(self):
         for windows in (True, False):

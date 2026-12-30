@@ -45,11 +45,13 @@ def prepare(name):
             repo = str((Path(cache) / name).resolve())
 
         def git(*args):
+            # WordCraft declares text=auto. With autocrlf disabled, Git still
+            # uses core.eol (native by default) for those files on Windows.
             return subprocess.check_output(
-                ['git', '-c', 'core.autocrlf=false', '-c', 'core.longpaths=true',
+                ['git', '-c', 'core.autocrlf=false', '-c', 'core.eol=lf', '-c', 'core.longpaths=true',
                  '-C', str(source), *args], text=True).strip()
 
-        git('init', '-q')
+        git('init', '-q', '--template=')
         git('fetch', '--quiet', '--depth=1', '--no-tags', repo, rev)
         if git('rev-parse', '--verify', 'FETCH_HEAD^{commit}') != rev:
             raise ValueError(f'Unexpected commit for {name}')

@@ -58,9 +58,77 @@ END
         .expect("Folio icon and version resources");
 }
 
+// PdfCraft's build script only sets up delay loading for its own executables.
+// The host must do the same. A system without the optional print components
+// must still be able to edit documents and open a 3D tab.
+fn windows_print_imports() {
+    let target = std::env::var("TARGET").unwrap();
+    let libraries: [(&str, &[&str]); 2] = [
+        ("windows.data.pdf", &["PdfCreateRenderer"]),
+        (
+            "prntvpt",
+            &[
+                "PTCloseProvider",
+                "PTConvertDevModeToPrintTicket",
+                "PTConvertPrintTicketToDevMode",
+                "PTGetPrintCapabilities",
+                "PTGetPrintDeviceCapabilities",
+                "PTGetPrintDeviceResources",
+                "PTMergeAndValidatePrintTicket",
+                "PTOpenProvider",
+                "PTOpenProviderEx",
+                "PTQuerySchemaVersionSupport",
+                "PTReleaseMemory",
+            ],
+        ),
+    ];
+    if target.ends_with("-msvc") {
+        for (name, _) in libraries {
+            println!("cargo:rustc-link-arg=/DELAYLOAD:{name}.dll");
+        }
+        println!("cargo:rustc-link-arg=delayimp.lib");
+    } else if target.ends_with("-gnullvm") {
+        for (name, _) in libraries {
+            println!("cargo:rustc-link-arg=-Wl,--delayload={name}.dll");
+        }
+        println!("cargo:rustc-link-arg=-ldelayimp");
+    } else {
+        // GNU ld lacks lld's --delayload. Resolve the print imports with
+        // dlltool's delay libraries ahead of the Windows bindings.
+        use std::process::Command;
+        let out = std::env::var("OUT_DIR").unwrap();
+        println!("cargo:rerun-if-env-changed=DLLTOOL");
+        let tool = std::env::var_os("DLLTOOL").unwrap_or_else(|| {
+            if cfg!(windows) {
+                "dlltool".into()
+            } else {
+                "x86_64-w64-mingw32-dlltool".into()
+            }
+        });
+        println!("cargo:rustc-link-search=native={out}");
+        for (name, exports) in libraries {
+            let library = format!("folio_delay_{}", name.replace('.', "_"));
+            let def = format!("{library}.def");
+            std::fs::write(
+                std::path::Path::new(&out).join(&def),
+                format!("LIBRARY {name}.dll\nEXPORTS\n{}\n", exports.join("\n")),
+            )
+            .unwrap();
+            let result = Command::new(&tool)
+                .current_dir(&out)
+                .args(["-d", &def, "--output-delaylib", &format!("lib{library}.a")])
+                .status()
+                .expect("MinGW-w64 dlltool is required for the Windows GNU build");
+            assert!(result.success(), "dlltool failed for {name}.dll");
+            println!("cargo:rustc-link-lib=static={library}");
+        }
+    }
+}
+
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(folio_tauri)");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         windows_resources();
+        windows_print_imports();
     }
 }
