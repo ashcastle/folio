@@ -69,7 +69,12 @@ def architecture(binary: Path, windows: bool) -> str:
 
 
 def check_windows_print_imports(binary: Path) -> None:
-    """Reject a startup dependency on optional system print components.
+    """Check a development binary, which may use the default file alignment."""
+    _check_windows_image(binary, release=False)
+
+
+def _check_windows_image(binary: Path, *, release: bool) -> None:
+    """Check release page boundaries and reject mandatory printing components.
 
     Both delay imports and ordinary strings can mention these names. Inspect
     only the ordinary PE32+ import table, including when packaging on Unix.
@@ -89,6 +94,13 @@ def check_windows_print_imports(binary: Path) -> None:
             raise bad
         table, length = read('II', optional + 120)
         ranges = [read('III', optional + optional_size + 40 * i + 12) for i in range(sections)]
+        if release:
+            # Verify the stripped image, including actual section offsets.
+            # A zero-length section such as .bss has no data on disk.
+            if read('II', optional + 32) != (4096, 4096) or any(
+                start % 4096 or (size and pos % 4096) for start, size, pos in ranges
+            ):
+                raise ValueError(f'Windows image must use 4 KiB page alignment: {binary}')
 
         def offset(address, size):
             for start, raw_size, pos in ranges:
@@ -120,7 +132,7 @@ def bundle_architecture(bundle: Path, windows: bool) -> str:
         raise ValueError('The GPUI editor and 3D modeler target different CPUs')
     if windows:
         for name in ('folio-desktop.exe', 'folio-solid.exe'):
-            check_windows_print_imports(bundle / name)
+            _check_windows_image(bundle / name, release=True)
     return cpu
 
 

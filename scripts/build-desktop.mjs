@@ -8,7 +8,7 @@ import {basename, dirname, join, resolve} from 'node:path';
 import {root} from './studio-pins.mjs';
 import {desktopEnvironment,desktopPlatform} from './desktop-environment.mjs';
 import {nativeNotices} from './desktop-notices.mjs';
-import {stripDesktop} from './desktop-strip.mjs';
+import {desktopBuildArgs,stripDesktop} from './desktop-strip.mjs';
 import {addDesktopInput,desktopFontEnvironment,installFonts} from './desktop-assets.mjs';
 import {releaseEnvironment} from './macos/release-env.mjs';
 import {python} from './python.mjs';
@@ -125,7 +125,7 @@ async function assemble() {
   run('cargo',['--version']);
   script('native-art.mjs','--check');
   python('prepare-native.py');
-  run('cargo',['build','--locked','--release','--bin','folio-desktop'],releaseEnv,native);
+  run('cargo',desktopBuildArgs('folio-desktop',['--locked'],releaseEnv),releaseEnv,native);
   script('macos/build-solid.mjs');
   await mkdir(location,{recursive:true});
   const stage=await mkdtemp(join(location,'.gpui-'));

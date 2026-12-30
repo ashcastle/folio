@@ -1,6 +1,23 @@
 import {execFileSync} from 'node:child_process';
 import {resolve} from 'node:path';
 
+function rustHost(env) {
+  const version=execFileSync('rustc', ['-vV'], {env, encoding:'utf8'});
+  return /^host: (\S+)/m.exec(version)?.[1];
+}
+
+// Let the loader map the large PE sections directly. With 512-byte file
+// offsets, some loaders copy the entire image into private pages at startup.
+// Pass the linker option to the final executable only, never to dependencies
+// or the build scripts that have to run on the host.
+export function desktopBuildArgs(binary, options, env=process.env) {
+  const target=env.CARGO_BUILD_TARGET || (process.platform==='win32' && rustHost(env));
+  const args=[...options, '--release', '--bin', binary];
+  if (!target || !target.includes('-windows-')) return ['build', ...args];
+  const flag=target.endsWith('-msvc') ? '/FILEALIGN:4096' : '-Wl,--file-alignment,4096';
+  return ['rustc', ...args, '--', '-Clink-arg='+flag];
+}
+
 // Only pass staged copies. Cargo's output keeps its symbols for debugging and
 // subsequent builds. Sign the staged executable after stripping on macOS.
 export function stripDesktop(binary, env = process.env, triple = env.CARGO_BUILD_TARGET || '', platform = process.platform) {
@@ -11,7 +28,7 @@ export function stripDesktop(binary, env = process.env, triple = env.CARGO_BUILD
     return;
   }
   if (triple.endsWith('-msvc')) return;
-  const host = /^host: (\S+)/m.exec(execFileSync('rustc', ['-vV'], {env, encoding:'utf8'}))?.[1];
+  const host = rustHost(env);
   const target = triple || host;
   if (!target || !/(linux-(gnu|musl)|windows-gnu(llvm)?)$/.test(target)) return;
 

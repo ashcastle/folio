@@ -781,16 +781,17 @@ class DesktopTests(unittest.TestCase):
 
     @staticmethod
     def binary(path, windows, arm, dll=b'kernel32.dll'):
-        data = bytearray(1024)
+        data = bytearray(8192 if windows else 1024)
         if windows:
             data[:2] = b"MZ"
             struct.pack_into("<I", data, 60, 64)
             struct.pack_into("<4sH18xH", data, 64, b"PE\0\0", 0xaa64 if arm else 0x8664, 0x20b)
             struct.pack_into('<H12xH', data, 64 + 6, 1, 240)
+            struct.pack_into('<II', data, 88 + 32, 4096, 4096)
             struct.pack_into('<I8xII', data, 88 + 108, 16, 0x1000, 40)
-            struct.pack_into('<III', data, 88 + 240 + 12, 0x1000, 512, 512)
-            struct.pack_into('<I', data, 512 + 12, 0x1040)
-            data[576:576 + len(dll)] = dll
+            struct.pack_into('<III', data, 88 + 240 + 12, 0x1000, 4096, 4096)
+            struct.pack_into('<I', data, 4096 + 12, 0x1040)
+            data[4160:4160 + len(dll)] = dll
             # These names can also occur in the file outside the import table.
             struct.pack_into('32s', data, 690, b'Windows.Data.Pdf.dll\0prntvpt.dll')
         else:
@@ -798,6 +799,20 @@ class DesktopTests(unittest.TestCase):
             struct.pack_into("<H", data, 18, 183 if arm else 62)
         path.write_bytes(data)
         path.chmod(0o755)
+
+    def test_windows_package_requires_page_aligned_images(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            for arm in (False, True):
+                for name in ('folio-desktop.exe', 'folio-solid.exe'):
+                    for offset in (88 + 32, 88 + 36, 88 + 240 + 12, 88 + 240 + 20):
+                        self.binary(base / 'folio-desktop.exe', True, arm)
+                        self.binary(base / 'folio-solid.exe', True, arm)
+                        with (base / name).open('r+b') as file:
+                            file.seek(offset)
+                            file.write(struct.pack('<I', 512))
+                        with self.assertRaisesRegex(ValueError, '4 KiB page alignment'):
+                            bundle_architecture(base, True)
 
     def test_windows_starts_without_print_components(self):
         with tempfile.TemporaryDirectory() as folder:

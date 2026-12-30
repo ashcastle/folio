@@ -11,7 +11,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {digest, pins, root} from '../studio-pins.mjs';
 import {python} from '../python.mjs';
 import {desktopEnvironment} from '../desktop-environment.mjs';
-import {stripDesktop} from '../desktop-strip.mjs';
+import {desktopBuildArgs, stripDesktop} from '../desktop-strip.mjs';
 import {releaseEnvironment} from './release-env.mjs';
 
 const args = process.argv.slice(2);
@@ -202,7 +202,7 @@ async function publish() {
     const work = await prepare();
     try {
       python(join(adapter, 'reuse.py'), [work, join(build, 'source-times.json')]);
-      run(root, 'cargo', ['build', ...cargoArgs(work), '--release', '--bin', 'folio-solid-worker']);
+      run(root, 'cargo', desktopBuildArgs('folio-solid-worker', cargoArgs(work), env));
       const dir = await mkdtemp(join(build, '.stage-'));
       try {
         await stage(work, dir);

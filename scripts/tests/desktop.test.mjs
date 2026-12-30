@@ -7,9 +7,45 @@ import {dirname, join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {desktopPlatform} from '../desktop-environment.mjs';
 import {addDesktopInput,desktopFontEnvironment,installFonts} from '../desktop-assets.mjs';
-import {stripDesktop} from '../desktop-strip.mjs';
+import {desktopBuildArgs,stripDesktop} from '../desktop-strip.mjs';
 import {installedStudio} from '../studio-variants.mjs';
 import {digest, root} from '../studio-pins.mjs';
+
+test('align Windows image sections for both executables without changing dependency flags', () => {
+  for (const bin of ['folio-desktop','folio-solid-worker']) {
+    const options=['--locked','--manifest-path','project/Cargo.toml'];
+    const args=[...options,'--release','--bin',bin];
+    const build=target=>desktopBuildArgs(bin,options,{CARGO_BUILD_TARGET:target});
+    for (const target of ['aarch64-apple-darwin','x86_64-unknown-linux-gnu']) {
+      assert.deepEqual(build(target),['build',...args]);
+    }
+    for (const cpu of ['x86_64','aarch64']) {
+      assert.deepEqual(build(cpu+'-pc-windows-msvc'),['rustc',...args,'--','-Clink-arg=/FILEALIGN:4096']);
+    }
+    for (const target of ['x86_64-pc-windows-gnu','aarch64-pc-windows-gnullvm']) {
+      assert.deepEqual(build(target),['rustc',...args,'--','-Clink-arg=-Wl,--file-alignment,4096']);
+    }
+  }
+});
+
+test('the default Windows toolchain emits a runnable page-aligned executable',
+  {skip:process.platform!=='win32'}, async t => {
+    const dir=await mkdtemp(join(tmpdir(),'folio pages-'));
+    t.after(()=>rm(dir,{recursive:true,force:true,maxRetries:3}));
+    const env={...process.env,CARGO_TARGET_DIR:join(dir,'target')};
+    delete env.CARGO_BUILD_TARGET;
+    await mkdir(join(dir,'src'));
+    await writeFile(join(dir,'Cargo.toml'),'[package]\nname="page-test"\nversion="0.1.0"\nedition="2021"\n[workspace]\n');
+    await writeFile(join(dir,'src/main.rs'),'fn main(){print!("ready");}');
+    execFileSync('cargo',desktopBuildArgs('page-test',['--offline'],env),{cwd:dir,env});
+    const file=join(env.CARGO_TARGET_DIR,'release','page-test.exe');
+    stripDesktop(file,env,'');
+    const image=await readFile(file);
+    const header=image.readUInt32LE(60)+24;
+    assert.equal(image.readUInt32LE(header+32),4096);
+    assert.equal(image.readUInt32LE(header+36),4096);
+    assert.equal(execFileSync(file,{encoding:'utf8'}),'ready');
+  });
 
 test('cross builds strip static PE symbols with the target tool only', {skip:process.platform==='win32'}, async t => {
   const dir=await mkdtemp(join(tmpdir(),'folio strip-'));
