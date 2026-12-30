@@ -52,7 +52,8 @@ jobs:
           rustup toolchain install 1.93.1 --profile minimal --no-self-update
           cargo fetch --locked --manifest-path src-tauri/Cargo.toml
           npm ci --no-audit --no-fund
-      - run: npm run build
+      - name: Build the browser and Android frontend
+        run: npm run build:frontend
       - run: npm test -- --maxWorkers=2
       - run: npm run test:release
       - run: npm run release:check -- --source-only

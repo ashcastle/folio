@@ -85,7 +85,7 @@ A complete replay has 2,137 historical executions, 58 supplementary executions a
 
 ## Independent document readers and the full frontend suite
 
-Install `libreoffice-writer`, `libreoffice-calc`, `python3-uno` and `poppler-utils` on Debian. Use the system Python that ships with UNO. Run `npm ci` and `npm run build` first. These tests also work in the document-only checkout. Use a new empty workspace and generated inputs to keep personal files out of test logs.
+Install `libreoffice-writer`, `libreoffice-calc`, `python3-uno` and `poppler-utils` on Debian. Use the system Python that ships with UNO. Run `npm ci` and `npm run build:frontend` first. These tests also work in the document-only checkout. Use a new empty workspace and generated inputs to keep personal files out of test logs.
 
 ```sh
 checks=$(mktemp -d)
@@ -111,7 +111,7 @@ First install or build all 17 matching engine packs as described in the [main gu
 ```sh
 rustup toolchain install 1.93.1 --profile minimal
 node scripts/prepare-studio.mjs --full
-npm run build
+npm run build:frontend
 export CARGO_TARGET_DIR="$scratch/app-target"
 cargo +1.93.1 build --manifest-path src-tauri/Cargo.toml --locked --release \
   --features tauri/custom-protocol --bin estimate-editor

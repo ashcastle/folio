@@ -11,10 +11,14 @@
 
 ## 확인할 항목
 
+데스크톱 작업은 `npm run build`로 GPUI 앱을 빌드하고 `npm start`로 실행합니다. 운영체제별 준비 과정과 3D 설계 검증 방법은 [데스크톱 안내](docs/native.md)를 참고하세요.
+
+다음 명령으로 브라우저 및 Android 화면과 호환 백엔드, 릴리스 소스를 확인합니다.
+
 ```sh
 npm ci
 cargo fetch --locked --manifest-path src-tauri/Cargo.toml
-npm run build
+npm run build:frontend
 npm test -- --maxWorkers=2
 npm run test:release
 npm run release:check -- --source-only

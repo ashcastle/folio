@@ -89,12 +89,12 @@ AI는 선택 기능입니다. 실행하면 요청·문서 문맥·선택한 첨�
 
 Node.js 24.x(24.15.0 이상), Python 3.12 이상, Git, Rust 1.100.0과 [운영체제별 GPUI 빌드 도구](native.md)를 준비하세요. Python은 macOS·Linux에서 `python3`, Windows에서 `python`으로 실행합니다. 경로를 직접 지정하려면 `OFFICER_PYTHON`을 설정하세요.
 
-프로젝트 최상위 폴더에서 아래 명령을 실행하세요. 압축 파일로 받았더라도 소스 검사에 `git`이 필요합니다. `npm run build`는 문서 편집기와 제3자 고지를 생성합니다. 고지 검사에서 Rust 의존성을 오프라인으로 조회하므로 먼저 `cargo fetch`를 실행합니다.
+프로젝트 최상위 폴더에서 아래 명령을 실행하세요. 압축 파일로 받았더라도 소스 검사에 `git`이 필요합니다. `npm run build:frontend`는 문서 편집기와 제3자 고지를 생성합니다. 고지 검사에서 Rust 의존성을 오프라인으로 조회하므로 먼저 `cargo fetch`를 실행합니다.
 
 ```sh
 npm ci
 cargo fetch --locked --manifest-path src-tauri/Cargo.toml
-npm run build
+npm run build:frontend
 npm run build:desktop
 npm test -- --maxWorkers=2
 cargo test --locked --manifest-path native/Cargo.toml

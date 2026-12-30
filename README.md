@@ -60,7 +60,7 @@ On macOS, Windows or Linux, install [Node.js 24 LTS](https://nodejs.org/en/downl
 npm start
 ```
 
-The first build downloads the pinned sources and compiles the editors and geometry worker. Later launches reuse the bundle until its inputs change. Use `OFFICER_PYTHON` to select a Python interpreter. You can also use `npm run desktop` to open the same app.
+The first build downloads the pinned sources and compiles the editors and geometry worker. Later launches reuse the bundle until its inputs change. Use `OFFICER_PYTHON` to select a Python interpreter. You can also use `npm run desktop` to open the same app. Use `npm run build` to build the GPUI app without launching it.
 
 ### Browser preview
 

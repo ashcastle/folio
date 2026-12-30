@@ -1,4 +1,4 @@
-// Run after npm run build. Serve only the compiled app and the pinned packs on
+// Run after npm run build:frontend. Serve only the compiled app and the pinned packs on
 // loopback. Nothing opens in the foreground or touches the user's documents.
 import {createHash,randomUUID} from 'node:crypto';
 import {createServer} from 'node:http';

@@ -244,7 +244,7 @@ OFFICER_DISTANT_ROW_CHECK=1 node scripts/test-spreadsheet-engine-webkit.mjs
 OFFICER_DISTANT_ROW_CHECK=float node scripts/test-spreadsheet-engine-webkit.mjs
 ```
 
-For project tabs and language switching across editors, install or rebuild the optional packs and run `npm run build` again.
+For project tabs and language switching across editors, install or rebuild the optional packs and run `npm run build:frontend` again.
 
 ```sh
 STUDIO_TOOLS=xlsx node scripts/test-studio-webkit.mjs --office --native --first-frame --staged-grid

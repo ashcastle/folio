@@ -60,7 +60,7 @@ macOS、Windows、Linux で [Node.js 24 LTS](https://nodejs.org/ja/download) 24.
 npm start
 ```
 
-初回は指定されたリビジョンのソースを取得し、エディターと 3D 計算プログラムをビルドします。以降は入力ファイルが変わるまで既存のアプリを起動します。Python のパスは `OFFICER_PYTHON` で指定できます。 `npm run desktop` でも同じアプリを起動できます。
+初回は指定されたリビジョンのソースを取得し、エディターと 3D 計算プログラムをビルドします。以降は入力ファイルが変わるまで既存のアプリを起動します。Python のパスは `OFFICER_PYTHON` で指定できます。 `npm run desktop` でも同じアプリを起動できます。 GPUI アプリを起動せずにビルドするには `npm run build` を使います。
 
 ### ブラウザーでプレビュー
 

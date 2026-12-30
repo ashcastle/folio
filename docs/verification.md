@@ -32,7 +32,7 @@
 
 ### 한글 입력·글꼴·탭 저장 재현
 
-Mac에서 해당 창작 도구를 준비하고 `npm run build`를 마친 뒤, 프로젝트 루트에서 아래 함수를 정의하세요. 표의 명령을 하나씩 실행하면 매번 새 결과 폴더 경로를 출력합니다. 기본 언어는 한국어입니다. 명령 끝에 `--english`를 붙여도 한글 예문은 그대로입니다.
+Mac에서 해당 창작 도구를 준비하고 `npm run build:frontend`를 마친 뒤, 프로젝트 루트에서 아래 함수를 정의하세요. 표의 명령을 하나씩 실행하면 매번 새 결과 폴더 경로를 출력합니다. 기본 언어는 한국어입니다. 명령 끝에 `--english`를 붙여도 한글 예문은 그대로입니다.
 
 ```sh
 folio_verify_studio_editor() (
@@ -134,7 +134,7 @@ Mac의 로컬 빌드 `20261223.3`에서 기본 편집기 6개와 창작 도구 1
 - PDF 모드 선택기가 늦게 표시되는 780px 창에서 선택한 탭의 영역이 끝까지 보이는지 확인했습니다. 숨은 편집기가 키를 받던 경우와 잘린 탭의 닫기 버튼을 잘못 누르는 경우를 재현하고 수정했습니다.
 - 기본 편집기의 파일 메뉴를 다시 누르거나 Esc를 눌러 닫았습니다. 7개 형식 모두 테스트 문서를 저장하고 다시 열어 창작 도구에 사본을 전달한 뒤 원래 문서로 돌아왔습니다. Android 실기기 검증은 이 변경분에 포함되지 않습니다.
 
-창작 엔진을 설치하고 `npm run build`를 마친 후 Mac에서 실행합니다. `STUDIO_SNAPSHOTS`를 빈 디렉터리 경로로 지정하면 화면도 기록합니다.
+창작 엔진을 설치하고 `npm run build:frontend`를 마친 후 Mac에서 실행합니다. `STUDIO_SNAPSHOTS`를 빈 디렉터리 경로로 지정하면 화면도 기록합니다.
 
 ```sh
 for width in '' --compact; do
@@ -223,7 +223,7 @@ npm run -s bench:rust -- --workbook before.xlsx after.xlsx --studio --json
 ```sh
 npm ci
 cargo fetch --locked --manifest-path src-tauri/Cargo.toml
-npm run build
+npm run build:frontend
 cargo build --locked --offline --manifest-path src-tauri/Cargo.toml --bin estimate-editor --features tauri/custom-protocol
 npm test -- --maxWorkers=2
 npm run test:release

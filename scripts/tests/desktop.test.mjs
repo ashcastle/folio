@@ -88,8 +88,11 @@ test('desktop commands start GPUI and the legacy CLI is explicitly named', async
   assert.equal(scripts['preweb:dev'],'npm run build:assets');
   const {build}=JSON.parse(await readFile(join(root,'src-tauri/tauri.conf.json'),'utf8'));
   assert.equal(build.beforeDevCommand,'npm run web:dev');
+  assert.equal(build.beforeBuildCommand,'npm run build:frontend');
+  assert.match(scripts['build:frontend'],/\bvite build\b/);
+  assert.match(scripts['build:web'],/npm run build:frontend &&/);
   assert.match(scripts['web:dev'],/^vite .*--port 1420\b/);
-  for(const entry of ['build:native','build:desktop']) assert.equal(scripts[entry],'node scripts/build-desktop.mjs');
+  for(const entry of ['build','build:native','build:desktop']) assert.equal(scripts[entry],'node scripts/build-desktop.mjs');
   assert.equal(scripts['tauri:compat'],'tauri');
   assert.equal(scripts.tauri,undefined);
   const start=await readFile(join(root,'scripts/start.mjs'),'utf8');

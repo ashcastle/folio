@@ -29,7 +29,7 @@
 ```sh
 npm ci
 cargo fetch --locked --manifest-path src-tauri/Cargo.toml
-npm run build
+npm run build:frontend
 npm test -- --maxWorkers=2
 npm run test:release
 npm run release:check -- --source-only
@@ -45,7 +45,7 @@ npm run release:verify -- outputs/documents-review
 
 ```sh
 npm run studio:verify
-npm run build
+npm run build:frontend
 npm run release:check
 npm run release:source
 npm run release:verify -- outputs/Folio-0.1.0-beta.1-review

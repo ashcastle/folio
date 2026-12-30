@@ -60,7 +60,7 @@ Windows용 편집기는 시스템 인쇄에 쓰이는 `Windows.Data.Pdf.dll`과 
 ```sh
 npm run desktop
 npm run desktop -- "검토 문서.docx"
-npm run build:desktop
+npm run build
 ```
 
 첫 빌드는 [고정된 소스](../scripts/prepare-studio-native.py)와 [서체](../scripts/prepare-studio-font.py)를 준비하고 각 도구와 3D 계산 프로그램을 컴파일합니다. 네트워크와 충분한 디스크 공간이 필요합니다. 이후 `npm run desktop`은 입력 파일이 같으면 빌드한 앱을 재사용합니다. `npm run build:desktop`은 소스를 확인한 뒤 패키지를 새로 구성합니다.

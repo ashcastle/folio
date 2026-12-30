@@ -60,7 +60,7 @@ macOS, Windows, Linux에서 [Node.js 24 LTS](https://nodejs.org/ko/download) 24.
 npm start
 ```
 
-처음 실행하면 고정된 소스를 내려받아 편집기와 3D 계산 프로그램을 빌드합니다. 이후에는 빌드 입력이 바뀔 때까지 기존 앱을 바로 엽니다. Python 경로는 `OFFICER_PYTHON`으로 지정할 수 있습니다. `npm run desktop`도 같은 앱을 엽니다.
+처음 실행하면 고정된 소스를 내려받아 편집기와 3D 계산 프로그램을 빌드합니다. 이후에는 빌드 입력이 바뀔 때까지 기존 앱을 바로 엽니다. Python 경로는 `OFFICER_PYTHON`으로 지정할 수 있습니다. `npm run desktop`도 같은 앱을 엽니다. 실행하지 않고 GPUI 앱만 빌드하려면 `npm run build`를 사용하세요.
 
 ### 브라우저 미리보기
 

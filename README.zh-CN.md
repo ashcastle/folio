@@ -60,7 +60,7 @@
 npm start
 ```
 
-首次运行时会下载锁定版本的源码，并编译编辑器和 3D 计算程序。如果构建输入没有变化，后续会直接启动已构建的应用。可用 `OFFICER_PYTHON` 指定 Python 路径。 也可以用 `npm run desktop` 启动同一个应用。
+首次运行时会下载锁定版本的源码，并编译编辑器和 3D 计算程序。如果构建输入没有变化，后续会直接启动已构建的应用。可用 `OFFICER_PYTHON` 指定 Python 路径。 也可以用 `npm run desktop` 启动同一个应用。 如需仅构建 GPUI 应用而不启动，请运行 `npm run build`。
 
 ### 浏览器预览
 

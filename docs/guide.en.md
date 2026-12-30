@@ -52,12 +52,12 @@ Ordinary editing is local. Recovery copies, conversations and saved instructions
 
 Install **Node.js 24.x (at least 24.15.0)**, **Python 3.12+**, **Git**, **Rust 1.100.0** and the [GPUI build tools for your OS](native.md). Use Python 3 as `python3` on macOS and Linux or `python` on Windows. Set `OFFICER_PYTHON` if you need a different interpreter.
 
-Run these commands at the project root. The source check uses `git` even when building from an archive. `npm run build` builds the document editors and generates third-party notices. Run `cargo fetch` first because the notice check reads Rust dependency metadata offline.
+Run these commands at the project root. The source check uses `git` even when building from an archive. `npm run build:frontend` builds the document editors and generates third-party notices. Run `cargo fetch` first because the notice check reads Rust dependency metadata offline.
 
 ```sh
 npm ci
 cargo fetch --locked --manifest-path src-tauri/Cargo.toml
-npm run build
+npm run build:frontend
 npm run build:desktop
 npm test -- --maxWorkers=2
 cargo test --locked --manifest-path native/Cargo.toml
