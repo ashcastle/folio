@@ -55,6 +55,7 @@ fn recordable(tool: &str, control: &Control) -> bool {
                 | "record-stop"
                 | "block.discard"
                 | "version-save"
+                | "seal-remove"
                 | "import"
                 | "export"
                 | "output"
@@ -330,6 +331,8 @@ mod tests {
             ("film", "play"),
             ("photo", "layer.2"),
             ("pdf", "clipboard.copy"),
+            ("pdf", "seal-remove"),
+            ("film", "asset-1"),
             ("grid", "clipboard.paste-values"),
             ("light", "version-save"),
             ("deck", "show.rehearse"),

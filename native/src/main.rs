@@ -106,6 +106,10 @@ fn main() {
         #[cfg(feature = "visual-tests")]
         let dimensions = if check.is_some() && std::env::var_os("FOLIO_CHECK_NARROW").is_some() {
             size(px(625.), px(380.))
+        } else if check.is_some() && std::env::var_os("FOLIO_CHECK_DESKTOP").is_some() {
+            size(px(1920.), px(1018.))
+        } else if check.is_some() && std::env::var_os("FOLIO_CHECK_MEDIUM").is_some() {
+            size(px(900.), px(620.))
         } else {
             dimensions
         };

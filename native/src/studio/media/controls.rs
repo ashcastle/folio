@@ -180,7 +180,7 @@ impl Media {
                 C::note(
                     "Space 또는 Esc로 끝내고 클립으로 추가합니다. 저장하거나 탭을 바꿔도 녹음이 끝납니다.",
                 ),
-                C::button("record", "녹음 끝내기"),
+                C::choice("record", "녹음 끝내기", true),
             ];
         }
         let d = self.doc();

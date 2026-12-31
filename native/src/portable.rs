@@ -1532,6 +1532,8 @@ impl Render for Portable {
             return root.child(view.render(w, &self.status, cx));
         }
         if !self.tabs.is_empty() {
+            let compact = width < 900.;
+            let active = self.active.is_some();
             let mut strip = div()
                 .id("tabs")
                 .flex()
@@ -1548,6 +1550,8 @@ impl Render for Portable {
                     div()
                         .flex()
                         .flex_none()
+                        .min_w_0()
+                        .max_w_full()
                         .items_center()
                         .rounded(px(4.))
                         .when(selected, |d| {
@@ -1557,6 +1561,9 @@ impl Render for Portable {
                         })
                         .child(
                             button(("tab", i), Command::Tab(i), cx)
+                                .flex_initial()
+                                .min_w_0()
+                                .when(compact, |d| d.px(px(4.)))
                                 .gap(px(5.))
                                 .tooltip(icons::hint(title.clone()))
                                 .child(tab.icon(cx))
@@ -1571,45 +1578,103 @@ impl Render for Portable {
                                             .mr(px(5.)),
                                     )
                                 })
-                                .child(div().truncate().max_w(px(200.)).child(title)),
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .truncate()
+                                        .max_w(px(if width < 720. {
+                                            91.
+                                        } else if compact {
+                                            141.
+                                        } else {
+                                            200.
+                                        }))
+                                        .child(title),
+                                ),
                         )
                         .child(
                             button(("close", i), Command::Close(i), cx)
-                                .px(px(5.))
+                                .px(px(if compact { 3. } else { 5. }))
                                 .tooltip(icons::hint(tr("탭 닫기")))
                                 .child(icons::app("close", 14.)),
                         ),
                 );
             }
-            root = root.child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .px(px(7.))
-                    .items_center()
-                    .gap(px(4.))
-                    .h(px(37.))
-                    .bg(rgb(0xdfeaf9))
-                    .border_b_1()
-                    .border_color(rgb(0xb6c9e4))
-                    .child(
-                        button("home-tab", Command::Home, cx)
-                            .gap(px(5.))
-                            .child(icons::app("home", 18.))
-                            .tooltip(icons::hint(tr("시작 화면")))
-                            .font_weight(FontWeight::BOLD)
-                            .child("Folio"),
-                    )
-                    .child(strip)
-                    .child(
-                        button("new-tab", Command::New(Kind::Markdown), cx)
-                            .tooltip(icons::hint(tr("새 Markdown 문서")))
-                            .child(icons::app("new-tab", 16.)),
-                    ),
-            );
-        }
-        if self.active.is_some() {
-            root = root.child(self.menu_bar(cx));
+            // File actions share the tab strip. Reserve the full next row
+            // for the active editor, even on a small window.
+            let tabs = self.strip.clone();
+            let previous = tabs.bounds().size.width;
+            let selected = self.active;
+            let previous_item = selected.and_then(|i| tabs.bounds_for_item(i));
+            let desk = cx.weak_entity();
+            let mut top = div()
+                .on_children_prepainted(move |_, _, cx| {
+                    // Quick actions arrive with the first frame. Reveal the selected
+                    // tab after a resize or a title change without fighting a scroll.
+                    let Some(i) = selected else {
+                        return;
+                    };
+                    let area = tabs.bounds();
+                    let Some(item) = tabs.bounds_for_item(i) else {
+                        return;
+                    };
+                    if area.size.width == previous && Some(item) == previous_item {
+                        return;
+                    }
+                    let x = item.left() + tabs.offset().x;
+                    if x < area.left() || x + item.size.width.min(area.size.width) > area.right() {
+                        tabs.scroll_to_item(i);
+                        let desk = desk.clone();
+                        cx.defer(move |cx| {
+                            let _ = desk.update(cx, |_, cx| cx.notify());
+                        });
+                    }
+                })
+                .id("workspace-tabs")
+                .flex()
+                .flex_none()
+                .items_center()
+                .px(px(if compact { 4. } else { 7. }))
+                .gap(px(if compact { 2. } else { 4. }))
+                .h(px(38.))
+                .bg(rgb(0xe6effb))
+                .border_b_1()
+                .border_color(rgb(0xc0d2e9))
+                .when(active, |d| d.child(self.menu_button(width, cx)))
+                .child(
+                    button("home-tab", Command::Home, cx)
+                        .px(px(if compact { 4. } else { 7. }))
+                        .gap(px(5.))
+                        .child(icons::app("home", 18.))
+                        .tooltip(icons::hint(tr("시작 화면")))
+                        .font_weight(FontWeight::BOLD)
+                        .when(!compact || !active, |d| d.child("Folio")),
+                )
+                .child(strip)
+                .child(
+                    button("new-tab", Command::New(Kind::Markdown), cx)
+                        .px(px(if compact { 4. } else { 7. }))
+                        .tooltip(icons::hint(tr("새 Markdown 문서")))
+                        .child(icons::app("new-tab", 16.)),
+                );
+            if active {
+                top = top.child(div().w(px(1.)).h(px(19.)).flex_none().bg(rgb(0xb8cce6)));
+                if let Some(pane) = self.pane() {
+                    let quick = pane.update(cx, |pane, cx| pane.quick(width, cx));
+                    top = top.child(quick.on_mouse_down(
+                        gpui::MouseButton::Left,
+                        cx.listener(|d, _, _, cx| {
+                            if d.menu.take().is_some() {
+                                cx.notify();
+                            }
+                        }),
+                    ));
+                } else if let Some(editor) = self.current() {
+                    top = top.child(toolbar::quick(editor.read(cx), width, cx));
+                }
+                top = top.child(self.writing_button(width, cx));
+            }
+            root = root.child(top);
         }
         if let Some(pane) = self.pane() {
             root = root.child(

@@ -321,13 +321,12 @@ async fn check_batch_close(handle: Handle, cx: &mut AsyncApp, out: &Path) -> Res
     Ok(())
 }
 
-pub(super) async fn verify(
+pub(super) fn toolbar(
     handle: Handle,
-    out: &Path,
     cx: &mut AsyncApp,
-    id: &'static str,
-) -> Result<()> {
-    let targets = handle.read_with(cx, |d, cx| -> Result<Vec<_>> {
+    id: &str,
+) -> Result<Vec<(usize, String, String)>> {
+    handle.read_with(cx, |d, cx| -> Result<Vec<_>> {
         let p = d.pane().context("도구 탭 누락")?.read(cx);
         let view = &p.frame.as_ref().context("화면 누락")?.view;
         let mut keys = Vec::new();
@@ -340,7 +339,7 @@ pub(super) async fn verify(
             {
                 ensure!(!label.trim().is_empty(), "{id} · {key} 버튼 이름 누락");
                 keys.push((index, key.clone(), label.clone()));
-                if icons::action(id, item, 19.).is_none() {
+                if icons::action(id, item, 19.).is_none() && icons::swatch(item).is_none() {
                     missing.push(key.as_str());
                 }
             }
@@ -354,7 +353,16 @@ pub(super) async fn verify(
             "{id} 도구 모음의 아이콘 누락 {missing:?}"
         );
         Ok(keys)
-    })??;
+    })?
+}
+
+pub(super) async fn verify(
+    handle: Handle,
+    out: &Path,
+    cx: &mut AsyncApp,
+    id: &'static str,
+) -> Result<()> {
+    let targets = toolbar(handle, cx, id)?;
     let scroll = handle.read_with(cx, |desk, cx| {
         desk.pane().unwrap().read(cx).toolbar_scroll.clone()
     })?;
@@ -364,16 +372,16 @@ pub(super) async fn verify(
     if std::env::var_os("FOLIO_CHECK_PROPERTIES").is_some() {
         super::interactions::check_properties(handle, cx, out, id).await?;
     }
-    if scroll.max_offset().y > px(0.) {
+    if scroll.max_offset().x > px(0.) {
         super::interactions::click(handle, cx, "tools-down")?;
         capture(handle, cx, out, &format!("{id}-more")).await?;
         ensure!(
-            scroll.offset().y < px(0.),
-            "{id} 다음 도구 행이 보이지 않습니다."
+            scroll.offset().x < px(0.),
+            "{id} 오른쪽 도구가 보이지 않습니다."
         );
         super::interactions::click(handle, cx, "tools-up")?;
         settle(handle, cx).await?;
-        ensure!(scroll.offset().y == px(0.), "{id} 도구 모음 위치 복원 실패");
+        ensure!(scroll.offset().x == px(0.), "{id} 도구 모음 위치 복원 실패");
     }
     // A panel shortcut must bring back a hidden inspector, with the actual
     // chosen controls, rather than switching an invisible group.
@@ -426,7 +434,7 @@ pub(super) async fn verify(
     };
     if let Some(key) = key {
         ensure!(matches!(events.first(),Some(Event::Action(s)) if s==key));
-        super::interactions::click(handle, cx, key)?;
+        super::panels::click_button(handle, cx, id, key)?;
         settle(handle, cx).await?;
         events.remove(0);
     }
@@ -548,15 +556,23 @@ pub(super) async fn verify(
         );
         eprintln!("Folio GPUI {id} full → simple → full OK");
     }
-    handle.update(cx, |d, w, cx| -> Result<()> {
+    handle.read_with(cx, |d, cx| -> Result<()> {
         let p = d.pane().unwrap().read(cx);
         ensure!(
             p.id == id && !p.dirty && p.file.as_ref() == Some(&actual),
             "{id} 열기 상태 확인 실패"
         );
-        d.finish(After::Close, w, cx);
         Ok(())
     })??;
+    if std::env::var_os("FOLIO_CHECK_PANELS").is_some() {
+        super::panels::check(handle, cx, out, id).await?;
+        ensure!(
+            crate::storage::Fingerprint::read(&actual)? == before,
+            "{id} 패널 검사 중 저장된 파일이 바뀌었습니다."
+        );
+    }
+    // The optional checks above can edit this in-memory test copy.
+    handle.update(cx, |d, w, cx| d.finish(After::Close, w, cx))?;
     eprintln!("Folio GPUI {id} edit, save and reopen OK");
     Ok(())
 }

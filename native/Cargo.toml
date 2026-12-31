@@ -132,6 +132,11 @@ objc2-pdf-kit = { version = "0.3", default-features = false, features = ["std","
 [profile.dev]
 debug = 0
 
+# Pinned editor engines are local path dependencies. Keep incremental
+# compilation for the desktop itself without a cache per engine crate.
+[profile.dev.package."*"]
+incremental = false
+
 [profile.dev.package.sha2]
 opt-level = 3
 

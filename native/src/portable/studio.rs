@@ -3,6 +3,7 @@ mod canvas;
 mod commands;
 mod input;
 mod personal;
+mod ribbon;
 mod shortcuts;
 use super::{Command, Document, Editor, Kind, home, icons, language, tr};
 use crate::studio::{
@@ -267,6 +268,20 @@ impl Pane {
         let same_section = self.frame.as_ref().is_some_and(|old| {
             section(old) == section(&frame) && selected_tools(old).eq(selected_tools(&frame))
         });
+        // Keep a deliberate scroll while values change, but present the
+        // first group when the editor replaces its set of tools.
+        if self.toolbar_scroll.offset().x != px(0.)
+            && self.frame.as_ref().is_some_and(|old| {
+                let key = |control| commands::info(control).map(|(id, _)| id);
+                old.view
+                    .toolbar
+                    .iter()
+                    .map(key)
+                    .ne(frame.view.toolbar.iter().map(key))
+            })
+        {
+            self.toolbar_scroll.set_offset(Default::default());
+        }
         let rows = frame.view.side.len();
         if !same_section || self.properties.item_count() != rows {
             let position = self.properties.logical_scroll_top();
@@ -601,7 +616,7 @@ impl Pane {
             cx.notify();
         }
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", feature = "visual-tests"))]
     pub fn editing(&self) -> Option<&Entity<Editor>> {
         self.field
             .as_ref()
@@ -616,6 +631,15 @@ impl Pane {
         cx: &mut Context<Self>,
     ) -> Result<()> {
         self.commit(w, cx);
+        // The menu and command palette can focus fields beyond the visible tools.
+        if let Some(index) = self.frame.as_ref().and_then(|f| {
+            f.view
+                .toolbar
+                .iter()
+                .position(|c| matches!(c, Control::Field { id: key, .. } if *key == id))
+        }) {
+            self.toolbar_scroll.scroll_to_item(index);
+        }
         let doc = Document::blank(Kind::Text, 0)?;
         let input = cx.new(|cx| Editor::search_field(doc, cx));
         let value = if id.ends_with(".password") {
@@ -759,299 +783,218 @@ impl Pane {
             _ => {}
         }
     }
-    fn tools(&self, frame: &Frame, width: f32, height: f32, cx: &Context<Self>) -> Div {
-        let compact = height < 610. || width < 930.;
-        let gap = if compact { 2. } else { 3. };
-        let row = if compact { 30. } else { 48. };
-        let rows = if height < 530. {
-            2.
-        } else if height >= 940. {
-            4.
-        } else {
+    // Render in the tab strip. The listeners still belong to the active
+    // pane, including print, close-during-open and shortcut actions.
+    pub(super) fn quick(&self, width: f32, cx: &Context<Self>) -> Stateful<Div> {
+        let narrow = width < 900.;
+        let padding = if narrow {
             3.
-        };
-        let step = row + gap;
-        let scroll = self.toolbar_scroll.clone();
-        let more = scroll.max_offset().y > px(0.);
-        let mut tools = div()
-            .id("studio-toolbar")
-            .flex()
-            .flex_1()
-            .min_w_0()
-            .flex_wrap()
-            .items_center()
-            .gap(px(gap))
-            .px(px(if compact { 6. } else { 9. }))
-            .max_h(px(rows * step - gap))
-            .overflow_y_scroll()
-            .track_scroll(&scroll);
-        for (index, control) in frame.view.toolbar.iter().enumerate() {
-            tools = tools.child(self.action(control, false, index, compact, cx));
-        }
-        let mut strip = div()
-            .relative()
-            .py(px(5.))
-            .w_full()
-            .flex()
-            .flex_none()
-            .items_center()
-            .bg(rgb(0xffffff))
-            .border_b_1()
-            .border_color(rgb(0xc3d3e9))
-            .child(tools);
-        if more {
-            let mut arrows = div().flex_none().flex().flex_col().gap(px(2.)).mr(px(5.));
-            for (key, label, direction) in [
-                ("up", "위쪽 도구 보기", 1.),
-                ("down", "아래쪽 도구 보기", -1.),
-            ] {
-                let button = chip(if direction > 0. {
-                    "more-tools-up"
-                } else {
-                    "more-tools-down"
-                })
-                .px(px(4.))
-                .w(px(25.))
-                .h(px(27.))
-                .bg(rgb(0xe7f0fc))
-                .child(icons::app(key, 16.))
-                .tooltip(icons::hint(tr(label)));
-                #[cfg(feature = "visual-tests")]
-                let button = super::qa::interactions::target(
-                    button,
-                    if direction > 0. {
-                        "tools-up"
-                    } else {
-                        "tools-down"
-                    },
-                );
-                arrows = arrows.child(button.on_click(cx.listener(move |p, _, _, cx| {
-                    let mut offset = p.toolbar_scroll.offset();
-                    let top = -p.toolbar_scroll.max_offset().y;
-                    offset.y = (offset.y + px(step * direction)).clamp(top, px(0.));
-                    p.toolbar_scroll.set_offset(offset);
-                    cx.stop_propagation();
-                    cx.notify();
-                })));
-            }
-            strip = strip.child(arrows);
-        }
-        // Max scroll is known after layout. Redraw once when overflow starts
-        // or ends, without continuously polling the scroll position.
-        let pane = cx.weak_entity();
-        strip.child(
-            gpui::canvas(
-                |_, _, _| (),
-                move |_, _, _, cx| {
-                    if (scroll.max_offset().y > px(0.)) != more {
-                        cx.defer(move |cx| {
-                            let _ = pane.update(cx, |_, cx| cx.notify());
-                        });
-                    }
-                },
-            )
-            .absolute()
-            .inset_0(),
-        )
-    }
-    fn action(
-        &self,
-        control: &Control,
-        side: bool,
-        index: usize,
-        compact: bool,
-        cx: &Context<Self>,
-    ) -> Div {
-        let tag = if side {
-            "studio-property"
+        } else if width < 1180. {
+            5.
         } else {
-            "studio-tool"
+            6.
         };
-        let mut row = div()
+        let mut header = div()
+            .id("studio-actions")
             .flex()
-            .items_center()
             .flex_none()
-            .min_w_0()
-            .gap(px(6.))
-            .when(side, |d| d.w_full());
-        // Panel buttons need a readable name even in a short window.
-        // They use an inline icon and label, sharing the other buttons' row.
-        let panel = matches!(control, Control::Button { panel: true, .. });
-        let intent = control.clone();
-        let activate =
-            move |pane: &mut Pane, _: &ClickEvent, w: &mut Window, cx: &mut Context<Self>| {
-                cx.stop_propagation();
+            .items_center()
+            .gap(px(if narrow { 1. } else { 2. }))
+            .h(px(32.));
+        let live = self.ready && !self.failed;
+        for (tag, label, command, enabled) in [
+            ("new", "같은 도구로 새 탭", Command::NewTool(self.id), true),
+            ("open", "열기…", Command::Open, true),
+            ("save", "저장", Command::Save(false), live),
+            ("save-as", "다른 이름으로…", Command::Save(true), live),
+            (
+                "undo",
+                "실행 취소",
+                Command::History(false),
+                live && self.undo,
+            ),
+            (
+                "redo",
+                "다시 실행",
+                Command::History(true),
+                live && self.redo,
+            ),
+        ] {
+            let item = chip(tag)
+                .aria_label(tr(label))
+                .flex_none()
+                .px(px(padding))
+                .gap(px(5.))
+                .tooltip(icons::hint(tr(label)))
+                .child(icons::app(tag, 16.))
+                .when(width >= 1050. && matches!(tag, "open" | "save"), |b| {
+                    b.child(tr(label))
+                });
+            header = header.child(if enabled {
+                item.on_click(
+                    cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(Signal::Command(command))),
+                )
+            } else {
+                item.opacity(0.4).cursor_default()
+            });
+        }
+        if live && super::printing::supports(self.id) {
+            for (id, label, command) in [
+                ("print-preview", "인쇄 미리 보기", Command::PrintPreview),
+                ("print", "인쇄…", Command::Print),
+            ] {
+                let b = chip(id).aria_label(tr(label));
                 #[cfg(feature = "visual-tests")]
-                if super::qa::interactions::intercepted(side, index) {
-                    return;
-                }
-                pane.activate(intent.clone(), w, cx);
-            };
-        let mut button = chip((tag, index)).on_click(cx.listener(activate));
-        #[cfg(feature = "visual-tests")]
-        {
-            button = super::qa::interactions::action_target(button, side, index);
-        }
-        match control {
-            Control::Separator => {
-                return if side {
-                    row.my(px(5.)).h(px(1.)).bg(rgb(0xcddbec))
-                } else {
-                    row.mx(px(3.)).h(px(17.)).w(px(1.)).bg(rgb(0xc0cfe2))
-                };
-            }
-            Control::Section(title) => {
-                return row
-                    .mt(px(8.))
-                    .mb(px(2.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(0x16499b))
-                    .child(
-                        language::section(
-                            self.id,
-                            title,
-                            self.frame.as_ref().and_then(|f| f.view.side.get(index + 1)),
-                        )
-                        .to_owned(),
-                    );
-            }
-            Control::Note(note) => {
-                return row
-                    .text_size(px(12.))
-                    .line_height(px(18.))
-                    .text_color(rgb(0x486181))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .whitespace_normal()
-                            .when(side, |d| d.w_full())
-                            .child(note.clone()),
-                    );
-            }
-            Control::Field { id, label, value } => {
-                let label = language::control(id, label);
-                row = row.child(
-                    div()
-                        .max_w(px(112.))
-                        .min_w_0()
-                        .when(!language::english(), |d| d.truncate())
-                        .when(language::english(), |d| d.whitespace_normal())
-                        .child(label.to_owned()),
+                let b = super::qa::interactions::target(b, id);
+                header = header.child(
+                    b.flex_none()
+                        .px(px(padding))
+                        .tooltip(icons::hint(tr(label)))
+                        .child(icons::app(id, 16.))
+                        .on_click(
+                            cx.listener(move |_, _, _, cx| cx.emit(Signal::Command(command))),
+                        ),
                 );
-                let col = div()
-                    .min_w_0()
-                    .rounded(px(4.))
-                    .bg(rgb(0xffffff))
-                    .when(side, |d| d.flex_1())
-                    .when(!side, |d| {
-                        d.w(px(match id.as_str() {
-                            "zoom" | "format:line-spacing" | "toolbar-size" | "font-size" => 60.,
-                            _ => 100.,
-                        }))
-                    });
-                if let Some(field) = self.field.as_ref().filter(|f| &f.id == id) {
-                    return row.child(
-                        col.h(px(if compact { 30. } else { 35. }))
-                            .overflow_hidden()
-                            .border_1()
-                            .border_color(rgb(0x1e66c1))
-                            .child(field.input.clone()),
-                    );
-                }
-                return row.child(
-                    col.child(
-                        button
-                            .w_full()
-                            .justify_start()
-                            .border_1()
-                            .border_color(rgb(0xc6d5e9))
-                            .child(div().min_w_0().truncate().child(if value.is_empty() {
-                                tr("입력…").into()
-                            } else {
-                                value.clone()
-                            })),
+            }
+        }
+        if (live || (self.failed && !self.dirty)) && self.has_simple_editor() {
+            header = header.child(
+                chip("simple")
+                    .aria_label(tr("간편 편집"))
+                    .px(px(padding))
+                    .flex_none()
+                    .gap(px(4.))
+                    .tooltip(icons::hint(tr("원본의 문단과 셀을 간편 편집기로 열기")))
+                    .child(icons::app("simple", 18.))
+                    .when(width >= 1380., |b| b.child(tr("간편 편집")))
+                    .on_click(
+                        cx.listener(|_, _, _, cx| cx.emit(Signal::Command(Command::SimpleEditor))),
                     ),
+            );
+        }
+        if live && self.has_clipboard() {
+            header = header.child(
+                div()
+                    .mx(px(if narrow { 1. } else { 4. }))
+                    .h(px(16.))
+                    .w(px(1.))
+                    .bg(rgb(0xb5c9e2))
+                    .flex_none(),
+            );
+            for (name, label, key) in [
+                ("cut", "잘라내기", "clipboard.cut"),
+                ("copy", "복사", "clipboard.copy"),
+                ("paste", "붙여넣기", "clipboard.paste"),
+            ] {
+                header = header.child(
+                    chip(name)
+                        .aria_label(tr(label))
+                        .flex_none()
+                        .px(px(padding))
+                        .tooltip(icons::hint(tr(label)))
+                        .child(icons::app(name, 18.))
+                        .on_click(cx.listener(move |pane, _, w, cx| {
+                            pane.activate(Control::button(key, label), w, cx);
+                            cx.notify();
+                        })),
                 );
             }
-            Control::Button { id, label, .. }
-            | Control::Files { id, label, .. }
-            | Control::Export { id, label, .. } => {
-                let label = language::control(id, label);
-                let active = matches!(control, Control::Button { active: true, .. });
-                let icon = icons::action(
-                    self.id,
-                    control,
-                    if side {
-                        17.
-                    } else if compact {
-                        if panel { 16. } else { 19. }
-                    } else {
-                        23.
-                    },
-                );
-                let swatch = icons::swatch(control);
-                let illustrated = icon.is_some() || swatch.is_some();
-                button = button.gap(px(6.)).tooltip(icons::hint(label));
-                if active {
-                    button = button
-                        .bg(rgb(0xd6e9ff))
-                        .border_1()
-                        .border_color(rgb(0x6597d8))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(0x063b82));
-                } else if !matches!(control, Control::Button { .. }) {
-                    button = button
-                        .text_color(rgb(0x124d97))
-                        .font_weight(FontWeight::SEMIBOLD);
-                }
-                if !side && illustrated {
-                    button = if compact && panel {
-                        button.gap(px(3.)).px(px(5.)).h(px(30.)).text_size(px(12.))
-                    } else if compact {
-                        button.px(px(3.)).w(px(28.)).h(px(30.))
-                    } else {
-                        button
-                            .flex_col()
-                            .gap(px(1.))
-                            .min_w(px(44.))
-                            .px(px(5.))
-                            .h(px(48.))
-                            .text_size(px(12.))
-                            .line_height(px(16.))
-                    };
-                }
-                if let Some(color) = swatch {
-                    button = button.child(
-                        div()
-                            .flex_none()
-                            .size(px(if side || compact { 15. } else { 20. }))
-                            .bg(rgb(color))
-                            .border_1()
-                            .border_color(rgb(0x8496b0))
-                            .rounded(px(4.)),
-                    );
-                } else if let Some(icon) = icon {
-                    button = button.child(icon);
-                }
-                if side || panel || !illustrated || !compact {
-                    button = button.child(div().min_w_0().truncate().child(label.to_owned()));
-                }
-            }
         }
-        #[cfg(feature = "visual-tests")]
-        if !side
-            && let Control::Button { id, .. }
-            | Control::Files { id, .. }
-            | Control::Export { id, .. } = control
-        {
-            button = super::qa::interactions::target(button, id);
+        if live && let Some(dest) = CopyTo::for_tool(self.id) {
+            let send = chip("send-to").aria_label(tr(dest.label()));
+            #[cfg(feature = "visual-tests")]
+            let send = super::qa::interactions::target(send, "send-to");
+            header = header.child(
+                send.flex_none()
+                    .px(px(padding))
+                    .gap(px(4.))
+                    .tooltip(icons::hint(tr(dest.label())))
+                    .child(icons::studio(dest.editor(), 19.))
+                    .when(
+                        width >= if language::english() { 1820. } else { 1620. },
+                        |b| b.child(tr(dest.label())),
+                    )
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(Signal::Command(Command::SendTo(dest)))
+                    })),
+            );
         }
-        row.child(button.when(side, |d| {
-            d.w_full().justify_start().when(
-                !matches!(control, Control::Button { active: true, .. }),
-                |d| d.border_1().border_color(rgb(0xccdbed)),
-            )
-        }))
+        let side = self.frame.as_ref().is_some_and(|f| !f.view.side.is_empty());
+        if self.processing && (!live || width >= 1450.) {
+            header = header.child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .pl(px(10.))
+                    .text_color(rgb(0x15458e))
+                    .child(if self.id == "solid" {
+                        tr("3D 계산 중…")
+                    } else {
+                        tr("작업 적용 중…")
+                    }),
+            );
+        }
+        if self.can_cancel_open() {
+            let cancel = chip("cancel-open").aria_label(tr("취소"));
+            #[cfg(feature = "visual-tests")]
+            let cancel = super::qa::interactions::target(cancel, "cancel-open");
+            header = header.child(
+                cancel
+                    .flex_none()
+                    .bg(rgb(0xdce9fb))
+                    .text_color(rgb(0x0b468f))
+                    .child(tr("열기 취소"))
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(Signal::CancelOpen))),
+            );
+        }
+        if live {
+            header = self.shortcuts_bar(header, width, cx);
+            let search = chip("command-search").aria_label(tr("명령 찾기"));
+            #[cfg(feature = "visual-tests")]
+            let search = super::qa::interactions::target(search, "command-search");
+            header = header.child(
+                search
+                    .px(px(padding))
+                    .flex_none()
+                    .bg(rgb(0xf0f5fe))
+                    .gap(px(6.))
+                    .tooltip(icons::hint(if cfg!(target_os = "macos") {
+                        tr("명령 찾기  ⌘K")
+                    } else {
+                        tr("명령 찾기  Ctrl+K")
+                    }))
+                    .child(icons::app("find", 16.))
+                    .when(
+                        width >= if language::english() { 1420. } else { 1180. },
+                        |d| d.child(tr("명령 찾기")),
+                    )
+                    .on_click(cx.listener(|pane, _, w, cx| pane.toggle_commands(w, cx))),
+            );
+        }
+        if side {
+            header = header.child(
+                chip("inspector")
+                    .aria_label(tr("속성"))
+                    .px(px(padding))
+                    .flex_none()
+                    .when(self.inspector, |b| {
+                        b.bg(rgb(0xcbdff9)).text_color(rgb(0x0b468f))
+                    })
+                    .gap(px(5.))
+                    .child(icons::app("inspector", 16.))
+                    .when(
+                        width >= if language::english() { 1300. } else { 1080. },
+                        |b| b.child(tr("속성")),
+                    )
+                    .tooltip(icons::hint(tr("속성 창 표시 또는 숨기기")))
+                    .on_click(cx.listener(|pane, _: &ClickEvent, w, cx| {
+                        pane.toggle_inspector(w, cx);
+                    })),
+            );
+        }
+
+        header
     }
 }
 fn name(path: &Path) -> String {
@@ -1063,6 +1006,7 @@ fn name(path: &Path) -> String {
 fn chip(id: impl Into<gpui::ElementId>) -> Stateful<Div> {
     div()
         .id(id)
+        .role(gpui::Role::Button)
         .min_w_0()
         .flex()
         .items_center()
@@ -1090,209 +1034,8 @@ impl Render for Pane {
             .on_key_down(cx.listener(Self::key))
             .on_mouse_move(cx.listener(Self::moved));
         let width = f32::from(w.viewport_size().width);
-        let mut header = div()
-            .id("studio-actions")
-            .overflow_x_scroll()
-            .flex()
-            .items_center()
-            .flex_none()
-            .gap(px(3.))
-            .px(px(9.))
-            .h(px(39.))
-            .bg(rgb(0xf5f8fe))
-            .border_b_1()
-            .border_color(rgb(0xc3d3e9))
-            .child(icons::studio(self.id, 24.))
-            .child(
-                div()
-                    .flex_none()
-                    .mr(px(5.))
-                    .pl(px(4.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(0x15458e))
-                    .child(tr(home::title(self.id))),
-            );
         let live = self.ready && !self.failed;
-        for (tag, label, command, enabled) in [
-            ("new", "같은 도구로 새 탭", Command::NewTool(self.id), true),
-            ("open", "열기…", Command::Open, true),
-            ("save", "저장", Command::Save(false), live),
-            ("save-as", "다른 이름으로…", Command::Save(true), live),
-            (
-                "undo",
-                "실행 취소",
-                Command::History(false),
-                live && self.undo,
-            ),
-            (
-                "redo",
-                "다시 실행",
-                Command::History(true),
-                live && self.redo,
-            ),
-        ] {
-            let item = chip(tag)
-                .flex_none()
-                .px(px(6.))
-                .gap(px(5.))
-                .tooltip(icons::hint(tr(label)))
-                .child(icons::app(tag, 16.))
-                .when(width > 870.0 && matches!(tag, "open" | "save"), |b| {
-                    b.child(tr(label))
-                });
-            header = header.child(if enabled {
-                item.on_click(
-                    cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(Signal::Command(command))),
-                )
-            } else {
-                item.opacity(0.4).cursor_default()
-            });
-        }
-        if live && super::printing::supports(self.id) {
-            for (id, label, command) in [
-                ("print-preview", "인쇄 미리 보기", Command::PrintPreview),
-                ("print", "인쇄…", Command::Print),
-            ] {
-                let b = chip(id);
-                #[cfg(feature = "visual-tests")]
-                let b = super::qa::interactions::target(b, id);
-                header = header.child(
-                    b.flex_none()
-                        .px(px(5.))
-                        .tooltip(icons::hint(tr(label)))
-                        .child(icons::app(id, 16.))
-                        .on_click(
-                            cx.listener(move |_, _, _, cx| cx.emit(Signal::Command(command))),
-                        ),
-                );
-            }
-        }
-        if (live || (self.failed && !self.dirty)) && self.has_simple_editor() {
-            header = header.child(
-                chip("simple")
-                    .flex_none()
-                    .gap(px(4.))
-                    .tooltip(icons::hint(tr("원본의 문단과 셀을 간편 편집기로 열기")))
-                    .child(icons::app("simple", 18.))
-                    .when(width > 940., |b| b.child(tr("간편 편집")))
-                    .on_click(
-                        cx.listener(|_, _, _, cx| cx.emit(Signal::Command(Command::SimpleEditor))),
-                    ),
-            );
-        }
-        if live && self.has_clipboard() {
-            header = header.child(
-                div()
-                    .mx(px(3.))
-                    .h(px(16.))
-                    .w(px(1.))
-                    .bg(rgb(0xb5c9e2))
-                    .flex_none(),
-            );
-            for (name, label, key) in [
-                ("cut", "잘라내기", "clipboard.cut"),
-                ("copy", "복사", "clipboard.copy"),
-                ("paste", "붙여넣기", "clipboard.paste"),
-            ] {
-                header = header.child(
-                    chip(name)
-                        .flex_none()
-                        .px(px(5.))
-                        .tooltip(icons::hint(tr(label)))
-                        .child(icons::app(name, 18.))
-                        .on_click(cx.listener(move |pane, _, w, cx| {
-                            pane.activate(Control::button(key, label), w, cx);
-                            cx.notify();
-                        })),
-                );
-            }
-        }
-        if live && let Some(dest) = CopyTo::for_tool(self.id) {
-            let send = chip("send-to");
-            #[cfg(feature = "visual-tests")]
-            let send = super::qa::interactions::target(send, "send-to");
-            header = header.child(
-                send.flex_none()
-                    .px(px(6.))
-                    .gap(px(4.))
-                    .tooltip(icons::hint(tr(dest.label())))
-                    .child(icons::studio(dest.editor(), 19.))
-                    .when(
-                        width >= if language::english() { 1270. } else { 1160. },
-                        |b| b.child(tr(dest.label())),
-                    )
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        cx.emit(Signal::Command(Command::SendTo(dest)))
-                    })),
-            );
-        }
         let side = self.frame.as_ref().is_some_and(|f| !f.view.side.is_empty());
-        if self.processing {
-            header = header.child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .pl(px(10.))
-                    .text_color(rgb(0x15458e))
-                    .child(if self.id == "solid" {
-                        tr("3D 계산 중…")
-                    } else {
-                        tr("작업 적용 중…")
-                    }),
-            );
-        }
-        if self.can_cancel_open() {
-            let cancel = chip("cancel-open");
-            #[cfg(feature = "visual-tests")]
-            let cancel = super::qa::interactions::target(cancel, "cancel-open");
-            header = header.child(div().flex_1()).child(
-                cancel
-                    .flex_none()
-                    .bg(rgb(0xdce9fb))
-                    .text_color(rgb(0x0b468f))
-                    .child(tr("열기 취소"))
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(Signal::CancelOpen))),
-            );
-        }
-        if live {
-            header = self.shortcuts_bar(header, width, cx);
-            header = header.child(div().flex_1()).child(
-                chip("command-search")
-                    .flex_none()
-                    .bg(rgb(0xe6effc))
-                    .gap(px(6.))
-                    .tooltip(icons::hint(if cfg!(target_os = "macos") {
-                        tr("명령 찾기  ⌘K")
-                    } else {
-                        tr("명령 찾기  Ctrl+K")
-                    }))
-                    .child(icons::app("find", 16.))
-                    .when(width > if language::english() { 870. } else { 730. }, |d| {
-                        d.child(tr("명령 찾기"))
-                    })
-                    .on_click(cx.listener(|pane, _, w, cx| pane.toggle_commands(w, cx))),
-            );
-        }
-        if side {
-            header = header.child(
-                chip("inspector")
-                    .flex_none()
-                    .when(self.inspector, |b| {
-                        b.bg(rgb(0xdce9fb)).text_color(rgb(0x0b468f))
-                    })
-                    .gap(px(5.))
-                    .child(icons::app("inspector", 16.))
-                    .when(width > if language::english() { 750. } else { 655. }, |b| {
-                        b.child(tr("속성"))
-                    })
-                    .tooltip(icons::hint(tr("속성 창 표시 또는 숨기기")))
-                    .on_click(cx.listener(|pane, _: &ClickEvent, w, cx| {
-                        pane.toggle_inspector(w, cx);
-                    })),
-            );
-        }
-        root = root.child(header);
         if let Some(fraction) = self.progress {
             root = root.child(
                 div()

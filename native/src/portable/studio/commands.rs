@@ -24,7 +24,7 @@ struct Entry {
     terms: String,
 }
 
-fn info(control: &Control) -> Option<(&str, &str)> {
+pub(super) fn info(control: &Control) -> Option<(&str, &str)> {
     match control {
         Control::Button { id, label, .. }
         | Control::Export { id, label, .. }
@@ -93,6 +93,7 @@ enum Hit {
 pub(super) struct Search {
     pub(super) input: Entity<Editor>,
     index: Vec<Entry>,
+    compact: bool,
     hits: Vec<Hit>,
     selected: usize,
     group: Group,
@@ -152,13 +153,25 @@ impl Search {
     }
 }
 
-fn action(id: &'static str, icon: &str, label: &'static str) -> Stateful<Div> {
+fn tab_action(id: &'static str, icon: &str, label: &'static str, compact: bool) -> Stateful<Div> {
+    let label = tr(label);
+    let hint = if id == "start-recording" {
+        format!(
+            "{label} · {}",
+            tr("일반 편집 버튼을 32단계까지 기록합니다.")
+        )
+    } else {
+        label.to_owned()
+    };
     let b = chip(id)
+        .role(gpui::Role::Button)
+        .aria_label(label)
+        .tooltip(icons::hint(hint))
         .gap(px(4.))
         .px(px(6.))
         .flex_none()
         .child(icons::app(icon, 16.))
-        .child(tr(label));
+        .when(!compact, |b| b.child(label));
     #[cfg(feature = "visual-tests")]
     let b = super::super::qa::interactions::target(b, id);
     b
@@ -193,6 +206,7 @@ impl Pane {
         );
         w.focus(&input.read(cx).focus.clone(), cx);
         self.commands = Some(Search {
+            compact: self.toolbar_scroll.bounds().size.width < px(520.),
             input,
             hits: (0..index.len()).map(Hit::Command).collect(),
             index,
@@ -397,6 +411,10 @@ impl Pane {
         };
         let mut item = div()
             .id(("command", row))
+            .aria_label(caption.clone())
+            .when(s.compact && !matches!(hit, Hit::Sequence(_)), |d| {
+                d.tooltip(icons::hint(format!("{caption} · {section}")))
+            })
             .flex()
             .items_center()
             .h(px(34.))
@@ -411,7 +429,7 @@ impl Pane {
                 div()
                     .text_size(px(12.))
                     .text_color(rgb(0x4e698c))
-                    .max_w(px(142.))
+                    .max_w(px(if s.compact { 82. } else { 142. }))
                     .truncate()
                     .child(section),
             );
@@ -431,6 +449,7 @@ impl Pane {
         }
         if !matches!(hit, Hit::Unavailable(_)) {
             item = item
+                .role(gpui::Role::Button)
                 .cursor_pointer()
                 .hover(|d| d.bg(rgb(0xe8f3ff)))
                 .on_click(cx.listener(move |p, _, w, cx| p.apply_result(row, w, cx)));
@@ -449,7 +468,14 @@ impl Pane {
             .child(item);
         if let Some(key) = pin {
             let active = self.shortcuts.prefs.borrow().favorites.contains(&key);
+            let label = tr(if active {
+                "즐겨찾기에서 제거"
+            } else {
+                "즐겨찾기에 추가"
+            });
             let star = chip(("favorite", row))
+                .role(gpui::Role::Button)
+                .aria_label(label)
                 .flex_none()
                 .px(px(4.))
                 .child(
@@ -460,17 +486,15 @@ impl Pane {
                         .child(icons::app("favorite", 17.)),
                 )
                 .when(!active, |d| d.opacity(0.48))
-                .tooltip(icons::hint(tr(if active {
-                    "즐겨찾기에서 제거"
-                } else {
-                    "즐겨찾기에 추가"
-                })));
+                .tooltip(icons::hint(label));
             #[cfg(feature = "visual-tests")]
             let star = super::super::qa::interactions::target(star, &format!("favorite-{row}"));
             result =
                 result.child(star.on_click(cx.listener(move |p, _, w, cx| p.pin(&key, w, cx))));
         } else if matches!(hit, Hit::Sequence(_)) {
             let delete = chip(("forget-sequence", row))
+                .role(gpui::Role::Button)
+                .aria_label(tr("작업 순서 삭제"))
                 .flex_none()
                 .child(icons::app("remove-sequence", 16.))
                 .when(s.confirm == Some(row), |b| {
@@ -488,7 +512,29 @@ impl Pane {
     }
 
     fn command_tabs(&self, s: &Search, cx: &Context<Self>) -> Div {
+        let compact = s.compact;
+        let action = |id, icon, label| tab_action(id, icon, label, compact);
+        let pane = cx.weak_entity();
+        // Measure the tab row inside the actual palette, including side panels.
+        let measure = gpui::canvas(
+            |_, _, _| (),
+            move |bounds, _, _, cx| {
+                let small = bounds.size.width < px(490.);
+                if small != compact {
+                    cx.defer(move |cx| {
+                        let _ = pane.update(cx, |p, cx| {
+                            if let Some(s) = &mut p.commands {
+                                s.compact = small;
+                                cx.notify();
+                            }
+                        });
+                    });
+                }
+            },
+        );
         let mut top = div()
+            .relative()
+            .child(measure.absolute().inset_0())
             .flex()
             .gap(px(3.))
             .items_center()
@@ -534,7 +580,9 @@ impl Pane {
             top = top.child(
                 action(id, icon, label)
                     .when(group == s.group, |b| {
-                        b.bg(rgb(0xdcecff)).text_color(rgb(0x063b82))
+                        b.aria_toggled(gpui::Toggled::True)
+                            .bg(rgb(0xdcecff))
+                            .text_color(rgb(0x063b82))
                     })
                     .on_click(cx.listener(move |p, _, w, cx| p.choose_group(group, w, cx))),
             );
@@ -549,12 +597,12 @@ impl Pane {
             )
         } else {
             top.child(
-                action("start-recording", "record-steps", "작업 순서 기록")
-                    .tooltip(icons::hint(tr("일반 편집 버튼을 32단계까지 기록합니다.")))
-                    .on_click(cx.listener(|p, _, w, cx| {
+                action("start-recording", "record-steps", "작업 순서 기록").on_click(cx.listener(
+                    |p, _, w, cx| {
                         p.shortcuts.reset(true);
                         p.toggle_commands(w, cx);
-                    })),
+                    },
+                )),
             )
         }
     }
@@ -616,6 +664,8 @@ impl Pane {
                     .child(div().h(px(35.)).min_w_0().flex_1().child(s.input.clone()))
                     .child(
                         chip("close-commands")
+                            .role(gpui::Role::Button)
+                            .aria_label(tr("닫기  Esc"))
                             .child(icons::app("close", 16.))
                             .tooltip(icons::hint(tr("닫기  Esc")))
                             .on_click(cx.listener(|p, _, w, cx| p.toggle_commands(w, cx))),

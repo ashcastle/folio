@@ -180,6 +180,12 @@ fn toolbar_clicks_reach_the_document_and_open_menus_at_minimum_width(cx: &mut Te
     for (width, height) in [(1180., 784.), (625., 380.)] {
         cx.simulate_resize(size(px(width), px(height)));
         redraw(cx);
+        for id in ["menu-button", "writing-panel"] {
+            let b = cx.debug_bounds(id).unwrap();
+            assert_eq!(b.size.height, px(28.));
+            assert_eq!(b.size.width <= px(26.), width < 900.);
+            assert!(b.bottom() <= px(38.));
+        }
         click(cx, "doc-bold", width, height);
         desk.read_with(cx, |d, cx| {
             assert_eq!(d.current().unwrap().read(cx).buffer.text(), "**ab**")
@@ -188,6 +194,7 @@ fn toolbar_clicks_reach_the_document_and_open_menus_at_minimum_width(cx: &mut Te
         desk.read_with(cx, |d, cx| {
             assert_eq!(d.current().unwrap().read(cx).buffer.text(), "ab")
         });
+        click(cx, "menu-button", width, height);
         click(cx, "menu-보기", width, height);
         assert!(desk.read_with(cx, |d, _| d.menu.is_some()));
         click(cx, "item-읽기", width, height);
@@ -202,6 +209,54 @@ fn toolbar_clicks_reach_the_document_and_open_menus_at_minimum_width(cx: &mut Te
         cx.simulate_keystrokes("ctrl-a");
         redraw(cx);
     }
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn compact_english_menu_reaches_last_command_and_dismisses(cx: &mut TestAppContext) {
+    language::in_english(|| {
+        let (desk, cx) = setup(cx);
+        cx.simulate_resize(size(px(625.), px(380.)));
+        cx.simulate_keystrokes("ctrl-t");
+        redraw(cx);
+        let button = cx.debug_bounds("menu-button").unwrap().center();
+        cx.simulate_click(button, Default::default());
+        redraw(cx);
+        desk.update_in(cx, |d, w, cx| {
+            assert!(d.current().unwrap().read(cx).focus.is_focused(w));
+        });
+        let file = cx.debug_bounds("menu-파일").unwrap();
+        let help = cx.debug_bounds("menu-도움말").unwrap();
+        let first = cx.debug_bounds("item-새 Word 문서").unwrap();
+        assert!(file.top() >= px(38.) && help.bottom() <= px(380.));
+        assert!(help.top() > file.bottom() && file.right() < first.left());
+        assert!(first.right() <= px(625.));
+        cx.simulate_keystrokes("up");
+        redraw(cx);
+        let last = cx.debug_bounds("item-시작 화면").unwrap();
+        assert!(last.top() >= px(38.) && last.bottom() <= px(380.));
+        // A fresh command list must not inherit the previous scroll offset.
+        cx.simulate_click(help.center(), Default::default());
+        redraw(cx);
+        let shortcuts = cx.debug_bounds("item-키보드 단축키").unwrap();
+        assert_eq!(shortcuts.top(), first.top());
+        cx.simulate_click(button, Default::default());
+        redraw(cx);
+        assert!(desk.read_with(cx, |d, _| d.menu.is_none()));
+        cx.simulate_keystrokes("f10");
+        redraw(cx);
+        cx.simulate_click(point(px(601.), px(170.)), Default::default());
+        redraw(cx);
+        assert!(desk.read_with(cx, |d, _| d.menu.is_none()));
+        desk.update_in(cx, |d, w, cx| {
+            assert!(d.current().unwrap().read(cx).focus.is_focused(w));
+        });
+        cx.simulate_keystrokes("f10 f10 a");
+        redraw(cx);
+        desk.read_with(cx, |d, cx| {
+            assert_eq!(d.current().unwrap().read(cx).buffer.text(), "a")
+        });
+    });
 }
 
 #[gpui::test]

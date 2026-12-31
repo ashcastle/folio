@@ -68,11 +68,45 @@ pub(super) fn studio(id: &str, size: f32) -> Img {
     home::art(id).size(px(size))
 }
 
+// Asset indices, block names and graph ports belong to the document.
+// A dotted name must not change its icon, or become a shortcut key.
+fn instance_icon(tool: &str, id: &str) -> Option<&'static Arc<RenderImage>> {
+    match tool {
+        "ani" | "film" | "effect" | "sound" => {
+            let index = id.strip_prefix("asset-")?;
+            if index.is_empty() || !index.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            lookup(tool, "asset")
+        }
+        "cad" if id.starts_with("block.choose.") => lookup(tool, "block.choose"),
+        "material" => {
+            let (op, suffix) = id.split_once('.')?;
+            let group = match op {
+                "connect" | "disconnect" | "wire" => op,
+                "toggle" | "cycle" | "insert" | "remove" => {
+                    let (class, _) = suffix.split_once('.')?;
+                    if !matches!(class, "param" | "input") {
+                        return None;
+                    }
+                    &id[..op.len() + 1 + class.len()]
+                }
+                _ => return None,
+            };
+            lookup(tool, group)
+        }
+        _ => None,
+    }
+}
+
 fn artwork(tool: &str, control: &Control) -> Option<&'static Arc<RenderImage>> {
     let (id, fallback) = match control {
         Control::Button {
             id, active: true, ..
         } if id == "play" || id == "study.play" => ("pause", None),
+        Control::Button {
+            id, active: true, ..
+        } if id == "record" => ("record-stop", None),
         Control::Button { id, .. } => (id.as_str(), None),
         Control::Export { id, .. } => (id.as_str(), Some("export")),
         Control::Files { id, .. } => (id.as_str(), Some("import")),
@@ -85,6 +119,7 @@ fn artwork(tool: &str, control: &Control) -> Option<&'static Arc<RenderImage>> {
             id.rsplit_once('.')
                 .and_then(|(group, _)| lookup(tool, group))
         })
+        .or_else(|| instance_icon(tool, id))
         .or_else(|| fallback.and_then(|id| lookup("app", id)))
 }
 
@@ -145,6 +180,48 @@ mod tests {
                 pixels.as_chunks::<4>().0.iter().any(|p| p[3] > 32),
                 "empty icon {number}"
             );
+        }
+    }
+
+    #[test]
+    fn contextual_art_does_not_make_document_keys_persistent() {
+        for (tool, id) in [
+            ("cad", "block.choose.부품.오른쪽"),
+            ("material", "toggle.param.색.활성"),
+            ("material", "connect.normal.x"),
+            ("sound", "asset-17"),
+            ("film", "asset-3"),
+            ("solid", "feature:98"),
+            ("grid", "goto-name:수량"),
+            ("pdf", "comment:73"),
+        ] {
+            assert!(
+                artwork(tool, &Control::button(id, "name")).is_some(),
+                "{tool}/{id}"
+            );
+            assert!(!fixed(tool, id), "{tool}/{id}");
+        }
+        for id in ["asset-", "asset-foo", "asset--1"] {
+            assert!(instance_icon("film", id).is_none());
+        }
+        let record = Control::choice("record", "caption", true);
+        assert!(Arc::ptr_eq(
+            artwork("sound", &record).unwrap(),
+            lookup("sound", "record-stop").unwrap()
+        ));
+        for (tool, ids) in [
+            ("grid", &["chart:pie", "chart:scatter", "chart:bar"][..]),
+            ("solid", &["kind:revolute", "kind:slider", "kind:rigid"][..]),
+            (
+                "pdf",
+                &["comments-visibility", "field-toggle", "range-all"][..],
+            ),
+        ] {
+            let distinct = ids
+                .iter()
+                .map(|id| Arc::as_ptr(artwork(tool, &Control::button(*id, "action")).unwrap()))
+                .collect::<std::collections::HashSet<_>>();
+            assert_eq!(distinct.len(), ids.len(), "{tool}");
         }
     }
 

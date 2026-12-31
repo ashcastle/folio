@@ -37,23 +37,6 @@ impl Group {
             Help => "도움말",
         }
     }
-    fn width(self) -> f32 {
-        if language::english() {
-            return match self {
-                Window => 66.,
-                Format | Export => 58.,
-                Insert | Tools => 51.,
-                File | Edit => 40.,
-                _ => 46.,
-            };
-        }
-        match self {
-            Window => 36.,
-            Export => 76.,
-            Help | Data => 62.,
-            _ => 49.,
-        }
-    }
 }
 
 #[derive(Clone)]
@@ -235,27 +218,67 @@ pub(super) struct Popup {
     scroll: ScrollHandle,
 }
 
+impl Popup {
+    fn new(group: Group) -> Self {
+        Self {
+            group,
+            index: 0,
+            scroll: ScrollHandle::new(),
+        }
+    }
+}
+
+fn header_button(
+    id: &'static str,
+    icon: &str,
+    label: &'static str,
+    hint: &'static str,
+    active: bool,
+    width: f32,
+) -> gpui::Stateful<Div> {
+    let b = div()
+        .id(id)
+        .debug_selector(|| id.into())
+        .role(gpui::Role::Button)
+        .aria_label(label)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .h(px(28.))
+        .gap(px(5.))
+        .rounded(px(5.))
+        .cursor_pointer()
+        .when(active, |b| b.bg(rgb(0xc6ddfc)).text_color(rgb(0x144a92)))
+        .hover(|b| b.bg(rgb(0xeff6ff)))
+        .tooltip(icons::hint(hint))
+        .child(icons::app(icon, 17.))
+        .when(width < 900., |b| b.w(px(26.)))
+        .when(width >= 900., |b| b.px(px(7.)).child(label));
+    #[cfg(feature = "visual-tests")]
+    let b = super::qa::interactions::target(b, id);
+    b
+}
+
 impl Portable {
     fn groups(&self, cx: &gpui::App) -> Vec<Group> {
         let mut groups = vec![File, Edit, View];
         if let Some(pane) = self.pane().map(|p| p.read(cx))
             && let Some(frame) = &pane.frame
         {
-            // Scan the bounded selection only once, even while a large model
-            // is being rotated. Keep the menu headings in a stable order.
+            // Group discovery now runs only while the menu is open. A long
+            // inspector can put export and formatting after the first page.
             let mut available = [false; 4];
-            for c in frame
-                .view
-                .toolbar
-                .iter()
-                .chain(frame.view.side.iter().take(96))
-            {
+            for c in frame.view.toolbar.iter().chain(&frame.view.side) {
                 match category(c) {
                     Some(Insert) => available[0] = true,
                     Some(Format) => available[1] = true,
                     Some(Data) => available[2] = true,
                     Some(Export) => available[3] = true,
                     _ => {}
+                }
+                if available == [true; 4] {
+                    break;
                 }
             }
             groups.extend(
@@ -522,11 +545,7 @@ impl Portable {
         let key = event.keystroke.key.as_str();
         if self.menu.is_none() {
             if key == "f10" {
-                self.menu = Some(Popup {
-                    group: File,
-                    index: 0,
-                    scroll: ScrollHandle::new(),
-                });
+                self.menu = Some(Popup::new(File));
                 cx.stop_propagation();
                 cx.notify();
             }
@@ -545,11 +564,7 @@ impl Portable {
                 } else {
                     (i + 1) % groups.len()
                 };
-                self.menu = Some(Popup {
-                    group: groups[next],
-                    index: 0,
-                    scroll: ScrollHandle::new(),
-                });
+                self.menu = Some(Popup::new(groups[next]));
             }
             "up" | "down" => {
                 let len = self.items(group, cx).len();
@@ -578,96 +593,110 @@ impl Portable {
         cx.notify();
     }
 
-    pub(super) fn menu_bar(&self, cx: &Context<Self>) -> Div {
-        let mut bar = div()
-            .flex()
-            .items_center()
-            .h(px(28.))
-            .flex_none()
-            .px(px(6.))
-            .bg(rgb(0xf5f8fe));
-        for (i, group) in self.groups(cx).into_iter().enumerate() {
-            bar = bar.child(
-                div()
-                    .id(("menu", i))
-                    .debug_selector(|| format!("menu-{}", group.label()))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .w(px(group.width()))
-                    .flex_none()
-                    .h(px(24.))
-                    .rounded(px(3.))
-                    .when(self.menu.as_ref().is_some_and(|m| m.group == group), |d| {
-                        d.bg(rgb(0xcde4ff))
-                    })
-                    .hover(|d| d.bg(rgb(0xdcecff)))
-                    .child(tr(group.label()))
-                    .on_click(cx.listener(move |desk, _, _, cx| {
-                        if desk.menu.as_ref().is_some_and(|m| m.group == group) {
-                            desk.menu = None;
-                        } else {
-                            desk.menu = Some(Popup {
-                                group,
-                                index: 0,
-                                scroll: ScrollHandle::new(),
-                            });
-                        }
-                        cx.stop_propagation();
-                        cx.notify();
-                    })),
-            );
-        }
-        bar.child(div().flex_1()).child(
-            div()
-                .id("writing-panel")
-                .debug_selector(|| "writing-panel".into())
-                .flex()
-                .items_center()
-                .gap(px(4.))
-                .px(px(7.))
-                .flex_none()
-                .h(px(23.))
-                .rounded(px(4.))
-                .cursor_pointer()
-                .when(self.writing.is_some(), |b| b.bg(rgb(0xcde4ff)))
-                .hover(|b| b.bg(rgb(0xdcecff)))
-                .tooltip(icons::hint(tr("AI 글쓰기 열기 또는 닫기")))
-                .child(icons::app("writing", 16.))
-                .child(tr("AI 글쓰기"))
-                .on_click(cx.listener(|d, _, w, cx| {
-                    d.menu = None;
-                    d.toggle_writing(w, cx);
-                    cx.stop_propagation();
-                })),
+    pub(super) fn menu_button(&self, width: f32, cx: &Context<Self>) -> Div {
+        let (label, hint) = if language::english() {
+            ("Menu", "Menu (F10)")
+        } else {
+            ("메뉴", "메뉴 (F10)")
+        };
+        let button = header_button(
+            "menu-button",
+            "menu",
+            label,
+            hint,
+            self.menu.is_some(),
+            width,
         )
+        // The workspace also tracks focus. A click that only opens or
+        // dismisses the menu must not move the caret out of the editor.
+        .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
+        .on_click(cx.listener(|desk, _, _, cx| {
+            if !desk.busy && desk.active.is_some() {
+                desk.menu = if desk.menu.is_some() {
+                    None
+                } else {
+                    Some(Popup::new(File))
+                };
+                cx.notify();
+            }
+            cx.stop_propagation();
+        }));
+        div().flex().flex_none().child(button)
+    }
+
+    pub(super) fn writing_button(&self, width: f32, cx: &Context<Self>) -> Div {
+        let button = header_button(
+            "writing-panel",
+            "writing",
+            tr("AI 글쓰기"),
+            tr("AI 글쓰기 열기 또는 닫기"),
+            self.writing.is_some(),
+            width,
+        )
+        .on_click(cx.listener(|desk, _, w, cx| {
+            desk.menu = None;
+            desk.toggle_writing(w, cx);
+            cx.stop_propagation();
+        }));
+        div().flex().flex_none().child(button)
     }
 
     pub(super) fn menu_overlay(&self, width: f32, cx: &Context<Self>) -> Option<Div> {
         let menu = self.menu.as_ref()?;
+        let groups = self.groups(cx);
         let items = self.items(menu.group, cx);
-        let left = 6.
-            + self
-                .groups(cx)
-                .iter()
-                .take_while(|&&g| g != menu.group)
-                .map(|g| g.width())
-                .sum::<f32>();
-        let panel_width = if language::english() { 310. } else { 242. };
-        let mut panel = div()
-            .id("menu-entries")
-            .w(px(panel_width))
-            .max_h(gpui::relative(0.97))
+        let rows = groups.len().max(items.len()).min(18);
+        let mut rail = div()
+            .id("menu-groups")
+            .flex()
+            .flex_col()
+            .flex_none()
+            .min_h_0()
+            .w(px(108.))
             .p(px(4.))
             .overflow_y_scroll()
-            .track_scroll(&menu.scroll)
-            .bg(rgb(0xffffff))
-            .rounded(px(4.))
-            .border_1()
-            .border_color(rgb(0xadc5e3))
-            .shadow_lg()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+            .bg(rgb(0xf2f6fd))
+            .border_r_1()
+            .border_color(rgb(0xd5e1f2));
+        for (i, group) in groups.into_iter().enumerate() {
+            let entry = div()
+                .id(("menu", i))
+                .debug_selector(|| format!("menu-{}", group.label()))
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_between()
+                .cursor_pointer()
+                .h(px(30.))
+                .px(px(9.))
+                .rounded(px(4.))
+                .hover(|d| d.bg(rgb(0xdbeaff)))
+                .child(tr(group.label()))
+                .when(group == menu.group, |d| {
+                    d.bg(rgb(0xcfe4ff))
+                        .text_color(rgb(0x174c96))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child(icons::app("next", 12.))
+                })
+                .on_click(cx.listener(move |desk, _, _, cx| {
+                    desk.menu = Some(Popup::new(group));
+                    cx.stop_propagation();
+                    cx.notify();
+                }));
+            #[cfg(feature = "visual-tests")]
+            let entry = super::qa::interactions::target(entry, &format!("menu-{}", group.label()));
+            rail = rail.child(entry);
+        }
+        let mut panel = div()
+            .id("menu-entries")
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .p(px(4.))
+            .overflow_y_scroll()
+            .track_scroll(&menu.scroll);
         for (i, item) in items.into_iter().enumerate() {
             let icon = match &item.action {
                 Action::App(Command::NewTool(id)) => Some(icons::studio(id, 19.)),
@@ -679,45 +708,64 @@ impl Portable {
                 }),
                 _ => item.icon.map(|name| icons::app(name, 17.)),
             };
+            let choice = div()
+                .id(("menu-choice", i))
+                .debug_selector(|| format!("item-{}", item.label))
+                .flex()
+                .flex_none()
+                .items_center()
+                .h(px(30.))
+                .px(px(7.))
+                .gap(px(8.))
+                .cursor_pointer()
+                .rounded(px(3.))
+                .when(menu.index == i, |d| d.bg(rgb(0xe4f0ff)))
+                .hover(|d| d.bg(rgb(0xd4e8ff)))
+                .child(div().w(px(19.)).flex_none().children(icon))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .child(item.caption().to_owned()),
+                );
+            #[cfg(feature = "visual-tests")]
+            let choice = super::qa::interactions::target(choice, &format!("item-{}", item.label));
             panel = panel.child(
-                div()
-                    .id(("menu-choice", i))
-                    .debug_selector(|| format!("item-{}", item.label))
-                    .flex()
-                    .items_center()
-                    .h(px(30.))
-                    .px(px(7.))
-                    .gap(px(8.))
-                    .cursor_pointer()
-                    .rounded(px(3.))
-                    .when(menu.index == i, |d| d.bg(rgb(0xe4f0ff)))
-                    .hover(|d| d.bg(rgb(0xd4e8ff)))
-                    .child(div().w(px(19.)).flex_none().children(icon))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(item.caption().to_owned()),
-                    )
-                    .on_click(cx.listener(move |desk, _, w, cx| desk.invoke_menu(&item, w, cx))),
+                choice.on_click(cx.listener(move |desk, _, w, cx| desk.invoke_menu(&item, w, cx))),
             );
         }
+        let desired: f32 = if language::english() { 424. } else { 372. };
+        let popup = div()
+            .flex()
+            .w(px(desired.min((width - 14.).max(0.))))
+            .h(px(rows as f32 * 30. + 10.))
+            .max_h(gpui::relative(0.97))
+            .overflow_hidden()
+            .bg(rgb(0xffffff))
+            .rounded(px(7.))
+            .border_1()
+            .border_color(rgb(0xadbed9))
+            .shadow_lg()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(rail)
+            .child(panel);
         Some(
             div()
                 .absolute()
                 .inset_0()
-                .top(px(65.))
-                .pl(px(left.min(width - panel_width - 11.)))
+                .top(px(38.))
+                .pl(px(7.))
                 .occlude()
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(|desk, _, _, cx| {
+                    cx.listener(|desk, _, w, cx| {
+                        w.prevent_default();
                         desk.menu = None;
                         cx.notify()
                     }),
                 )
-                .child(panel),
+                .child(popup),
         )
     }
 }

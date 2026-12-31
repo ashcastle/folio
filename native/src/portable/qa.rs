@@ -2,6 +2,7 @@
 //! activating the window or sending keyboard events to other applications.
 pub(super) mod interactions;
 pub(crate) use interactions::target as check_target;
+mod panels;
 mod restart;
 mod tools;
 use super::*;
@@ -61,6 +62,22 @@ async fn capture(handle: Handle, cx: &mut AsyncApp, out: &Path, id: &str) -> Res
     cx.background_spawn(async move { frame.save(path) }).await?;
     Ok(())
 }
+fn check_active_tab(handle: Handle, cx: &mut AsyncApp) -> Result<()> {
+    handle.read_with(cx, |d, _| -> Result<()> {
+        let i = d.active.context("현재 문서 누락")?;
+        let area = d.strip.bounds();
+        let tab = d.strip.bounds_for_item(i).context("문서 탭 누락")?;
+        let x = tab.left() + d.strip.offset().x;
+        ensure!(
+            area.size.width >= px(80.)
+                && x >= area.left() - px(1.)
+                && x + tab.size.width <= area.right() + px(1.),
+            "현재 문서 탭이 가려졌습니다. {i} {x:?} {tab:?} {area:?}"
+        );
+        Ok(())
+    })?
+}
+
 async fn exercise(handle: Handle, out: &Path, cx: &mut AsyncApp) -> Result<()> {
     std::fs::create_dir_all(out)?;
     ensure!(
@@ -84,6 +101,87 @@ async fn exercise(handle: Handle, out: &Path, cx: &mut AsyncApp) -> Result<()> {
                 .await;
         }
         return tools::launches(handle, out, cx, count).await;
+    }
+    if std::env::var_os("FOLIO_CHECK_LAYOUT").is_some() {
+        for id in ["solid", "hwp"] {
+            handle.update(cx, |d, w, cx| d.mount(id, Source::New, false, w, cx))??;
+            capture(handle, cx, out, id).await?;
+            check_active_tab(handle, cx)?;
+        }
+        interactions::click(handle, cx, "menu-button")?;
+        ensure!(
+            handle.read_with(cx, |d, _| d.menu.is_some())?,
+            "메뉴 열기 실패"
+        );
+        capture(handle, cx, out, "hwp-menu").await?;
+        interactions::shortcut(handle, cx, "escape")?;
+        ensure!(
+            handle.read_with(cx, |d, _| d.menu.is_none())?,
+            "메뉴 닫기 실패"
+        );
+        interactions::click(handle, cx, "menu-button")?;
+        interactions::click(handle, cx, "command-search")?;
+        capture(handle, cx, out, "hwp-commands").await?;
+        ensure!(
+            handle.read_with(cx, |d, cx| d.menu.is_none()
+                && d.pane().is_some_and(|p| p.read(cx).searching_commands()))?,
+            "명령 찾기와 메뉴가 겹칩니다."
+        );
+        interactions::shortcut(handle, cx, "escape")?;
+        handle.update(cx, |d, _, cx| {
+            d.pane().unwrap().update(cx, |p, cx| {
+                p.title = "변경 사항이 있는 이름이 아주 긴 편집 문서의 탭과 닫기 단추.hwpx".into();
+                p.dirty = true;
+                cx.notify();
+            })
+        })?;
+        capture(handle, cx, out, "hwp-long").await?;
+        check_active_tab(handle, cx)?;
+        handle.update(cx, |d, w, cx| d.mount("word", Source::New, false, w, cx))??;
+        settle(handle, cx).await?;
+        interactions::shortcut(handle, cx, "ctrl-k")?;
+        settle(handle, cx).await?;
+        interactions::type_query(handle, "toolbar-size", cx)?;
+        settle(handle, cx).await?;
+        interactions::shortcut(handle, cx, "enter")?;
+        capture(handle, cx, out, "word-size").await?;
+        handle.read_with(cx, |d, cx| -> Result<()> {
+            let p = d.pane().unwrap().read(cx);
+            ensure!(
+                p.editing().is_some() && !p.searching_commands(),
+                "글자 크기 입력 초점 누락"
+            );
+            let index = p
+                .frame
+                .as_ref()
+                .unwrap()
+                .view
+                .toolbar
+                .iter()
+                .position(|c| {
+                    matches!(c,
+                crate::studio::api::Control::Field{id,..} if id=="toolbar-size")
+                })
+                .context("입력란 누락")?;
+            let bar = &p.toolbar_scroll;
+            let item = bar.bounds_for_item(index).context("입력란 위치 누락")?;
+            ensure!(
+                bar.bounds().contains(&(item.center() + bar.offset())),
+                "글자 크기 입력란이 가려졌습니다."
+            );
+            Ok(())
+        })??;
+        interactions::shortcut(handle, cx, "escape")?;
+        interactions::click(handle, cx, "writing-panel")?;
+        settle(handle, cx).await?;
+        interactions::click(handle, cx, "command-search")?;
+        capture(handle, cx, out, "word-panels").await?;
+        ensure!(
+            handle.read_with(cx, |d, _| d.writing.is_some())?,
+            "글쓰기 창 누락"
+        );
+        interactions::locate(handle, cx, "start-recording")?;
+        return Ok(());
     }
     let preferences = std::env::var_os("FOLIO_CHECK_PREFERENCES").is_some();
     if preferences {
@@ -137,6 +235,7 @@ async fn exercise(handle: Handle, out: &Path, cx: &mut AsyncApp) -> Result<()> {
     ] {
         handle.update(cx, |d, w, cx| d.run(Command::New(kind), w, cx))?;
         capture(handle, cx, out, id).await?;
+        check_active_tab(handle, cx)?;
         if std::env::var_os("FOLIO_CHECK_PRINT").is_some() {
             interactions::print_preview(handle, cx, out, id).await?;
         }
@@ -185,6 +284,7 @@ async fn exercise(handle: Handle, out: &Path, cx: &mut AsyncApp) -> Result<()> {
     }) {
         handle.update(cx, |d, w, cx| d.mount(id, Source::New, false, w, cx))??;
         capture(handle, cx, out, id).await?;
+        check_active_tab(handle, cx)?;
         tools::verify(handle, out, cx, id)
             .await
             .with_context(|| format!("{} 작업 확인", home::title(id)))?;

@@ -60,21 +60,32 @@ fn marker(b: gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div> {
     )
 }
 
-pub(super) fn click(handle: Handle, cx: &mut AsyncApp, id: &'static str) -> Result<()> {
+pub(super) fn locate(
+    handle: Handle,
+    cx: &mut AsyncApp,
+    id: &'static str,
+) -> Result<gpui::Point<gpui::Pixels>> {
     WANT.set(Some(id));
     HIT.set(None);
     let drawn = draw(handle, cx);
     WANT.set(None);
     drawn?;
-    let position = HIT
-        .take()
-        .with_context(|| format!("{id} 버튼이 보이지 않습니다."))?;
+    HIT.take()
+        .with_context(|| format!("{id} 버튼이 보이지 않습니다."))
+}
+
+pub(super) fn click(handle: Handle, cx: &mut AsyncApp, id: &'static str) -> Result<()> {
+    let position = locate(handle, cx, id)?;
     dispatch(handle, cx, position)?;
     eprintln!("Folio button {id} click at {position:?}");
     Ok(())
 }
 
-fn dispatch(handle: Handle, cx: &mut AsyncApp, position: gpui::Point<gpui::Pixels>) -> Result<()> {
+pub(super) fn dispatch(
+    handle: Handle,
+    cx: &mut AsyncApp,
+    position: gpui::Point<gpui::Pixels>,
+) -> Result<()> {
     AnyWindowHandle::from(handle).update(cx, |_, w, cx| {
         let button = gpui::MouseButton::Left;
         w.dispatch_event(
@@ -176,7 +187,7 @@ pub(super) async fn check_properties(
     Ok(())
 }
 
-fn probe(
+pub(super) fn probe(
     handle: Handle,
     cx: &mut AsyncApp,
     side: bool,
@@ -224,24 +235,26 @@ pub(super) async fn check_commands(
                 }));
                 break;
             }
-            let y = scroll.offset().y;
+            let x = scroll.offset().x;
             ensure!(
-                y > -scroll.max_offset().y,
+                x > -scroll.max_offset().x,
                 "{tool} {id} 버튼을 표시할 수 없습니다."
             );
             click(handle, cx, "tools-down")?;
-            ensure!(scroll.offset().y < y, "{tool} {id} 스크롤 실패");
+            ensure!(scroll.offset().x < x, "{tool} {id} 스크롤 실패");
             page += 1;
             // The main check already captures the first and second views.
             if page > 1 {
                 capture(handle, cx, out, &format!("{tool}-more-{page}")).await?;
+            } else if std::env::var_os("FOLIO_CHECK_PANELS").is_some() {
+                capture(handle, cx, out, &format!("{tool}-more")).await?;
             }
         }
     }
-    while scroll.offset().y < px(0.) {
-        let y = scroll.offset().y;
+    while scroll.offset().x < px(0.) {
+        let x = scroll.offset().x;
         click(handle, cx, "tools-up")?;
-        ensure!(scroll.offset().y > y, "{tool} 첫 행 복귀 실패");
+        ensure!(scroll.offset().x > x, "{tool} 처음 위치 복귀 실패");
     }
     std::fs::write(
         out.join(format!("{tool}-buttons.json")),
@@ -523,19 +536,20 @@ pub(super) async fn print_preview(
     Ok(())
 }
 
+pub(super) fn type_query(handle: Handle, text: &str, cx: &mut AsyncApp) -> Result<()> {
+    use gpui::EntityInputHandler;
+    handle.update(cx, |desk, w, cx| -> Result<()> {
+        let pane = desk.pane().context("현재 탭이 없습니다.")?.read(cx);
+        ensure!(pane.searching_commands(), "명령 찾기 창이 닫혔습니다.");
+        let input = pane.editing().context("입력란 누락")?.clone();
+        input.update(cx, |e, cx| e.replace_text_in_range(None, text, w, cx));
+        Ok(())
+    })?
+}
+
 // These checks operate on a disposable copy of the design using only
 // camera and grid controls. No file prompts, input devices or clipboard.
 pub(super) async fn sequences(handle: Handle, cx: &mut AsyncApp, out: &Path) -> Result<()> {
-    use gpui::EntityInputHandler;
-    let type_query = |text: &str, cx: &mut AsyncApp| -> Result<()> {
-        handle.update(cx, |desk, w, cx| -> Result<()> {
-            let pane = desk.pane().context("설계 탭이 없습니다.")?.read(cx);
-            ensure!(pane.searching_commands(), "명령 찾기 창이 닫혔습니다.");
-            let input = pane.editing().context("입력란 누락")?.clone();
-            input.update(cx, |e, cx| e.replace_text_in_range(None, text, w, cx));
-            Ok(())
-        })?
-    };
     let grid = |cx: &mut AsyncApp| -> Result<bool> {
         handle.read_with(cx, |desk, cx| -> Result<_> {
             let pane = desk.pane().context("설계 탭 누락")?.read(cx);
@@ -561,7 +575,7 @@ pub(super) async fn sequences(handle: Handle, cx: &mut AsyncApp, out: &Path) -> 
     for (query, name) in [("격자 grid", "grid-search"), ("ㅈㅊㅁㅊ", "fit-search")] {
         shortcut(handle, cx, "ctrl-k")?;
         settle(handle, cx).await?;
-        type_query(query, cx)?;
+        type_query(handle, query, cx)?;
         settle(handle, cx).await?;
         click(handle, cx, "favorite-0")?;
         capture(handle, cx, out, name).await?;
@@ -573,7 +587,7 @@ pub(super) async fn sequences(handle: Handle, cx: &mut AsyncApp, out: &Path) -> 
     settle(handle, cx).await?;
     click(handle, cx, "end-recording")?;
     settle(handle, cx).await?;
-    type_query("격자 전환과 전체 맞춤", cx)?;
+    type_query(handle, "격자 전환과 전체 맞춤", cx)?;
     capture(handle, cx, out, "sequence-name").await?;
     click(handle, cx, "save-sequence")?;
     capture(handle, cx, out, "sequence-list").await?;
