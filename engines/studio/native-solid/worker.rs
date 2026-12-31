@@ -466,6 +466,32 @@ impl Design {
             })
     }
 
+    fn open_file(&mut self, q: &Value, name: &str, native: bool) -> Result<(Vec<u8>, Vec<u8>)> {
+        let mut fresh = Self::default();
+        fresh.session.execute("doc.open", &json!({"path":name}))?;
+        // A drawing file loads its linked design. The GPUI editor owns
+        // the model history, irrespective of any saved drawing focus.
+        fresh.session.model_focus = true;
+        let local = native && fresh.self_contained();
+        let mut keep = None;
+        if local
+            && q["display_cache"] == true
+            && let Some(entry) = display::Entry::new(&fresh.session, name)
+        {
+            if let Some(saved) = entry.load(&fresh.session) {
+                fresh.display = saved;
+            } else {
+                keep = Some(entry);
+            }
+        }
+        fresh.reusable = local
+            && q["reuse_pending"] == true
+            && (fresh.session.model.recomputed > 0 || keep.is_some());
+        let reply = fresh.open_state(false, keep.as_ref())?;
+        *self = fresh;
+        Ok(reply)
+    }
+
     fn handle(&mut self, q: &Value) -> Result<(Vec<u8>, Vec<u8>)> {
         let operation = field(q, "op")?;
         if operation == "finish-cache" {
@@ -528,30 +554,16 @@ impl Design {
             ) {
                 return Err("지원하지 않는 3D 파일 형식입니다.".into());
             }
-            let mut fresh = Self::default();
-            fresh.session.execute("doc.open", &json!({"path":name}))?;
-            // A drawing file loads its linked design. The GPUI editor owns
-            // the model history, irrespective of any saved drawing focus.
-            fresh.session.model_focus = true;
-            let local = matches!(ext.as_str(), "sc" | "scprt" | "scasm" | "solidcraft")
-                && fresh.self_contained();
-            let mut keep = None;
-            if local
-                && q["display_cache"] == true
-                && let Some(entry) = display::Entry::new(&fresh.session, name)
-            {
-                if let Some(saved) = entry.load(&fresh.session) {
-                    fresh.display = saved;
-                } else {
-                    keep = Some(entry);
-                }
-            }
-            fresh.reusable = local
-                && q["reuse_pending"] == true
-                && (fresh.session.model.recomputed > 0 || keep.is_some());
-            let reply = fresh.open_state(false, keep.as_ref())?;
-            *self = fresh;
-            return Ok(reply);
+            let native = matches!(ext.as_str(), "sc" | "scprt" | "scasm" | "solidcraft");
+            // Only a private initial history can overlap drawing. The helper
+            // finishes before the caller can issue an edit or undo command.
+            return if native {
+                solidcraft_engine::doc::Model::with_parallel_undo(|| {
+                    self.open_file(q, name, native)
+                })
+            } else {
+                self.open_file(q, name, native)
+            };
         }
         if operation == "state" {
             return self.state();

@@ -167,6 +167,33 @@ mesh sizes, selection framing and exact volume after a project round trip.
 The exchange test writes each export into the same kind of temporary file
 the GPUI host uses, reopens each model, and checks the OBJ material link.
 
+### First open with no saved model
+
+SolidCraft ordinarily builds independent components in parallel. Moving
+a body to another component disables that pass for the entire timeline.
+The [cold-open patch](cold-open.patch) can still build independent solids
+between transfers, including multiple solids owned by the same component.
+It considers up to 256 consecutive steps at a time on a fresh evaluation.
+A sketch stays with the operation that uses it. Cuts and joins on one
+named body stay in order.
+
+The timeline applies results in document order after checking their
+inputs, naming depth and body names. A simple sweep can reuse work only
+if the exact same two solved sketches were accepted and its new body
+name is free. A failed check leaves the step to the normal evaluator.
+Driven dimensions, captured poses and single-core runs keep their usual
+evaluation paths. On a native project open the worker can prepare the
+initial undo snapshots while drawing. It joins that work before replying.
+
+The worker check builds 260 solids, moves one to a component and cuts
+four holes. It checks world order, volume, the first edit, undo, redo
+and a fresh process reopening the unchanged file. For a large project,
+run `check.py` with `--roundtrip-design` and a new profile for each cold
+measurement. Check the recomputed feature count and the geometry.
+Use the GPUI design check for time to the first editable frame, including
+worker startup, transfer and display. Per-feature times overlap on
+parallel evaluations and cannot be added to measure this interval.
+
 ## Data and recovery
 
 Every request and reply starts with a little-endian 32-bit JSON length.

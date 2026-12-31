@@ -36,6 +36,7 @@ const nativePatches = [
   join(adapter, 'cache-digests.patch'),
   join(adapter, 'share-states.patch'),
   join(adapter, 'reopen.patch'),
+  join(adapter, 'cold-open.patch'),
   // QuickJS ships bindings for Windows MSVC and x64 GNU. LLVM-MinGW
   // derives its own bindings from the same pinned C headers.
   ...(triple.endsWith('-pc-windows-gnullvm') ? [join(adapter, 'quickjs-gnullvm.patch')] : []),

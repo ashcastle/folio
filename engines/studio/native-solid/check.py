@@ -190,6 +190,54 @@ def check_legacy_cache(binary, directory):
         call("finish-cache")
 
 
+def check_cold_history(binary, directory):
+    """Exercise a real transfer, named cuts and the first undo after a cold load."""
+    profile = directory / "cold-history"
+    profile.mkdir()
+    source = profile / "부품 이동.sc"
+    identity = [[float(i == j) for i in range(4)] for j in range(4)]
+    features = []
+    names = [f"Plate {i}" for i in range(260)]
+
+    def add(kind, **fields):
+        index = len(features) + 1
+        features.append(dict(id=index, name=f"Step{index}", suppressed=False, type=kind, **fields))
+
+    for i, name in enumerate(names):
+        if i == 130:
+            add("body_transfer", bodies=names[:1], component=1001, to=1001, transform=identity, **{"from": 0})
+        add("box", operation="new_body", body_names=[name], corner=[12 * i, 0, 0],
+            length="10", width="10", height="10")
+    for i in (0, 1, 130, 259):
+        add("cylinder", operation="cut", component=1001 if i == 0 else 0, participants=[names[i]],
+            base=[12 * i + 5, 5, -1], axis=[0, 0, 1], radius="1", height="12")
+    document = dict(format="solidcraft/101", name="Plates", units="mm", params=[], features=features,
+                    components=[dict(id=1001, name="Moved", parent=0)],
+                    occurrences=[dict(id=1002, name="Moved:1", component=1001, parent=0,
+                                      grounded=True, transform=identity)],
+                    next_id=1003, next_component_color_index=0)
+    original = json.dumps(document).encode()
+    source.write_bytes(original)
+    with worker(binary, profile, timeout=600) as (call, _):
+        first = call("open", path=source, progress=True)
+        require(first["recomputed"] == len(features) and not any(f["error"] for f in first["features"]),
+                "Incomplete cold history")
+        # The world state lists root bodies before the moved component.
+        require([b["name"] for b in first["bodies"]] == names[1:] + names[:1], "Incorrect component order")
+        expected = 1000 * len(names) - 40 * math.pi
+        require(math.isclose(measure(call), expected, abs_tol=0.01), "Incorrect volume after transfer and cuts")
+        edited = call("edit", "solid.move", bodies=[names[-1]], translate=[0, -23, 0],
+                      axis=[0, 0, 1], angle=0, copy=False)
+        require(edited.digest != first.digest, "First edit failed")
+        require(call("edit", "edit.undo").digest == first.digest, "Undo changed the initial display")
+        require(call("edit", "edit.redo").digest == edited.digest, "Redo changed the edited display")
+        call("finish-cache")
+    with worker(binary, profile, timeout=600) as (call, _):
+        again = call("open", path=source)
+        require(again["recomputed"] == 0 and again.digest == first.digest, "Reopen changed the initial model")
+    require(source.read_bytes() == original, "Cold load changed the source")
+
+
 def check_pending_reopen(binary, directory):
     """A close/reopen can reuse one untouched model, never stale or edited content."""
     profile = directory / "handoff"
@@ -441,6 +489,7 @@ def main():
                 print(json.dumps(dict(launch=i + 1, bodies=len(state["bodies"]), wall_ms=elapsed(start, state))), flush=True)
         check(binary, folder)
         check_legacy_cache(binary, folder)
+        check_cold_history(binary, folder)
         check_pending_reopen(binary, folder)
         check_display_cache(binary, folder)
         if args.roundtrip_design:

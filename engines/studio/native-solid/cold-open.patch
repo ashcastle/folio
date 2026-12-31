@@ -1,0 +1,978 @@
+diff --git a/crates/doc/src/eval.rs b/crates/doc/src/eval.rs
+--- a/crates/doc/src/eval.rs
++++ b/crates/doc/src/eval.rs
+@@ -2514,6 +2514,38 @@
+     }
+ }
+
++/// A large timeline generally appends bodies or changes them in place. A previous
++/// table is valid only for an identical sequence of names. Keep the original
++/// ordered multi-map for short states and for ambiguous names in damaged files.
++#[derive(Default)]
++struct StampSlots {
++    last: Option<Arc<ModelState>>,
++    slots: std::collections::HashMap<String, usize>,
++}
++
++impl StampSlots {
++    fn unique(&mut self, state: &Arc<ModelState>) -> Option<&std::collections::HashMap<String, usize>> {
++        if state.bodies.len() < 32 {
++            return None;
++        }
++        if let Some(last) = &self.last
++            && (last.bodies.len() > state.bodies.len()
++                || last.bodies.iter().zip(&state.bodies).any(|(a, b)| !Arc::ptr_eq(&a.data, &b.data) && a.name != b.name))
++        {
++            self.slots.clear();
++        }
++        for (i, b) in state.bodies.iter().enumerate().skip(self.slots.len()) {
++            if self.slots.insert(b.name.clone(), i).is_some() {
++                self.slots.clear();
++                self.last = None;
++                return None;
++            }
++        }
++        self.last = Some(state.clone());
++        Some(&self.slots)
++    }
++}
++
+ impl ModelState {
+     /// Measured values of every named driven sketch dimension solved up to this state (#14426).
+     pub fn driven_params(&self) -> BTreeMap<String, Value> {
+@@ -2768,7 +2800,7 @@
+     /// made or changed take that key, sketches it made a digest of their solved geometry (see
+     /// [`quantize`]); the rest keep theirs.
+     /// `f` must have gone through [`naming_feature`]: face naming reads no parameter values.
+-    fn stamp(&mut self, doc: &Document, before: &Arc<ModelState>, f: &Feature, key: u64, mats: Vec<Mat>) {
++    fn stamp(&mut self, doc: &Document, before: &Arc<ModelState>, f: &Feature, key: u64, mats: Vec<Mat>, slots: &mut StampSlots) {
+         let feature = f.id;
+         let depth = crate::naming::depth_after(before);
+         let origin = Arc::new(crate::naming::NamingOrigin { feature: f.clone(), before: before.clone(), depth, mats });
+@@ -2802,24 +2834,33 @@
+         // every earlier body for every body, after every feature. Chained, so a feature costs
+         // two allocations rather than one per body: the first place of each name, and from each
+         // place the next one with that name.
+-        let mut first: std::collections::HashMap<&str, usize> = std::collections::HashMap::with_capacity(before.bodies.len());
+-        let mut next = vec![usize::MAX; before.bodies.len()];
+-        for (i, old) in before.bodies.iter().enumerate().rev() {
+-            if let Some(later) = first.insert(old.name.as_str(), i)
+-                && let Some(slot) = next.get_mut(i)
+-            {
+-                *slot = later;
++        let unique = slots.unique(before);
++        let mut first = std::collections::HashMap::new();
++        let mut next = Vec::new();
++        if unique.is_none() {
++            first.reserve(before.bodies.len());
++            next.resize(before.bodies.len(), usize::MAX);
++            for (i, old) in before.bodies.iter().enumerate().rev() {
++                if let Some(later) = first.insert(old.name.as_str(), i)
++                    && let Some(slot) = next.get_mut(i)
++                {
++                    *slot = later;
++                }
+             }
+         }
+         let mut touched: Vec<String> = Vec::new();
+-        for b in &mut self.bodies {
+-            let start = first.get(b.name.as_str()).copied();
++        for (pos, b) in self.bodies.iter_mut().enumerate() {
++            let start = match unique {
++                Some(_) if before.bodies.get(pos).is_some_and(|old| Arc::ptr_eq(&old.data, &b.data)) => Some(pos),
++                Some(names) => names.get(&b.name).copied(),
++                None => first.get(b.name.as_str()).copied(),
++            };
+             // All assignments below copy metadata from the old body. Skip
+             // them only for a unique match with identical metadata. A fresh
+             // allocation, duplicate name, or missing byte count uses the
+             // normal provenance and stamping path.
+             if let Some(i) = start
+-                && next.get(i) == Some(&usize::MAX)
++                && (unique.is_some() || next.get(i) == Some(&usize::MAX))
+                 && let Some(old) = before.bodies.get(i)
+                 && Arc::ptr_eq(&b.data, &old.data)
+                 && old.bytes > 0
+@@ -4529,7 +4570,79 @@
+     sequence: usize,
+ }
+
++// Precisely one initial, private undo batch may overlap a native file open.
++// Geometry and validation stay on the normal evaluation path. Other callers
++// (including live edits and later evaluations of the same model) publish inline.
++type UndoWork = Box<dyn FnOnce() + Send>;
++type UndoSender = std::sync::mpsc::SyncSender<UndoWork>;
++thread_local! {
++    static OPEN_UNDO: std::cell::Cell<Option<UndoSender>> = const { std::cell::Cell::new(None) };
++}
++
++impl Model {
++    /// Allow the initial undo snapshots to be prepared while `open` constructs
++    /// its display buffers. The scope joins before the first reply, so a
++    /// subsequent command cannot race a partially published undo history.
++    pub fn with_parallel_undo<R>(open: impl FnOnce() -> R) -> R {
++        if parallel::available_cores() < 2 {
++            return open();
++        }
++        struct Restore(Option<UndoSender>);
++        impl Drop for Restore {
++            fn drop(&mut self) {
++                OPEN_UNDO.set(self.0.take());
++            }
++        }
++        std::thread::scope(|scope| {
++            let (send, receive) = std::sync::mpsc::sync_channel::<UndoWork>(1);
++            let thread = std::thread::Builder::new().name("folio-undo".into()).stack_size(8 << 20);
++            if thread
++                .spawn_scoped(scope, move || {
++                    if let Ok(work) = receive.recv() {
++                        work();
++                    }
++                })
++                .is_err()
++            {
++                return open();
++            }
++            // Drop the unused sender even on an error, a cache hit or a panic.
++            let _restore = Restore(OPEN_UNDO.replace(Some(send)));
++            open()
++        })
++    }
++}
++
+ impl InitialStates {
++    fn publish_on_open(self: Box<Self>, cache: &Arc<std::sync::Mutex<EvalCache>>, settled: bool) {
++        if settled
++            && self.store.map.len() >= 256
++            && let Some(send) = OPEN_UNDO.take()
++        {
++            let cache = Arc::clone(cache);
++            let carried = crate::worker_scope::capture();
++            let progress = crate::progress::current();
++            let rigor = kernel::rigor::rigor();
++            let work = Box::new(move || {
++                let _ = crate::worker_scope::within(&carried, || {
++                    crate::progress::watch_nested(progress, || kernel::with_rigor(rigor, || self.publish(&cache)));
++                });
++                // The session may have accounted for its live meshes during
++                // publication. Charge any display units admitted since then.
++                if let Ok(mut cache) = cache.lock()
++                    && let Some(held) = cache.display_held.take()
++                {
++                    cache.charge_display(held, Vec::new());
++                }
++            });
++            if let Err(unsent) = send.send(work) {
++                (unsent.0)();
++            }
++        } else {
++            self.publish(cache);
++        }
++    }
++
+     fn new(budget: usize) -> Self {
+         Self { store: Store::new(budget), sequence: 0 }
+     }
+@@ -11867,14 +11980,14 @@
+ /// (the copy a capture position steps), it searches that document's timeline.
+ pub(crate) struct FeatureComponents<'a> {
+     doc: &'a Document,
+-    map: std::cell::OnceCell<std::collections::HashMap<u64, u64>>,
++    map: std::sync::OnceLock<std::collections::HashMap<u64, u64>>,
+     /// `doc`'s body offsets as JSON, written the first time a feature's digest reads them.
+-    offsets: std::cell::OnceCell<String>,
++    offsets: std::sync::OnceLock<String>,
+ }
+
+ impl<'a> FeatureComponents<'a> {
+     pub(crate) fn new(doc: &'a Document) -> Self {
+-        FeatureComponents { doc, map: std::cell::OnceCell::new(), offsets: std::cell::OnceCell::new() }
++        FeatureComponents { doc, map: std::sync::OnceLock::new(), offsets: std::sync::OnceLock::new() }
+     }
+
+     /// Hashes `doc`'s body offsets written as JSON, the bytes [`placement_digest`] has always
+@@ -13145,32 +13258,53 @@
+             prefetch_limit,
+             watched.cancelled(),
+         );
+-        let prefetched = parallel::prefetch_components(
++        let inputs = parallel::ChainInputs {
+             doc,
+-            &base_vals,
+-            &base_perr,
++            vals: &base_vals,
++            param_errors: &base_perr,
++            empty: &self.empty,
++            frame_bodies: &self.frame_bodies,
++            cache: &self.cache,
++            constructions: &constructions,
++            component_digests: &component_digests,
++            components: &components,
++            envelopes: &envelopes,
++            prepared_imports: &prepared_imports,
++            validation,
++            heal,
++            ctx: base_ctx,
++            shared_ctx: base_shared_ctx,
++        };
++        let mut prefetched = parallel::prefetch_components(
++            &inputs,
++            &self.import_digests,
+             &self.results,
+             &subset_imports,
+-            &self.empty,
+-            &self.frame_bodies,
+-            &self.cache,
+-            &self.import_digests,
+-            &constructions,
+-            &component_digests,
+-            &envelopes,
+             carried.as_ref(),
+-            &prepared_imports,
+-            validation,
+-            heal,
+-            base_ctx,
+             previous_context,
+-            base_shared_ctx,
+             self.no_cache,
+             // With driven dimensions, only the features before the first sketch that owns one:
+             // each of them reads the values `base_vals` holds, as no driven dimension is yet.
+             driven_meta.iter().map(|d| d.feature_index).fold(prefetch_limit, usize::min),
+             watched.cancelled(),
+         );
++        // A live edit may already have the results it needs. Only a fresh
++        // evaluation with fixed parameters and no pose changes plans by body.
++        let cold_bodies = !self.no_cache
++            && self.results.is_empty()
++            && self.preview == PreviewRigor::Off
++            && !has_driven
++            && carried.is_none()
++            && prefetched.is_empty()
++            && prefetch_limit >= 64
++            && !doc.has_capture_position_timeline()
++            && parallel::available_cores() > 1
++            && {
++                let mut ids = std::collections::HashSet::with_capacity(prefetch_limit);
++                doc.features.iter().take(prefetch_limit).all(|f| ids.insert(f.id))
++            };
++        let mut slots = StampSlots::default();
++        let mut window_end = 0;
+         let mut poses = std::collections::HashMap::new();
+         let mut component_keys = std::collections::HashMap::with_capacity(doc.features.len());
+         // Pose-only features evaluated again for a pose change alone: their new bodies, which
+@@ -13743,12 +13877,33 @@
+                     .as_ref()
+                     .filter(|_| !self.no_cache && checks.refused_at(i).is_none() && param_names(f).iter().all(|n| !perr.contains_key(n)));
+                 let relative = reads.and(key.relative);
+-                let prefetched_use = if reused.is_none() {
+-                    relative.and_then(|k| prefetched.get(f.id, k)).and_then(|p| state.with_relative(&p.cached.state, f.id).map(|next| (next, p)))
++                if cold_bodies
++                    && i >= window_end
++                    && i < prefetch_limit
++                    && relative.is_some()
++                    && reused.is_none()
++                    && parallel::body_candidate(f)
++                    && !watched.cancelled()
++                {
++                    let (count, window) = parallel::prefetch_bodies(&inputs, &self.import_digests, &doc.features[i..prefetch_limit], &state);
++                    window_end = i + count;
++                    prefetched = window;
++                }
++                let prefetched_use = if reused.is_some() {
++                    None
++                } else if let Some(k) = relative {
++                    prefetched.get(f.id, k).and_then(|p| state.with_relative(&p.cached.state, f.id).map(|next| (next, p)))
++                } else if cold_bodies
++                    && matches!(f.kind, FeatureKind::Sweep { .. })
++                    && key.reads.is_none()
++                    && checks.refused_at(i).is_none()
++                    && param_names(f).iter().all(|n| !perr.contains_key(n))
++                {
++                    prefetched.sweep(&state, f)
+                 } else {
+                     None
+                 };
+-                if prefetched_use.is_some() {
++                if relative.is_some() && prefetched_use.is_some() {
+                     hit_relative = true;
+                 }
+                 // Each feature computed is a profiler span named after its kind, with its id and
+@@ -14114,7 +14269,7 @@
+                         };
+                         // A revolve axis origin that follows parameters names its faces from its values.
+                         let named = naming_feature(vals, f);
+-                        next.stamp(eval_doc, &state, &named, stamp_key, mats);
++                        next.stamp(eval_doc, &state, &named, stamp_key, mats, &mut slots);
+                         // Evaluated again only for what came before it (a mirror moved by a drag).
+                         if let Some(old) = self.results.get(i).filter(|old| old.id == f.id) {
+                             let made = old.state.bodies.iter().filter(|b| b.feature == f.id).map(|b| (b.name.as_str(), b));
+@@ -14309,7 +14464,7 @@
+             }
+         }
+         if let Some(initial) = checks.initial.take() {
+-            initial.publish(&self.cache);
++            initial.publish_on_open(&self.cache, !checks.running());
+         }
+         self.feature_checks = checks.running().then(|| overlap::Pending::new(checks));
+         let eligible = !has_capture && out.iter().all(|r| !r.skipped && !r.stale && !r.unkept && r.error.is_none());
+diff --git a/crates/doc/src/eval_parallel.rs b/crates/doc/src/eval_parallel.rs
+--- a/crates/doc/src/eval_parallel.rs
++++ b/crates/doc/src/eval_parallel.rs
+@@ -1,6 +1,6 @@
+ //! Deterministic multi-core pre-evaluation for cold multi-component and multi-import rebuilds.
+ //!
+-//! Two complementary waves run ahead of [`Model::evaluate`]'s sequential timeline loop when a
++//! Bounded waves run ahead of [`Model::evaluate`]'s sequential timeline loop when a
+ //! document has multiple cold independent items on desktop (`#[cfg(not(target_arch = "wasm32"))]`),
+ //! while the main timeline loop commits every feature in exact document order:
+ //!
+@@ -13,6 +13,8 @@
+ //!    under [`kernel::Validation::EachFeature`]. Any feature that fails, depends on another
+ //!    component, lacks pinned names, or cannot form a [`Relative`] change stops that component's
+ //!    speculative chain and falls back to exact inline evaluation in the sequential loop.
++//! 3. [`prefetch_bodies`]: if no component chain ran, independent solids can still be built in
++//!    parallel between transfers. Only one window of changes is retained at a time.
+
+ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+ use std::hash::{Hash, Hasher};
+@@ -53,6 +55,7 @@
+ /// the sequential timeline via [`ModelState::with_relative`].
+ pub(super) struct PrefetchedChange {
+     pub(super) cached: CachedEval<Change>,
++    sweep: Option<[Arc<super::SolvedSketch>; 2]>,
+     #[cfg(test)]
+     pub(super) counts: cost_tests::Counts,
+ }
+@@ -60,12 +63,47 @@
+ /// Pre-evaluated independent component feature changes, keyed by `(feature_id, relative_key)`.
+ #[derive(Default)]
+ pub(super) struct PrefetchedComponents {
+-    by_key: HashMap<(u64, u64), PrefetchedChange>,
++    by_key: HashMap<(u64, Option<u64>), PrefetchedChange>,
+ }
+
+ impl PrefetchedComponents {
++    pub(super) fn is_empty(&self) -> bool {
++        self.by_key.is_empty()
++    }
++
+     pub(super) fn get(&self, feature: u64, relative_key: u64) -> Option<&PrefetchedChange> {
+-        self.by_key.get(&(feature, relative_key))
++        self.by_key.get(&(feature, Some(relative_key)))
++    }
++
++    /// A path-only sweep has no cross-evaluation relative key. Use it
++    /// once, only on the two very same solved sketches (not equal names
++    /// or quantized values). Stamp the result on the real state with the
++    /// whole-state key and never put a synthetic key in the model cache.
++    pub(super) fn sweep(&self, before: &ModelState, f: &Feature) -> Option<(ModelState, &PrefetchedChange)> {
++        let entry = self.by_key.get(&(f.id, None))?;
++        let pair = entry.sweep.as_ref()?;
++        let ids = sweep_sketches(f)?;
++        for (id, wanted) in ids.into_iter().zip(pair) {
++            let mut matches = before.sketches.iter().filter(|s| s.feature == id);
++            if !Arc::ptr_eq(matches.next()?, wanted) || matches.next().is_some() {
++                return None;
++            }
++        }
++        let Change::Model(change) = &entry.cached.state else { return None };
++        let Some((super::Changed::Made(made), kept)) = change.bodies.split_last() else { return None };
++        if !kept.iter().enumerate().all(|(i, c)| matches!(c, super::Changed::Kept(k) if *k == i)) {
++            return None;
++        }
++        if !before.surface_sheets.is_empty() || f.body_names.first()? != &made.name || before.body(&made.name).is_some() {
++            return None;
++        }
++        let mut bodies = Vec::with_capacity(before.bodies.len() + 1);
++        bodies.extend(before.bodies.iter().cloned().map(|mut b| {
++            b.made = crate::lineage::Made::Before;
++            b
++        }));
++        bodies.push((**made).clone());
++        Some((before.with_changed_bodies(change, f.id, bodies, before.body_counter), entry))
+     }
+ }
+
+@@ -318,11 +356,32 @@
+
+ struct ComponentStep<'a> {
+     feature: &'a Feature,
+-    reserved: BTreeSet<String>,
++    reserved: std::borrow::Cow<'a, BTreeSet<String>>,
+ }
+
+ struct ComponentChain<'a> {
+     steps: Vec<ComponentStep<'a>>,
++    bodies: Vec<super::ModelBody>,
++}
++
++/// The inputs shared by the component and body planners for one evaluation.
++/// Import digests are passed separately because an import can update them.
++pub(super) struct ChainInputs<'a> {
++    pub(super) doc: &'a Document,
++    pub(super) vals: &'a BTreeMap<String, Value>,
++    pub(super) param_errors: &'a BTreeMap<String, String>,
++    pub(super) empty: &'a Arc<ModelState>,
++    pub(super) frame_bodies: &'a Arc<Mutex<FrameBodies>>,
++    pub(super) cache: &'a Mutex<EvalCache>,
++    pub(super) constructions: &'a [usize],
++    pub(super) component_digests: &'a ComponentDigests,
++    pub(super) components: &'a super::FeatureComponents<'a>,
++    pub(super) envelopes: &'a HashSet<u64>,
++    pub(super) prepared_imports: &'a PreparedImports,
++    pub(super) validation: kernel::Validation,
++    pub(super) heal: bool,
++    pub(super) ctx: u64,
++    pub(super) shared_ctx: u64,
+ }
+
+ /// Pre-evaluate independent per-component parametric feature chains in parallel during a cold
+@@ -335,29 +394,17 @@
+ /// fails, fails SMLib validation, or cannot form a [`Relative`] change.
+ #[allow(clippy::too_many_arguments)]
+ pub(super) fn prefetch_components(
+-    doc: &Document,
+-    vals: &BTreeMap<String, Value>,
+-    param_errors: &BTreeMap<String, String>,
++    inputs: &ChainInputs<'_>,
++    import_digests: &ImportDigests,
+     prev_results: &[FeatureResult],
+     subset_imports: &BTreeSet<u64>,
+-    empty: &Arc<ModelState>,
+-    frame_bodies: &Arc<Mutex<FrameBodies>>,
+-    cache: &Mutex<EvalCache>,
+-    import_digests: &ImportDigests,
+-    constructions: &[usize],
+-    component_digests: &ComponentDigests,
+-    envelopes: &HashSet<u64>,
+     carried: Option<&overlap::Carried>,
+-    prepared_imports: &PreparedImports,
+-    validation: kernel::Validation,
+-    heal: bool,
+-    ctx: u64,
+     previous_context: u64,
+-    shared_ctx: u64,
+     no_cache: bool,
+     limit: usize,
+     cancelled: bool,
+ ) -> PrefetchedComponents {
++    let ChainInputs { doc, ctx, component_digests, .. } = *inputs;
+     if no_cache || cancelled || limit == 0 || doc.components.len() <= 1 {
+         return PrefetchedComponents::default();
+     }
+@@ -431,13 +478,140 @@
+             blocked_components.insert(f.component);
+             continue;
+         }
+-        by_comp.entry(f.component).or_default().push(ComponentStep { feature: f, reserved: reserved.clone() });
++        by_comp.entry(f.component).or_default().push(ComponentStep { feature: f, reserved: std::borrow::Cow::Owned(reserved.clone()) });
+     }
+     let chains: Vec<ComponentChain<'_>> = by_comp
+         .into_values()
+         .filter(|steps| steps.iter().any(|s| !matches!(s.feature.kind, FeatureKind::Import { .. })))
+-        .map(|steps| ComponentChain { steps })
++        .map(|steps| ComponentChain { steps, bodies: Vec::new() })
+         .collect();
++    run_chains(inputs, import_digests, &chains, cores)
++}
++
++// Only a new body following curves of one sketch, with no model edges,
++// cross-sketch segments, rails, other targets or generated body number.
++fn sweep_sketches(f: &Feature) -> Option<[u64; 2]> {
++    let FeatureKind::Sweep {
++        sketch,
++        path_sketch,
++        path,
++        path_body: None,
++        path_edges,
++        rails,
++        operation: super::Operation::NewBody,
++        targets,
++        target_features,
++        ..
++    } = &f.kind
++    else {
++        return None;
++    };
++    let [name] = f.body_names.as_slice() else { return None };
++    if name.trim().is_empty()
++        || crate::is_counted_body_name(name)
++        || path_sketch == sketch
++        || !f.participants.is_empty()
++        || !targets.is_empty()
++        || !target_features.is_empty()
++        || !path_edges.is_empty()
++        || !rails.is_empty()
++        || !f.face_names.is_empty()
++        || !f.edge_names.is_empty()
++        || !f.edge_refs.is_empty()
++        || !path.iter().all(|entry| matches!(entry, crate::PathEntry::OfPathSketch(_)))
++    {
++        return None;
++    }
++    Some([path_sketch.0, sketch.0])
++}
++
++pub(super) fn body_candidate(f: &Feature) -> bool {
++    matches!(f.kind, FeatureKind::Sketch { .. } | FeatureKind::Extrude { .. } | FeatureKind::Revolve { .. })
++        || super::numeric_tool(&f.kind)
++        || sweep_sketches(f).is_some()
++}
++
++/// A single component can contain many unrelated solids. Keep consecutive
++/// operations on one named body in order. A transfer, a suppressed feature
++/// or any unsupported step ends the window, so the next one starts from the
++/// actual timeline with its current owners, placements and reserved names.
++pub(super) fn prefetch_bodies(
++    inputs: &ChainInputs<'_>,
++    import_digests: &ImportDigests,
++    remaining: &[Feature],
++    before: &ModelState,
++) -> (usize, PrefetchedComponents) {
++    // Enough independent work to distribute across cores, while bounding
++    // speculative solids and time before progress reaches the next group.
++    const WINDOW: usize = 256;
++    let count = remaining.iter().take(WINDOW).take_while(|f| !f.suppressed && body_candidate(f)).count();
++    if count < 4 {
++        return (count, PrefetchedComponents::default());
++    }
++    let features = &remaining[..count];
++    let mut groups: HashMap<String, usize> = HashMap::new();
++    let mut sketches = HashMap::new();
++    let mut chains: Vec<ComponentChain<'_>> = Vec::new();
++    // The naming mode depends on the deepest preceding body, even for a
++    // sketch. Carry one witness past the depth limit. A window crossing
++    // that limit can miss an entry, which the timeline then builds normally.
++    let deep = before.bodies.iter().find(|b| b.names.depth().is_some_and(|d| d >= crate::naming::MAX_DEPTH - 1));
++    let step = |feature| ComponentStep { feature, reserved: std::borrow::Cow::Borrowed(&before.reserved_body_names) };
++    for f in features {
++        if matches!(f.kind, FeatureKind::Sketch { .. }) {
++            sketches.insert(f.id, f);
++            continue;
++        }
++        if let Some([path, profile]) = sweep_sketches(f) {
++            if let (Some(a), Some(b)) = (sketches.remove(&path), sketches.remove(&profile))
++                && a.component == f.component
++                && b.component == f.component
++            {
++                chains.push(ComponentChain { steps: vec![step(a), step(b), step(f)], bodies: deep.cloned().into_iter().collect() });
++            }
++            continue;
++        }
++        if !relative_chain_candidate(&f.kind) {
++            continue;
++        }
++        let (op, named) = super::feature_op(f);
++        let targets = if named.is_empty() { &f.participants } else { &named };
++        let (name, create) = match (op, targets.as_slice(), f.body_names.as_slice()) {
++            (super::Operation::NewBody, [], [name]) if !name.trim().is_empty() => (name.as_str(), true),
++            (super::Operation::Cut | super::Operation::Join, [name], _) if name != "*" => (name.as_str(), false),
++            _ => continue,
++        };
++        let i = match groups.get(name) {
++            Some(&i) if !create => i,
++            Some(_) => continue,
++            None => {
++                let mut bodies = Vec::new();
++                if !create {
++                    let Some(seed) = before.bodies.iter().find(|b| b.name == name) else { continue };
++                    bodies.push(seed.clone());
++                }
++                if let Some(deep) = deep.filter(|b| b.name != name) {
++                    bodies.push(deep.clone());
++                }
++                let i = chains.len();
++                groups.insert(name.to_owned(), i);
++                chains.push(ComponentChain { steps: Vec::new(), bodies });
++                i
++            }
++        };
++        let steps = &mut chains[i].steps;
++        if let FeatureKind::Extrude { sketch, .. } | FeatureKind::Revolve { sketch, .. } = &f.kind {
++            let Some(s) = sketches.remove(&sketch.0) else { continue };
++            steps.push(step(s));
++        }
++        steps.push(step(f));
++    }
++    chains.retain(|c| !c.steps.is_empty());
++    chains.sort_by_key(|chain| std::cmp::Reverse(chain.steps.len()));
++    (count, run_chains(inputs, import_digests, &chains, available_cores()))
++}
++
++fn run_chains(inputs: &ChainInputs<'_>, import_digests: &ImportDigests, chains: &[ComponentChain<'_>], cores: usize) -> PrefetchedComponents {
+     if chains.len() < 2 {
+         return PrefetchedComponents::default();
+     }
+@@ -448,33 +622,14 @@
+     let carried = crate::worker_scope::capture();
+     let run_chain = |chain: &ComponentChain<'_>| {
+         crate::worker_scope::within(&carried, || {
+-            crate::progress::watch_nested(progress.clone(), || {
+-                eval_component_chain(
+-                    doc,
+-                    vals,
+-                    param_errors,
+-                    empty,
+-                    frame_bodies,
+-                    cache,
+-                    import_digests,
+-                    constructions,
+-                    component_digests,
+-                    envelopes,
+-                    prepared_imports,
+-                    validation,
+-                    heal,
+-                    ctx,
+-                    shared_ctx,
+-                    chain,
+-                )
+-            })
++            crate::progress::watch_nested(progress.clone(), || eval_component_chain(inputs, import_digests, chain))
+         })
+     };
+     #[cfg(not(test))]
+-    let results = kernel::map_on_threads(&chains, outer, run_chain);
++    let results = kernel::map_on_threads(chains, outer, run_chain);
+     // The imports a chain read on its worker, counted on this thread.
+     #[cfg(test)]
+-    let results: Vec<_> = kernel::map_on_threads(&chains, outer, |chain| {
++    let results: Vec<_> = kernel::map_on_threads(chains, outer, |chain| {
+         let (entries, work) = cost_tests::measure(|| run_chain(chain));
+         (entries, work.imports_read)
+     })
+@@ -497,28 +652,31 @@
+     PrefetchedComponents { by_key }
+ }
+
+-#[allow(clippy::too_many_arguments)]
+ fn eval_component_chain(
+-    doc: &Document,
+-    vals: &BTreeMap<String, Value>,
+-    param_errors: &BTreeMap<String, String>,
+-    empty: &Arc<ModelState>,
+-    frame_bodies: &Arc<Mutex<FrameBodies>>,
+-    cache: &Mutex<EvalCache>,
++    inputs: &ChainInputs<'_>,
+     import_digests: &ImportDigests,
+-    constructions: &[usize],
+-    component_digests: &ComponentDigests,
+-    envelopes: &HashSet<u64>,
+-    prepared_imports: &PreparedImports,
+-    validation: kernel::Validation,
+-    heal: bool,
+-    ctx: u64,
+-    shared_ctx: u64,
+     chain: &ComponentChain<'_>,
+-) -> Vec<((u64, u64), PrefetchedChange)> {
++) -> Vec<((u64, Option<u64>), PrefetchedChange)> {
++    let ChainInputs {
++        doc,
++        vals,
++        param_errors,
++        empty,
++        frame_bodies,
++        cache,
++        constructions,
++        component_digests,
++        components,
++        envelopes,
++        prepared_imports,
++        validation,
++        heal,
++        ctx,
++        shared_ctx,
++    } = *inputs;
+     let mut emitted = Vec::new();
+     let feature_component = &component_digests.feature_component;
+-    let mut state = Arc::new(ModelState { reserved_body_names: doc.reserved_body_names.clone(), ..(**empty).clone() });
++    let mut state = Arc::new(ModelState { bodies: chain.bodies.clone(), reserved_body_names: doc.reserved_body_names.clone(), ..(**empty).clone() });
+     // The model as it was before each feature ran (by feature id), for the features a pattern
+     // copies: a copy of a source whose own result changed the model it is built against is built
+     // where the source was built (see `replay`).
+@@ -531,33 +689,39 @@
+         if param_names(f).iter().any(|n| param_errors.contains_key(n)) {
+             break;
+         }
+-        if state.reserved_body_names != step.reserved {
++        if state.reserved_body_names != *step.reserved {
+             Arc::make_mut(&mut state).reserved_body_names.clone_from(&step.reserved);
+         }
+         // The model as it was before this feature ran: a pattern that copies this feature builds
+         // the copy where the feature was built, when the model it is built against no longer
+         // holds what the feature was built from (see `replay`).
+         before_states.insert(f.id, state.clone());
+-        let key = EvalKey::new(doc, vals, f, 0, ctx, shared_ctx, &state, import_digests, constructions, component_digests);
+-        let Some((reads_key, read)) = key.reads.as_ref() else {
+-            break;
+-        };
+-        if !read.import && key.relative.is_none() {
+-            break;
+-        }
++        let key = EvalKey::with_components(doc, vals, f, 0, ctx, shared_ctx, &state, import_digests, constructions, component_digests, components);
++        let sweep = sweep_sketches(f).and_then(|[a, b]| {
++            let get = |id| state.sketches.iter().find(|s| s.feature == id).cloned();
++            Some([get(a)?, get(b)?])
++        });
++        // A sweep is the last step on its worker. Its two exact sketch
++        // references replace the normal cache lookup for this one pass.
++        let empty_read = super::Reads::default();
++        let (reads_key, read) = match &key.reads {
++            Some((k, read)) if read.import || key.relative.is_some() => (*k, read),
++            None if sweep.is_some() => (0, &empty_read),
++            _ => break,
++        };
+         // If `cache` already holds a reusable change for this step, advance our isolated state
+         // without recomputing or perturbing `EvalCache::hits` so later cold steps in the same
+         // component can still run in parallel.
+         let cached_change = if read.import {
+             // An import's change is held for its feature ([`EvalCache::imports`]).
+-            cache.lock().ok().and_then(|m| m.peek_change(*reads_key).cloned())
++            cache.lock().ok().and_then(|m| m.peek_change(reads_key).cloned())
+         } else {
+             key.relative.and_then(|k| cache.lock().ok().and_then(|m| m.changes.map.get(&k).map(|s| s.value.clone())))
+         };
+         if let Some(c) = cached_change {
+             let replayed = if read.import { state.with_change(&c.state, f.id) } else { state.with_relative(&c.state, f.id) };
+             let Some(mut next) = replayed else { break };
+-            let stamp_key = if read.import { *reads_key } else { key.relative.unwrap_or(*reads_key) };
++            let stamp_key = if read.import { reads_key } else { key.relative.unwrap_or(reads_key) };
+             stamp_local(doc, vals, &state, &mut next, f, stamp_key, envelopes, feature_component);
+             state = Arc::new(next);
+             continue;
+@@ -566,7 +730,6 @@
+             break;
+         };
+         let mut next = (*state).clone();
+-        next.reserved_body_names.clone_from(&step.reserved);
+         next.frame_bodies = Arc::downgrade(frame_bodies);
+         next.fingerprint_texts = Arc::downgrade(&import_digests.texts);
+         for b in &mut next.bodies {
+@@ -651,16 +814,13 @@
+             // Stage 1 already decoded the import payload; advance local state so subsequent
+             // parametric features in this component can pre-evaluate, and let the main loop apply
+             // the import itself in microseconds.
+-            stamp_local(doc, vals, &state, &mut next, f, *reads_key, envelopes, feature_component);
++            stamp_local(doc, vals, &state, &mut next, f, reads_key, envelopes, feature_component);
+             state = Arc::new(next);
+             continue;
+         }
+-        if change.relative().is_none() {
++        if change.relative().is_none() && sweep.is_none() {
+             break;
+         }
+-        let Some(rel_key) = key.relative else {
+-            break;
+-        };
+         let results = Some(kernel::result_versions::take_used());
+         let cached = CachedEval {
+             error: None,
+@@ -676,13 +836,15 @@
+             results,
+         };
+         emitted.push((
+-            (f.id, rel_key),
++            (f.id, key.relative),
+             PrefetchedChange {
+                 cached,
++                sweep,
+                 #[cfg(test)]
+                 counts,
+             },
+         ));
++        let Some(rel_key) = key.relative else { break };
+         stamp_local(doc, vals, &state, &mut next, f, rel_key, envelopes, feature_component);
+         state = Arc::new(next);
+     }
+@@ -711,7 +873,7 @@
+         _ => mats,
+     };
+     let named = naming_feature(vals, f);
+-    next.stamp(doc, before, &named, stamp_key, mats);
++    next.stamp(doc, before, &named, stamp_key, mats, &mut super::StampSlots::default());
+     for b in &mut next.bodies {
+         b.stamp_membership(doc, feature_component, envelopes.contains(&b.feature));
+     }
+@@ -1124,4 +1286,182 @@
+         assert!(parallel.results.iter().all(|r| r.error.is_none()), "{:?}", parallel.results.iter().find(|r| r.error.is_some()));
+         assert_eq!(eval_snapshot(&parallel), eval_snapshot(&sequential));
+     }
+-}
++
++    #[test]
++    fn folio_drill_groups_across_transfer_match_the_sequential_history() {
++        let mut doc = Document::new("Transfer between groups");
++        let target = doc.add_component(Some("Holder"), 0).unwrap();
++        for k in 0..17 {
++            drilled_block(&mut doc, 0, k as f64 * 40.0, k);
++        }
++        let transfer = doc
++            .add_feature(FeatureKind::BodyTransfer { bodies: vec![BodyName("Block0".into())], from: 0, to: target, transform: crate::IDENTITY }, None)
++            .unwrap();
++        doc.feature_mut(transfer).unwrap().component = target;
++        for k in 17..34 {
++            drilled_block(&mut doc, target, k as f64 * 40.0, k);
++        }
++        let mut parallel = Model::new();
++        let work = cost_tests::counted(|| with_cores(4, || parallel.evaluate(&doc)));
++        assert!(work.prefetched_taken >= 34, "both groups should run ahead: {:?}", work.prefetched_taken);
++        assert!(parallel.results.iter().all(|r| r.error.is_none()));
++        let mut serial = Model::new();
++        without_parallel(|| serial.evaluate(&doc));
++        assert_eq!(eval_snapshot(&parallel), eval_snapshot(&serial));
++        assert_eq!(parallel.state().body("Block0").unwrap().component, target);
++        let edit = &mut doc.features[0];
++        let FeatureKind::Box { length, .. } = &mut edit.kind else { unreachable!() };
++        *length = "22".into();
++        let edit = cost_tests::counted(|| with_cores(4, || parallel.evaluate(&doc)));
++        assert_eq!(edit.prefetched_taken, 0);
++        without_parallel(|| serial.evaluate(&doc));
++        assert_eq!(eval_snapshot(&parallel), eval_snapshot(&serial));
++    }
++
++    #[test]
++    fn folio_cold_sweep_requires_the_original_solved_inputs_and_free_name() {
++        use cad_values::Vec2;
++        let mut doc = Document::new("Plain sweep");
++        let mut line = solidcraft_sketch::Sketch::new();
++        let a = line.add_point(Vec2::ZERO, None).unwrap();
++        let b = line.add_point(Vec2::new(0., -20.), None).unwrap();
++        line.add_line_pts(a, b, Some("route")).unwrap();
++        let path = doc.add_feature(FeatureKind::Sketch { plane: crate::PlaneRef::Origin { name: "XZ".into() }, sketch: line }, None).unwrap();
++        let mut profile = solidcraft_sketch::Sketch::new();
++        profile.add_circle(Vec2::ZERO, 2., None, Some("circle")).unwrap();
++        let profile = doc.add_feature(FeatureKind::Sketch { plane: crate::PlaneRef::Origin { name: "XY".into() }, sketch: profile }, None).unwrap();
++        let id = doc
++            .add_feature(
++                FeatureKind::Sweep {
++                    sketch: crate::SketchId(profile),
++                    path_sketch: crate::SketchId(path),
++                    profiles: crate::ProfileSel::All,
++                    path: vec![crate::PathEntry::OfPathSketch("route".into())],
++                    path_body: None,
++                    path_edges: vec![],
++                    orientation: crate::SweepOrientation::Perpendicular,
++                    twist: None,
++                    scale: None,
++                    rails: vec![],
++                    rail_fit: crate::RailFit::Scale,
++                    operation: Operation::NewBody,
++                    targets: vec![],
++                    target_features: vec![],
++                    whole_curves: false,
++                },
++                None,
++            )
++            .unwrap();
++        doc.feature_mut(id).unwrap().body_names = vec!["Free".into()];
++        for k in 0..32 {
++            drilled_block(&mut doc, 0, 40. + k as f64 * 40., k);
++        }
++        let mut parallel = Model::new();
++        let work = cost_tests::counted(|| with_cores(4, || parallel.evaluate(&doc)));
++        let mut serial = Model::new();
++        without_parallel(|| serial.evaluate(&doc));
++        assert_eq!(eval_snapshot(&parallel), eval_snapshot(&serial));
++        assert!(parallel.results.iter().all(|r| r.error.is_none()), "{:?}", parallel.results.iter().find_map(|r| r.error.as_deref()));
++        assert_eq!(work.prefetched_taken, doc.features.len(), "including both sketches and sweep");
++        // The ordinary name allocator handles the collision in the second timeline.
++        let mut edited = doc.clone();
++        edited.features.rotate_left(3);
++        edited.features[0].body_names = vec!["Free".into()];
++        edited.features[1].participants = vec!["Free".into()];
++        let mut parallel = Model::new();
++        let mut serial = Model::new();
++        with_cores(4, || parallel.evaluate(&edited));
++        without_parallel(|| serial.evaluate(&edited));
++        assert_eq!(eval_snapshot(&parallel), eval_snapshot(&serial));
++    }
++
++    #[test]
++    fn folio_body_prefetch_respects_cancellation_and_history_marker() {
++        let mut doc = Document::new("Limited rebuild");
++        for k in 0..36 {
++            drilled_block(&mut doc, 0, k as f64 * 40., k);
++        }
++        let mut cancelled = Model::new();
++        let stop = Arc::new(crate::progress::Progress::default());
++        stop.cancel();
++        let start = PREFETCHED.with(std::cell::Cell::get);
++        with_cores(4, || crate::progress::watch(stop, || cancelled.evaluate(&doc)));
++        assert!(cancelled.results.iter().all(|r| r.skipped));
++        assert!(cancelled.cache.lock().unwrap().is_empty());
++        assert_eq!(PREFETCHED.with(std::cell::Cell::get), start);
++        doc.marker = Some(64);
++        let mut parallel = Model::new();
++        with_cores(4, || parallel.evaluate(&doc));
++        let ahead = PREFETCHED.with(std::cell::Cell::get) - start;
++        assert!((32..=64).contains(&ahead));
++        assert!(parallel.results[64..].iter().all(|r| r.skipped));
++        let mut serial = Model::new();
++        without_parallel(|| serial.evaluate(&doc));
++        assert_eq!(eval_snapshot(&parallel), eval_snapshot(&serial));
++    }
++
++    #[test]
++    fn folio_stamp_slots_track_reorder_removal_rename_and_duplicate_names() {
++        let mut doc = Document::new("Slots");
++        for k in 0..34 {
++            drilled_block(&mut doc, 0, k as f64 * 40., k);
++        }
++        let mut model = Model::new();
++        without_parallel(|| model.evaluate(&doc));
++        let mut input = model.state().clone();
++        let mut slots = super::super::StampSlots::default();
++        assert_eq!(slots.unique(&input).unwrap()["Block3"], 3);
++        Arc::make_mut(&mut input).bodies.swap(3, 7);
++        assert_eq!(slots.unique(&input).unwrap()["Block3"], 7);
++        Arc::make_mut(&mut input).bodies.remove(0);
++        assert_eq!(slots.unique(&input).unwrap()["Block3"], 6);
++        Arc::make_mut(&mut input).bodies[6].name = "Block1".into();
++        assert!(slots.unique(&input).is_none());
++        Arc::make_mut(&mut input).bodies[6].name = "Renamed".into();
++        assert_eq!(slots.unique(&input).unwrap()["Renamed"], 6);
++    }
++
++    #[test]
++    fn folio_open_joins_private_undo_and_restores_the_callers_scope() {
++        let mut doc = Document::new("Large history");
++        for n in 0..260 {
++            let id = doc
++                .add_feature(
++                    FeatureKind::Box {
++                        corner: crate::point_expr(Vec3::new(n as f64 * 4., 0., 0.)),
++                        length: "2".into(),
++                        width: "2".into(),
++                        height: "2".into(),
++                        operation: Operation::NewBody,
++                        centred: false,
++                        turn: None,
++                    },
++                    None,
++                )
++                .unwrap();
++            doc.feature_mut(id).unwrap().body_names = vec![format!("Part-{n}")];
++        }
++        let mut model = Model::new();
++        with_cores(4, || {
++            Model::with_parallel_undo(|| {
++                Model::with_parallel_undo(|| {});
++                model.evaluate(&doc);
++                assert!(super::super::OPEN_UNDO.take().is_none(), "the initial batch was handed to the helper");
++            })
++        });
++        assert!(super::super::OPEN_UNDO.take().is_none());
++        assert_eq!(model.cache.lock().unwrap().states.map.len(), doc.features.len());
++        let expected = eval_snapshot(&model);
++        let original = doc.clone();
++        if let FeatureKind::Box { length, .. } = &mut doc.features[0].kind {
++            *length = "3".into();
++        }
++        model.evaluate(&doc);
++        model.evaluate(&original);
++        assert_eq!(model.last_recomputed, 0);
++        assert_eq!(model.last_restored, original.features.len());
++        let mut restored = eval_snapshot(&model);
++        restored.3 = expected.3;
++        assert_eq!(restored, expected);
++    }
++}
