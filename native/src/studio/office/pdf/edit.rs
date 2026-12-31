@@ -32,9 +32,41 @@ impl Pdf {
             Selection::Field(i, j) => {
                 Some(self.user_bounds(self.doc().form.get(*i)?.widgets.get(*j)?.rect))
             }
-            Selection::Line(_, _, r) | Selection::Insert(r) => Some(*r),
+            Selection::Picture(_, r, _) | Selection::Line(_, _, r) | Selection::Insert(r) => {
+                Some(*r)
+            }
             Selection::Text(_) => None,
         }
+    }
+    // Page-image indexes identify a particular drawing operation. Editing a
+    // placement must not replace the image resource shared by other pages.
+    pub(super) fn select_picture(&mut self, index: usize) {
+        self.selected = self.doc().page_images(self.page).get(index).map(|img| {
+            Selection::Picture(
+                index,
+                self.user_bounds(img.frame_rect().unwrap_or(img.rect)),
+                img.is_form,
+            )
+        });
+    }
+    pub(super) fn image_edit(&mut self, change: engine::ImageEdit) -> Result<()> {
+        let Some(Selection::Picture(index, _, grouped)) = self.selected else {
+            bail!("이미지를 선택하세요.")
+        };
+        let ungroup = matches!(change, engine::ImageEdit::Ungroup);
+        ensure!(
+            grouped == ungroup,
+            "그룹 안의 이미지는 먼저 그룹을 해제하세요."
+        );
+        self.apply(Edit::EditPageImage {
+            page: self.page,
+            index,
+            change,
+        })?;
+        if !ungroup {
+            self.select_picture(index);
+        }
+        Ok(())
     }
     pub(super) fn last_object(&mut self) {
         let n = self.objects().count();
@@ -294,6 +326,14 @@ impl Pdf {
             return Ok(());
         }
         match self.selected.clone() {
+            Some(Selection::Picture(_, _, false)) => {
+                let delta = [f64::from(b[0] - a[0]), f64::from(b[1] - a[1])];
+                let [dx, dy] = self
+                    .doc()
+                    .object_move_offset(self.page, delta)
+                    .map_err(anyhow::Error::msg)?;
+                self.image_edit(engine::ImageEdit::Transform([1., 0., 0., 1., dx, dy]))?;
+            }
             Some(Selection::Object(i)) => {
                 let original = self.object(i).context("개체를 선택하세요.")?;
                 let [x, y, r, t] = self.object_bounds(original.rect());
@@ -316,6 +356,27 @@ impl Pdf {
         Ok(())
     }
     pub(super) fn resize_selection(&mut self, axis: usize, dimension: f32) -> Result<()> {
+        if let Some(Selection::Picture(_, r, false)) = self.selected {
+            let mut scale = [1., 1.];
+            let side = r[axis + 2] - r[axis];
+            ensure!(side > 0., "이미지 크기를 확인하세요.");
+            let user_axis = if matches!(self.info().rotation, 90 | 270) {
+                1 - axis
+            } else {
+                axis
+            };
+            scale[user_axis] = f64::from(dimension / side);
+            let [sx, sy] = scale;
+            let [x, y] = self.info().view_to_user_f64(r[0].into(), r[1].into());
+            return self.image_edit(engine::ImageEdit::Transform([
+                sx,
+                0.,
+                0.,
+                sy,
+                x * (1. - sx),
+                y * (1. - sy),
+            ]));
+        }
         let Some(Selection::Object(i)) = self.selected else {
             bail!("개체를 선택하세요.")
         };
@@ -430,6 +491,36 @@ impl Pdf {
             };
         }
         let rect = self.info().view_rect_to_user(rect).map(f64::from);
+        if self.tool == Tool::Stamp {
+            match self.stamp {
+                Stamp::Stock(stamp) => self.add_comment(Shape::Stamp {
+                    rect,
+                    stamp,
+                    by: None,
+                })?,
+                Stamp::Custom(i) => {
+                    let file = self.stamps.get(i).context("인감을 선택하세요.")?.clone();
+                    self.apply(Edit::AddCustomStamp {
+                        page: self.page,
+                        rect,
+                        name: file.name.clone(),
+                        file,
+                        author: self.author.clone(),
+                        line: None,
+                    })?;
+                    self.selected = self
+                        .doc()
+                        .info
+                        .annotations
+                        .iter()
+                        .filter(|a| a.page == self.page && a.subtype == "Stamp")
+                        .max_by_key(|a| a.index)
+                        .map(|a| Selection::Comment(a.index));
+                }
+            }
+            self.tool = Tool::Select;
+            return Ok(());
+        }
         if matches!(self.tool, Tool::Field | Tool::Check) {
             let kind = if self.tool == Tool::Check {
                 NewField::CheckBox
@@ -563,6 +654,11 @@ impl Pdf {
     pub(super) fn delete_selection(&mut self) -> Result<()> {
         let page = self.page;
         let edit = match self.selected.clone() {
+            Some(Selection::Picture(index, _, false)) => Edit::EditPageImage {
+                page,
+                index,
+                change: engine::ImageEdit::Delete,
+            },
             Some(Selection::Object(index)) => Edit::DeleteContent { page, index },
             Some(Selection::Comment(index)) => Edit::DeleteAnnotation { page, index },
             Some(Selection::Field(i, widget)) => Edit::DeleteWidget {

@@ -1,4 +1,4 @@
-//! Shared orthographic preview for texture painting and procedural materials.
+//! Shared orthographic and perspective preview for texture painting and procedural materials.
 //! The same triangle rasterization supplies the visible UV/normal/tangent at
 //! every cursor location, so a brush never paints an occluded triangle.
 use super::*;
@@ -87,7 +87,7 @@ struct Frame {
 }
 
 impl Frame {
-    fn rasterize(mesh: &Mesh, edge: usize, orbit: Vec2, zoom: f32) -> Self {
+    fn rasterize(mesh: &Mesh, edge: usize, orbit: Vec2, zoom: f32, perspective: bool) -> Self {
         let mut hits = vec![Hit::default(); edge * edge];
         let mut depths = vec![f32::NEG_INFINITY; edge * edge];
         let (lo, hi) = mesh.bounds();
@@ -99,12 +99,15 @@ impl Frame {
             .fold(1e-15, f32::max)
             .sqrt();
         let scale = edge as f32 * 0.465 * zoom / extent;
+        let inv_distance = if perspective { 1. / (3. * extent) } else { 0. };
+        let weight = |z: f32| 1. / (1. - z * inv_distance);
         let rot = Mat3::from_rotation_x(orbit.y) * Mat3::from_rotation_y(orbit.x);
         let points: Vec<_> = mesh
             .positions
             .iter()
             .map(|p| {
                 let d = rot * (*p - center);
+                let scale = scale * weight(d.z);
                 Vec3::new(
                     d.x * scale + edge as f32 * 0.5,
                     -d.y * scale + edge as f32 * 0.5,
@@ -162,6 +165,15 @@ impl Frame {
                         if u.min(v).min(w) < -0.00001 {
                             continue;
                         }
+                        // Attributes, depth and picking all use the same
+                        // perspective-correct barycentric coordinates.
+                        let (u, v, w) = if perspective {
+                            let (i, j, k) = (u * weight(a.z), v * weight(b.z), w * weight(c.z));
+                            let inv = 1. / (i + j + k);
+                            (i * inv, j * inv, k * inv)
+                        } else {
+                            (u, v, w)
+                        };
                         let pos = y * edge + x;
                         let z = u * a.z + v * b.z + w * c.z;
                         if z <= depths[pos] {
@@ -316,6 +328,7 @@ pub(super) struct Viewer {
     orbit: Vec2,
     zoom: f32,
     angle: f32,
+    pub perspective: bool,
     pub rect: Rect,
 }
 
@@ -326,12 +339,50 @@ impl Default for Viewer {
             orbit: Vec2::new(-0.43, 0.24),
             zoom: 1.,
             angle: -0.68,
+            perspective: false,
             rect: [0.; 4],
         }
     }
 }
 
 impl Viewer {
+    pub fn degrees(&self) -> Point {
+        [
+            (-self.orbit.x.to_degrees() + 180.).rem_euclid(360.) - 180.,
+            self.orbit.y.to_degrees(),
+        ]
+    }
+    pub fn angles(&mut self, yaw: f32, pitch: f32) {
+        self.orbit = Vec2::new(-yaw, pitch);
+        self.invalidate();
+    }
+    pub fn camera(&self, mesh: &Mesh, name: String) -> texturecraft_core::Camera {
+        let (lo, hi) = mesh.bounds();
+        let center = lo.lerp(hi, 0.5);
+        let extent = mesh
+            .positions
+            .iter()
+            .map(|p| p.distance_squared(center))
+            .fold(1e-15, f32::max)
+            .sqrt();
+        texturecraft_core::Camera {
+            name,
+            target: center.to_array(),
+            yaw: -self.orbit.x,
+            pitch: self.orbit.y,
+            distance: 3. * extent,
+            fov: 2. * (1. / (3. * 0.93 * self.zoom)).atan().to_degrees(),
+            ortho: !self.perspective,
+            orientation: None,
+        }
+    }
+    pub fn recall(&mut self, camera: &texturecraft_core::Camera, mesh: &Mesh) {
+        let reference = self.camera(mesh, String::new());
+        let factor = (camera.fov.to_radians() * 0.5).tan();
+        self.zoom = (reference.distance / (camera.distance * 3. * 0.93 * factor)).clamp(0.25, 5.);
+        self.perspective = !camera.ortho;
+        self.angles(camera.yaw, camera.pitch);
+    }
     pub fn invalidate(&mut self) {
         self.frame = None;
     }
@@ -365,7 +416,13 @@ impl Viewer {
         self.rect = fit(rect, 1.);
         let edge = (self.rect[2].ceil() as usize).clamp(80, 768);
         if self.frame.as_ref().is_none_or(|f| f.edge != edge) {
-            self.frame = Some(Frame::rasterize(mesh, edge, self.orbit, self.zoom));
+            self.frame = Some(Frame::rasterize(
+                mesh,
+                edge,
+                self.orbit,
+                self.zoom,
+                self.perspective,
+            ));
         }
         if let Some(frame) = &mut self.frame {
             scene.image(self.rect, frame.draw(maps, revision, self.angle, normal_y));

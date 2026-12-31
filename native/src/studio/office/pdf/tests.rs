@@ -442,3 +442,157 @@ fn replacing_a_latin_source_line_with_hangul_edits_the_stream_once() -> Result<(
     );
     Ok(())
 }
+
+#[test]
+fn image_clip_survives_undo_and_pastes_as_pdf_artwork() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let png = dir.path().join("picture.png");
+    image::RgbaImage::from_pixel(64, 48, image::Rgba([20, 120, 190, 255])).save(&png)?;
+    let mut tab = Tab::open(None)?;
+    tab.event(Event::Files("image".into(), vec![png]))?;
+    let added = tab.revision();
+    action(&mut tab, "image-copy").context("copy inserted picture")?;
+    assert_eq!(tab.revision(), added);
+    tab.event(Event::Undo)?;
+    action(&mut tab, "image-paste")?;
+    let pdf = dir.path().join("picture.pdf");
+    tab.write(&pdf, "")?;
+    let mut tab = Tab::open(Some(&pdf))?;
+    action(&mut tab, "edit")?;
+    let p = tab.ready()?;
+    let images = p.doc().page_images(0);
+    assert_eq!(images.len(), 1);
+    let [x1, y1, x2, y2] = p.user_bounds(images[0].visible_rect.unwrap_or(images[0].rect));
+    let at = point(&mut tab, [(x1 + x2) / 2., (y1 + y2) / 2.])?;
+    tab.event(input(Phase::Down, at, 1))?;
+    tab.event(input(Phase::Up, at, 1))?;
+    action(&mut tab, "image-copy").context("copy reopened picture")?;
+    action(&mut tab, "image-paste")?;
+    assert_eq!(tab.ready()?.doc().page_images(0).len(), 2);
+    tab.event(Event::Undo)?;
+    assert_eq!(tab.ready()?.doc().page_images(0).len(), 1);
+    tab.event(Event::Redo)?;
+    assert_eq!(tab.ready()?.doc().page_images(0).len(), 2);
+    // Both pages reuse the same picture. Change only the top placement
+    // on the second page and verify persistent output, not just the overlay.
+    action(&mut tab, "duplicate")?;
+    let p = tab.ready()?;
+    let placements = p.doc().page_images(1);
+    let [x, y, r, b] = p.user_bounds(placements[1].rect);
+    let centre = [(x + r) / 2., (y + b) / 2.];
+    drag(&mut tab, centre, [centre[0] + 60., centre[1] + 20.])?;
+    let moved = tab.ready()?.doc().page_images(1);
+    assert!((moved[1].rect[0] - placements[1].rect[0] - 60.).abs() < 0.01);
+    assert_eq!(moved[0].rect, placements[0].rect);
+    value(&mut tab, "object-width", "110")?;
+    value(&mut tab, "object-height", "75")?;
+    action(&mut tab, "image-turn")?;
+    action(&mut tab, "image-flip")?;
+    let replacement = dir.path().join("replacement.png");
+    let pixels = image::RgbaImage::from_pixel(28, 18, image::Rgba([212, 35, 80, 255]));
+    pixels.save(&replacement)?;
+    tab.event(Event::Files("image-replace".into(), vec![replacement]))?;
+    let export = dir.path().join("export.png");
+    tab.write(&export, "image-save")?;
+    assert_eq!(image::open(export)?.into_rgba8(), pixels);
+    action(&mut tab, "delete")?;
+    assert_eq!(tab.ready()?.doc().page_images(1).len(), 1);
+    tab.event(Event::Undo)?;
+    let saved = dir.path().join("edited.pdf");
+    tab.write(&saved, "")?;
+    let mut opened = Tab::open(Some(&saved))?;
+    let doc = opened.ready()?.doc();
+    let source = doc.page_images(0);
+    let edited = doc.page_images(1);
+    assert_eq!(source.len(), 2);
+    assert_eq!(edited.len(), 2);
+    for image in [&source[0], &source[1], &edited[0]] {
+        assert_eq!((image.width, image.height), (64, 48));
+    }
+    assert_eq!((edited[1].width, edited[1].height), (28, 18));
+    let [a, b, c, d] = edited[1].rect;
+    assert!((c - a - 75.).abs() < 0.01 && (d - b - 110.).abs() < 0.01);
+    Ok(())
+}
+
+#[test]
+fn stock_and_tab_local_stamps_are_editable_pdf_annotations() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("seal.png");
+    image::RgbaImage::from_pixel(48, 48, image::Rgba([177, 16, 20, 220])).save(&path)?;
+    let mut tab = Tab::open(None)?;
+    let initial = tab.revision();
+    action(&mut tab, "stamps")?;
+    action(&mut tab, "stamp:10")?;
+    drag(&mut tab, [30., 40.], [180., 98.])?;
+    let count = |t: &mut Tab| -> Result<usize> {
+        Ok(t.ready()?
+            .doc()
+            .info
+            .annotations
+            .iter()
+            .filter(|a| a.subtype == "Stamp")
+            .count())
+    };
+    assert_eq!(count(&mut tab)?, 1);
+    tab.event(Event::Undo)?;
+    assert_eq!(tab.revision(), initial);
+    tab.event(Event::Redo)?;
+    tab.event(Event::Files("stamp-import".into(), vec![path]))?;
+    assert_eq!(tab.ready()?.tool, Tool::Stamp);
+    drag(&mut tab, [150., 180.], [220., 250.])?;
+    assert_eq!(count(&mut tab)?, 2);
+    action(&mut tab, "seal-remove")?;
+    assert!(tab.ready()?.stamps.is_empty());
+    assert_eq!(count(&mut tab)?, 2);
+    let out = dir.path().join("stamped.pdf");
+    tab.write(&out, "")?;
+    let mut reopened = Tab::open(Some(&out))?;
+    assert_eq!(count(&mut reopened)?, 2);
+    assert!(reopened.ready()?.stamps.is_empty());
+    Ok(())
+}
+
+#[test]
+fn toolbar_pen_delete_and_direct_page_and_search_jumps() -> Result<()> {
+    let mut tab = Tab::open(None)?;
+    let has = |controls: &[Control], name: &str| {
+        controls
+            .iter()
+            .any(|c| matches!(c, Control::Button {id,..} if id==name))
+    };
+    assert!(!has(&tab.view(size())?.toolbar, "delete"));
+    add(&mut tab, "Sample A")?;
+    action(&mut tab, "insert")?;
+    add(&mut tab, "Sample B")?;
+    action(&mut tab, "pages")?;
+    let v = tab.view(size())?;
+    assert!(
+        v.toolbar.iter().any(
+            |c| matches!(c, Control::Button {id, panel: true, active: true, ..} if id=="pages")
+        )
+    );
+    assert!(has(&v.side, "go:0"));
+    action(&mut tab, "go:0")?;
+    assert_eq!(tab.ready()?.page, 0);
+    value(&mut tab, "search", "Sample")?;
+    wait_search(&mut tab)?;
+    assert!(has(&tab.view(size())?.side, "match:1"));
+    action(&mut tab, "match:1")?;
+    assert_eq!(tab.ready()?.page, 1);
+    action(&mut tab, "pen")?;
+    let v = tab.view(size())?;
+    for id in ["pen-color:#245DC1", "pen-width:3"] {
+        assert!(has(&v.toolbar, id));
+        action(&mut tab, id)?;
+    }
+    assert_eq!(tab.ready()?.color, 0x245DC1);
+    assert_eq!(tab.ready()?.weight, 3.);
+    drag(&mut tab, [50., 300.], [350., 440.])?;
+    assert!(has(&tab.view(size())?.toolbar, "delete"));
+    action(&mut tab, "delete")?;
+    assert!(tab.ready()?.doc().info.annotations.is_empty());
+    tab.event(Event::Undo)?;
+    assert_eq!(tab.ready()?.doc().info.annotations[0].subtype, "Ink");
+    Ok(())
+}

@@ -127,7 +127,7 @@ impl Media {
         }
     }
     pub(super) fn reveal_selected(&mut self) {
-        let Some(layer) = self.session.clip().map(|c| c.layer) else {
+        let Some(layer) = self.session.layer() else {
             return;
         };
         let rows = self.layout.rows.max(1);
@@ -173,6 +173,14 @@ impl Media {
         let [left, y, width, h] = l.ruler;
         scene.rect([0., y, l.width, l.height - y], 0x161c26);
         scene.rect([0., y, l.width, h], 0x242c39);
+        if let Some([a, b]) = self.range {
+            let start = self.x(a).clamp(left, left + width);
+            let end = self.x(b).clamp(left, left + width);
+            if end > start {
+                scene.rect([start, y, end - start, h], 0x345a73);
+                scene.rect([start, y + h - 2., end - start, 2.], ACCENT);
+            }
+        }
         scene.text([10., y + 5.], "트랙", 11., MUTED);
         let unit = self.zoom * 86. / width as f64;
         let base = 10f64.powf(unit.log10().floor());
@@ -185,14 +193,26 @@ impl Media {
         for n in 0..l.rows {
             let top = l.y() + n as f32 * l.row;
             let layer = n + self.top;
-            let selected = self.session.clip().is_some_and(|c| c.layer == layer);
+            let selected = self.session.layer() == Some(layer);
             scene.rect(
                 [0., top, l.width, l.row - 1.],
                 if selected { 0x253243 } else { 0x1c2531 },
             );
+            let track = self.doc().track(layer);
+            let mode = if track.muted {
+                " M"
+            } else if track.solo {
+                " S"
+            } else {
+                ""
+            };
+            let label = !track.name.is_empty() && l.row > 34.;
+            if label {
+                scene.text([6., top + l.row * 0.5], short(&track.name, 4), 10., MUTED);
+            }
             scene.text(
-                [12., top + l.row * 0.5 - 8.],
-                format!("{:02}", layer + 1),
+                [9., top + l.row * 0.5 - if label { 16. } else { 8. }],
+                format!("{:02}{mode}", layer + 1),
                 12.,
                 if selected { ACCENT } else { MUTED },
             );
@@ -222,6 +242,17 @@ impl Media {
             }
             t += step;
         }
+        let mut previous = left - 8.;
+        for marker in &self.doc().markers {
+            let x = self.x(marker.at);
+            if x >= previous + 6. && x >= left && x <= left + width {
+                scene.polygon(
+                    vec![[x - 5., y + h - 8.], [x + 5., y + h - 8.], [x, y + h]],
+                    0xffdc84,
+                );
+                previous = x;
+            }
+        }
     }
     fn waveform(
         &self,
@@ -242,7 +273,7 @@ impl Media {
         if w < 2. || h < 3. {
             return;
         }
-        let gain = audio::gain(c.gain);
+        let gain = audio::gain(c.gain + self.doc().track(c.layer).gain);
         let mid = y + h / 2.;
         let count = (w.ceil() as usize).min(2048);
         let mut path = Vec::with_capacity(2 * count);
@@ -304,7 +335,7 @@ impl Media {
                 continue;
             };
             let selected = self.session.selected == Some(i);
-            let off = c.muted || (solo && !c.solo);
+            let off = !self.doc().enabled(c, solo);
             let audio = !c.audio_off && c.asset(&self.session).is_some_and(|a| a.audio.is_some());
             let color = if matches!(c.source, Source::Missing(_)) {
                 0x963e43
@@ -390,10 +421,12 @@ impl Media {
         if self.player.is_none()
             && let Some(c) = self.session.clip()
             && c.visual(&self.session)
+            && !matches!(c.source, Source::Camera)
             && c.contains(self.time)
-            && !c.muted
+            && self.doc().enabled(c, self.doc().solo())
         {
-            let points = corners(r, c.pose_at(self.time));
+            let camera = self.doc().camera(self.time, self.doc().solo());
+            let points = corners(r, camera.project(c.pose_at(self.time)));
             let mut outline = points.to_vec();
             outline.push(points[0]);
             scene.path(outline, 1., ACCENT);
@@ -460,7 +493,30 @@ impl Media {
             };
             scene.text([size.w - 166., 8.], detail, 12., MUTED);
         }
-        if self.sound() {
+        if let Some(recorder) = &self.recorder {
+            let [x, y, w, h] = self.layout.preview;
+            let (elapsed, peak) = recorder.level();
+            let label = if elapsed > 0. {
+                format!(
+                    "●  {}    ·    트랙 {}",
+                    stamp(elapsed),
+                    self.session.layer().unwrap_or(0) + 1
+                )
+            } else {
+                "마이크 입력을 기다리는 중…".into()
+            };
+            scene.rect([x, y, w, h], 0x131f27);
+            scene.text([x + 12., y + h / 2. - 32.], label, 16., FG);
+            let full = (w - 24.).max(1.);
+            scene.rect([x + 12., y + h / 2. + 6., full, 12.], 0x344153);
+            let normalized = ((20. * peak.log10() + 60.) / 60.).clamp(0., 1.);
+            if normalized > 0. {
+                scene.rect(
+                    [x + 12., y + h / 2. + 6., full * normalized, 12.],
+                    if peak > 0.98 { PLAYHEAD } else { 0x69d5b8 },
+                );
+            }
+        } else if self.sound() {
             self.draw_wave(&mut scene, &mut cache);
         } else if let Err(e) = self.draw_picture(&mut scene, size) {
             self.stop();
@@ -471,7 +527,8 @@ impl Media {
                 PLAYHEAD,
             );
         }
-        if self.doc().clips.is_empty()
+        if self.recorder.is_none()
+            && self.doc().clips.is_empty()
             && self.layout.preview[2] > 275.
             && self.layout.preview[3] > 65.
         {
@@ -493,15 +550,19 @@ impl Media {
         if stable {
             self.waveforms = cache;
         }
-        let status = if !self.message.is_empty() {
+        let status = if self.recorder.is_some() {
+            "● 마이크 녹음 중 · Space로 끝내기".into()
+        } else if !self.message.is_empty() {
             self.message.clone()
+        } else if let Some(i) = self.marker_index() {
+            format!("마커 · {}", short(&self.doc().markers[i].name, 56))
         } else {
             let hint = if self.pen {
                 "캔버스 드래그로 그리기 · Esc로 종료"
             } else if self.sound() {
                 "파형 드래그로 구간 선택 · Space 재생 · S 분할"
             } else {
-                "가장자리로 길이 조절 · Space 재생 · S 분할 · K 키 추가"
+                "Shift + 눈금 드래그로 구간 선택 · Space 재생 · S 분할 · K 키 추가"
             };
             format!(
                 "{}   ·   클립 {}개   ·   {}",
@@ -518,7 +579,8 @@ impl Media {
             repaint_ms: self
                 .player
                 .as_ref()
-                .map(|_| (1000 / self.doc().fps as u64).clamp(12, 40)),
+                .map(|_| (1000 / self.doc().fps as u64).clamp(12, 40))
+                .or_else(|| self.recorder.as_ref().map(|_| 100)),
         })
     }
 }
@@ -586,8 +648,41 @@ impl Media {
         let at = p.at;
         let l = self.layout;
         let mut points = vec![];
-        let kind = if at[1] >= l.ruler[1] {
+        let kind = if inside(at, l.ruler) && p.shift {
+            self.seek(self.pos(at[0]));
+            DragKind::Range
+        } else if at[1] >= l.ruler[1] {
+            if inside(at, l.ruler)
+                && at[1] >= l.y() - 10.
+                && let Some((i, _)) = self
+                    .doc()
+                    .markers
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, m)| {
+                        let d = (self.x(m.at) - at[0]).abs();
+                        (d <= 6.).then_some((i, d))
+                    })
+                    .min_by(|a, b| a.1.total_cmp(&b.1))
+            {
+                self.recall_marker(i);
+                return Ok(());
+            }
             if at[0] < l.ruler[0] {
+                if matches!(self.doc().tool, Tool::Sound | Tool::Film) && at[1] >= l.y() {
+                    let row = ((at[1] - l.y()) / l.row) as u16;
+                    let layer = self.top + row;
+                    if row < l.rows && layer < MAX_LAYERS {
+                        self.session.selected = None;
+                        self.session.lane = Some(layer);
+                        if self.sound() {
+                            self.seek(0.);
+                            self.scroll = 0.;
+                        } else {
+                            self.panel = controls::Panel::Mixer;
+                        }
+                    }
+                }
                 return Ok(());
             }
             let hit = self
@@ -627,6 +722,10 @@ impl Media {
                 self.seek(self.pos(at[0]));
                 if at[1] >= l.y() {
                     self.session.selected = None;
+                    let lane = self.top + ((at[1] - l.y()) / l.row) as u16;
+                    self.session.lane = (matches!(self.doc().tool, Tool::Sound | Tool::Film)
+                        && lane < MAX_LAYERS)
+                        .then_some(lane);
                 }
                 DragKind::Seek
             }
@@ -640,26 +739,29 @@ impl Media {
             DragKind::Pen
         } else {
             let solo = self.doc().solo();
+            let camera = self.doc().camera(self.time, solo);
             let hit = self
                 .doc()
                 .clips
                 .iter()
                 .enumerate()
-                .filter(|(_, c)| {
+                .filter(|(i, c)| {
                     c.contains(self.time)
                         && c.visual(&self.session)
-                        && !c.muted
-                        && (!solo || c.solo)
-                        && contains(at, l.preview, c.pose_at(self.time))
+                        && self.doc().enabled(c, solo)
+                        && (!c.source.is_effect() || self.session.selected == Some(*i))
+                        && (matches!(c.source, Source::Camera)
+                            || contains(at, l.preview, camera.project(c.pose_at(self.time))))
                 })
-                .max_by_key(|(_, c)| c.layer);
+                .max_by_key(|(_, c)| (c.source.is_effect(), c.layer));
             let Some((i, c)) = hit else {
                 self.session.selected = None;
                 return Ok(());
             };
-            let handle = corners(l.preview, c.pose_at(self.time))
-                .iter()
-                .any(|&corner| distance(at, corner) <= 8.);
+            let handle = !matches!(c.source, Source::Camera)
+                && corners(l.preview, camera.project(c.pose_at(self.time)))
+                    .iter()
+                    .any(|&corner| distance(at, corner) <= 8.);
             self.session.selected = Some(i);
             if handle {
                 DragKind::Scale
@@ -715,21 +817,55 @@ impl Media {
         let mut edited = c.clone();
         let (dx, dy) = (at[0] - d.origin[0], at[1] - d.origin[1]);
         let dt = dx as f64 * self.zoom / l.ruler[2] as f64;
-        let snap = |t: f64| if p.alt { t } else { d.before.doc.snap(t) };
+        let snap = |t: f64, span: f64| {
+            if p.alt {
+                return t;
+            }
+            let doc = &d.before.doc;
+            if self.snapping {
+                // Keep the attraction radius constant on screen. For moves,
+                // align whichever end of the clip is closer to an edit point.
+                let radius = 6. * self.zoom / f64::from(l.ruler[2]);
+                let edits = doc
+                    .clips
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| Some(*i) != d.before.selected)
+                    .flat_map(|(_, c)| [c.start, c.end()]);
+                let marks = doc.markers.iter().flat_map(|m| [m.at, m.at + m.length]);
+                if let Some(start) = edits
+                    .chain(marks)
+                    .flat_map(|edge| [edge, edge - span])
+                    .filter(|&v| v >= 0. && (t - v).abs() <= radius)
+                    .min_by(|&a, &b| (a - t).abs().total_cmp(&(b - t).abs()))
+                {
+                    return start;
+                }
+            }
+            doc.snap(t)
+        };
         match d.kind {
             DragKind::Shift | DragKind::Scale => {
+                let camera = d.before.doc.camera(d.when, d.before.doc.solo());
                 let mut pose = c.pose_at(d.when);
                 if matches!(d.kind, DragKind::Scale) {
+                    let projected = camera.project(pose);
                     let center = [
-                        l.preview[0] + pose.x * l.preview[2] / 100.,
-                        l.preview[1] + pose.y * l.preview[3] / 100.,
+                        l.preview[0] + projected.x * l.preview[2] / 100.,
+                        l.preview[1] + projected.y * l.preview[3] / 100.,
                     ];
                     let scale = distance(at, center) / distance(d.origin, center).max(1.);
                     pose.w = (pose.w * scale).clamp(0.01, 2000.);
                     pose.h = (pose.h * scale).clamp(0.01, 2000.);
                 } else {
-                    pose.x = (pose.x + dx / l.preview[2] * 100.).clamp(-2000., 2000.);
-                    pose.y = (pose.y + dy / l.preview[3] * 100.).clamp(-2000., 2000.);
+                    let [x, y] = camera.inverse_delta([dx / l.preview[2], dy / l.preview[3]]);
+                    let scale = if matches!(c.source, Source::Camera) {
+                        -100.
+                    } else {
+                        100.
+                    };
+                    pose.x = (pose.x + x * scale).clamp(-2000., 2000.);
+                    pose.y = (pose.y + y * scale).clamp(-2000., 2000.);
                 }
                 edited.set_pose(d.when, pose, self.keying);
             }
@@ -740,7 +876,7 @@ impl Media {
                     0.
                 };
                 let max = c.keys.get(i + 1).map_or(c.length, |k| k.at - EPS * 2.);
-                let t = (snap(c.start + c.keys[i].at + dt) - c.start).clamp(min, max);
+                let t = (snap(c.start + c.keys[i].at + dt, 0.) - c.start).clamp(min, max);
                 edited.keys[i].at = t;
                 self.time = c.start + t;
             }
@@ -749,17 +885,17 @@ impl Media {
                 let [min, max] = c.bounds(source);
                 let unit = self.doc().frame().min(c.length);
                 if matches!(d.kind, DragKind::Left) {
-                    let left = snap(c.start + dt).clamp(min, (c.end() - unit).max(min));
+                    let left = snap(c.start + dt, 0.).clamp(min, (c.end() - unit).max(min));
                     edited.trim(left, c.end(), source);
                     self.time = left;
                 } else {
-                    let right = snap(c.end() + dt).clamp((c.start + unit).min(max), max);
+                    let right = snap(c.end() + dt, 0.).clamp((c.start + unit).min(max), max);
                     edited.trim(c.start, right, source);
                     self.time = (right - unit).max(c.start);
                 }
             }
             DragKind::Clip => {
-                edited.start = snap(c.start + dt).clamp(0., MAX_TIME - c.length);
+                edited.start = snap(c.start + dt, c.length).clamp(0., MAX_TIME - c.length);
                 edited.layer = (c.layer as f32 + (dy / l.row).round())
                     .clamp(0., (MAX_LAYERS - 1) as f32) as u16;
                 self.time = (d.when + edited.start - c.start).clamp(0., MAX_TIME);
@@ -772,9 +908,11 @@ impl Media {
     }
     fn finish_pen(&mut self, stroke: &[Point]) -> Result<()> {
         ensure!(!stroke.is_empty(), "펜 경로가 없습니다.");
-        let mut min = [1f32; 2];
-        let mut max = [0f32; 2];
-        for p in stroke {
+        let camera = self.doc().camera(self.time, self.doc().solo());
+        let stroke = stroke.iter().map(|&p| camera.world(p)).collect::<Vec<_>>();
+        let mut min = [f32::INFINITY; 2];
+        let mut max = [f32::NEG_INFINITY; 2];
+        for p in &stroke {
             for j in 0..2 {
                 min[j] = min[j].min(p[j]);
                 max[j] = max[j].max(p[j]);
@@ -787,10 +925,57 @@ impl Media {
             .map(|p| [(p[0] - min[0]) / w, (p[1] - min[1]) / h])
             .collect();
         let mut c = self.new_clip(Source::Stroke(points), "펜");
+        c.stroke_width = (c.stroke_width / camera.zoom).clamp(0.1, 500.);
         c.pose.x = (min[0] + w / 2.) * 100.;
         c.pose.y = (min[1] + h / 2.) * 100.;
         c.pose.w = w * 100.;
         c.pose.h = h * 100.;
         self.insert(c)
     }
+}
+
+#[test]
+fn film_drag_snaps_the_trailing_edge_and_alt_bypasses_both_grids() -> Result<()> {
+    let mut m = Media::new(Tool::Film, None)?;
+    m.layout = Layout::new(
+        Size {
+            w: 820.,
+            h: 570.,
+            scale: 1.,
+        },
+        m.doc(),
+    );
+    m.zoom = 10.;
+    m.session.doc.clips = vec![
+        Clip::new(Source::Shape(Shape::Box), "left", 0., 2.),
+        Clip::new(Source::Shape(Shape::Box), "right", 4., 2.),
+    ];
+    let drag = |m: &mut Media, alt: bool| -> Result<()> {
+        let y = m.layout.y() + m.layout.row / 2.;
+        let from = m.x(1.);
+        let to = m.x(2.945);
+        for (phase, x) in [(Phase::Down, from), (Phase::Move, to), (Phase::Up, to)] {
+            m.pointer(Pointer {
+                phase,
+                button: Button::Left,
+                at: [x, y],
+                delta: [0., 0.],
+                clicks: 1,
+                ctrl: false,
+                shift: false,
+                alt,
+            })?;
+        }
+        Ok(())
+    };
+    drag(&mut m, false)?;
+    assert_eq!(m.doc().clips[0].end(), 4.);
+    m.event(Event::Undo)?;
+    drag(&mut m, true)?;
+    assert!((m.doc().clips[0].end() - 3.945).abs() < 1e-5);
+    m.event(Event::Undo)?;
+    m.action("snap")?;
+    drag(&mut m, false)?;
+    assert!((m.doc().clips[0].end() - 3.9333333333).abs() < 1e-5);
+    Ok(())
 }

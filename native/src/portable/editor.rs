@@ -26,6 +26,7 @@ pub(super) struct Editor {
     pub zoom: i32,
     pub grid: Option<Grid>,
     pub preview: Option<Preview>,
+    pub reading: bool,
     preview_job: Option<Task<()>>,
     query: bool,
     // Password characters never enter a document, a text run, a system text
@@ -51,6 +52,7 @@ impl Editor {
             zoom: 100,
             grid,
             preview: None,
+            reading: false,
             preview_job: None,
             query: false,
             secret: None,
@@ -163,10 +165,59 @@ impl Editor {
         true
     }
 
+    pub fn can_undo(&self) -> bool {
+        self.secret.is_none() && self.buffer.can_undo()
+    }
+    pub fn can_redo(&self) -> bool {
+        self.secret.is_none() && self.buffer.can_redo()
+    }
+    pub fn replace_matches(
+        &mut self,
+        needle: &str,
+        replacement: &str,
+        all: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<usize> {
+        if self.query || self.secret.is_some() {
+            return Ok(0);
+        }
+        self.commit_composition(w, cx);
+        let count = self.buffer.replace_matches(needle, replacement, all)?;
+        if count > 0 {
+            self.reveal_field(w);
+            self.content_changed(w, cx);
+        }
+        Ok(count)
+    }
+
+    pub fn markdown_view(&self) -> super::MarkdownView {
+        if self.reading {
+            super::MarkdownView::Read
+        } else if self.preview.is_some() {
+            super::MarkdownView::Split
+        } else {
+            super::MarkdownView::Edit
+        }
+    }
+
+    pub fn set_markdown_view(&mut self, mode: super::MarkdownView, cx: &mut Context<Self>) {
+        if self.buffer.doc.kind != Kind::Markdown {
+            return;
+        }
+        if self.preview.is_some() == (mode == super::MarkdownView::Edit) {
+            self.toggle_preview(cx);
+        }
+        self.reading = mode == super::MarkdownView::Read;
+        self.reveal = true;
+        cx.notify();
+    }
+
     pub fn toggle_preview(&mut self, cx: &mut Context<Self>) {
         if self.buffer.doc.kind != Kind::Markdown {
             return;
         }
+        self.reading = false;
         if self.preview.take().is_some() {
             self.preview_job = None;
         } else {
@@ -214,29 +265,11 @@ impl Editor {
             return;
         }
         self.commit_composition(w, cx);
+        self.reading = false;
         w.focus(&self.focus, cx);
-        if marker == "|" {
-            self.replace_text_in_range(
-                None,
-                "\n\n| 항목 | 내용 |\n| --- | --- |\n|  |  |\n",
-                w,
-                cx,
-            );
+        if self.buffer.locked() || !super::markdown::format(&mut self.buffer, marker) {
             return;
         }
-        let range = self.buffer.selection.range();
-        let inner = if !range.is_empty() {
-            &self.buffer.text()[range.clone()]
-        } else if marker == "**" {
-            "굵게"
-        } else {
-            "기울임"
-        };
-        let anchor = range.start + marker.len();
-        let head = anchor + inner.len();
-        let replaced = format!("{marker}{inner}{marker}");
-        self.buffer.replace(None, &replaced, false, None);
-        self.buffer.selection = Selection { anchor, head };
         self.content_changed(w, cx);
     }
 
@@ -423,7 +456,7 @@ impl Editor {
     }
 
     pub(super) fn key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
-        if event.prefer_character_input {
+        if self.reading || event.prefer_character_input {
             return;
         }
         let k = &event.keystroke;
@@ -434,7 +467,7 @@ impl Editor {
             cx.stop_propagation();
             return;
         }
-        if self.query && key == "enter" {
+        if self.query && matches!(key, "enter" | "tab") {
             return;
         }
         if command && !m.alt {
@@ -859,7 +892,9 @@ impl Render for Editor {
             return body
                 .gap(px(2.))
                 .when(width < 815., |s| s.flex_col())
-                .child(pane("Markdown 원문").child(self.text_surface(cx)))
+                .when(!self.reading, |d| {
+                    d.child(pane("Markdown 원문").child(self.text_surface(cx)))
+                })
                 .child(
                     pane("미리 보기").child(
                         div()
@@ -960,7 +995,7 @@ impl EntityInputHandler for Editor {
         self.commit_composition(w, cx);
     }
     fn accepts_text_input(&self, _: &mut Window, _: &mut Context<Self>) -> bool {
-        !self.buffer.locked()
+        !self.reading && !self.buffer.locked()
     }
     fn replace_text_in_range(
         &mut self,
@@ -969,6 +1004,9 @@ impl EntityInputHandler for Editor {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.reading {
+            return;
+        }
         self.input_text(r, text, false, None);
         self.content_changed(w, cx);
     }
@@ -980,6 +1018,9 @@ impl EntityInputHandler for Editor {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.reading {
+            return;
+        }
         self.input_text(r, text, true, selected);
         self.content_changed(w, cx);
     }

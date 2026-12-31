@@ -105,15 +105,30 @@ impl Solid {
                     path(vec![p, p.plus(z)]);
                 }
             }
-            Tool::Cylinder => {
+            Tool::Cylinder | Tool::Cone => {
                 let [x, y, z] = self.cylinder_axes();
                 let r = radius?;
                 let h = z.times(self.numeric("height")?);
                 path(ring(o, x, y, r));
-                path(ring(o.plus(h), x, y, r));
+                let top = if self.tool == Tool::Cone {
+                    self.numeric("top_radius")?
+                } else {
+                    r
+                };
+                if top > 0. {
+                    path(ring(o.plus(h), x, y, top));
+                }
                 for d in [x, y, x.times(-1.), y.times(-1.)] {
-                    let p = o.plus(d.times(r));
-                    path(vec![p, p.plus(h)]);
+                    path(vec![o.plus(d.times(r)), o.plus(h).plus(d.times(top))]);
+                }
+            }
+            Tool::Torus => {
+                let (a, b) = (self.numeric("major")?, self.numeric("minor")?);
+                for r in [a - b, a + b] {
+                    path(ring(o, X, Y, r));
+                }
+                for d in [X, Y, X.times(-1.), Y.times(-1.)] {
+                    path(ring(o.plus(d.times(a)), d, Z, b));
                 }
             }
             Tool::Sphere => {
@@ -169,7 +184,10 @@ impl Solid {
                 // A face normal points at the viewer in a top/front/side view.
                 // Keep a vertical distance control even in that projection.
                 let (unit, scale) = if mag < 0.08 {
-                    if self.tool != Tool::Extrude {
+                    if !matches!(
+                        self.tool,
+                        Tool::Extrude | Tool::Dome | Tool::Press | Tool::Offset
+                    ) {
                         return;
                     }
                     ([0., -1.], axis.norm())
@@ -228,6 +246,29 @@ impl Solid {
                     add(key, origin, axis, label, color);
                 }
             }
+            Tool::Press | Tool::Dome | Tool::Offset
+                if matches!(self.selected.last(), Some(Selection::Face { .. })) =>
+            {
+                if let Some((origin, normal)) = self.extrusion_origin() {
+                    let key = if self.tool == Tool::Dome {
+                        "height"
+                    } else {
+                        "distance"
+                    };
+                    add(key, origin, normal, "D", render::ACCENT);
+                }
+            }
+            Tool::Torus => {
+                if let (Some(o), Some(r)) = (self.base(), self.numeric("major")) {
+                    let (radial, other) = if X.dot(cam.right).abs() > Y.dot(cam.right).abs() {
+                        (X, Y)
+                    } else {
+                        (Y, X)
+                    };
+                    add("major", o, radial, "R", render::GOLD);
+                    add("minor", o.plus(other.times(r)), other, "r", render::ACCENT);
+                }
+            }
             Tool::Extrude => {
                 let Some((origin, normal)) = self.extrusion_origin() else {
                     return list;
@@ -258,12 +299,12 @@ impl Solid {
                     );
                 }
             }
-            Tool::Cylinder | Tool::Sphere => {
+            Tool::Cylinder | Tool::Sphere | Tool::Cone => {
                 let Some(origin) = self.base() else {
                     return list;
                 };
                 let mut radial = cam.right;
-                if self.tool == Tool::Cylinder {
+                if matches!(self.tool, Tool::Cylinder | Tool::Cone) {
                     let [x, y, z] = self.cylinder_axes();
                     radial = if x.dot(cam.right).abs() > y.dot(cam.right).abs() {
                         x
@@ -274,6 +315,17 @@ impl Solid {
                         radial = radial.times(-1.);
                     }
                     add("height", origin, z, "H", render::ACCENT);
+                    if self.tool == Tool::Cone
+                        && let Some(h) = self.numeric("height")
+                    {
+                        add(
+                            "top_radius",
+                            origin.plus(z.times(h)),
+                            radial.times(-1.),
+                            "r",
+                            render::GOLD,
+                        );
+                    }
                 }
                 add("radius", origin, radial, "R", render::GOLD);
             }
@@ -303,7 +355,12 @@ impl Solid {
             let step = self.camera.grid_step() * 0.1;
             value = (value / step).round() * step;
         }
-        if matches!(self.tool, Tool::Box | Tool::Cylinder | Tool::Sphere) {
+        if handle.key == "top_radius" {
+            value = value.max(0.);
+        } else if matches!(
+            self.tool,
+            Tool::Box | Tool::Cylinder | Tool::Sphere | Tool::Cone | Tool::Torus | Tool::Dome
+        ) {
             value = value.max(0.000001);
         }
         self.dismiss_preview();

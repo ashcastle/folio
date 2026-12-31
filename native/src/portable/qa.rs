@@ -1,6 +1,6 @@
 //! Runs only in a visual-tests build. Capture actual GPUI frames without
 //! activating the window or sending keyboard events to other applications.
-mod interactions;
+pub(super) mod interactions;
 mod restart;
 mod tools;
 use super::*;
@@ -84,7 +84,9 @@ async fn exercise(handle: Handle, out: &Path, cx: &mut AsyncApp) -> Result<()> {
         }
         return tools::launches(handle, out, cx, count).await;
     }
-    handle.update(cx, |d, w, cx| d.show_chooser(true, w, cx))?;
+    handle.update(cx, |d, w, cx| {
+        d.show_chooser(chooser::List::Templates, w, cx)
+    })?;
     capture(handle, cx, out, "templates").await?;
     for (id, kind) in [
         ("docx", Kind::Word),
@@ -95,6 +97,26 @@ async fn exercise(handle: Handle, out: &Path, cx: &mut AsyncApp) -> Result<()> {
     ] {
         handle.update(cx, |d, w, cx| d.run(Command::New(kind), w, cx))?;
         capture(handle, cx, out, id).await?;
+        if std::env::var_os("FOLIO_CHECK_PRINT").is_some() {
+            interactions::print_preview(handle, cx, out, id).await?;
+        }
+        if id == "markdown" {
+            interactions::shortcut(handle, cx, "f10")?;
+            interactions::shortcut(handle, cx, "right")?;
+            ensure!(
+                handle.read_with(cx, |d, _| d.menu.is_some())?,
+                "편집 메뉴가 열리지 않았습니다."
+            );
+            capture(handle, cx, out, "markdown-menu").await?;
+            interactions::shortcut(handle, cx, "escape")?;
+            handle.update(cx, |d, w, cx| d.toggle_writing(w, cx))?;
+            ensure!(
+                handle.read_with(cx, |d, _| d.writing.is_some())?,
+                "AI 글쓰기 패널이 열리지 않았습니다."
+            );
+            capture(handle, cx, out, "markdown-writing").await?;
+            handle.update(cx, |d, w, cx| d.toggle_writing(w, cx))?;
+        }
     }
     if let Some(path) = std::env::var_os("FOLIO_CHECK_LOADING") {
         interactions::loading(handle, out, cx, Path::new(&path)).await?;
@@ -110,6 +132,21 @@ async fn exercise(handle: Handle, out: &Path, cx: &mut AsyncApp) -> Result<()> {
         tools::verify(handle, out, cx, id)
             .await
             .with_context(|| format!("{} 작업 확인", home::title(id)))?;
+    }
+    if std::env::var_os("FOLIO_CHECK_RECENT").is_some() {
+        let selected = handle.read_with(cx, |d, _| d.active)?;
+        interactions::shortcut(handle, cx, "ctrl-shift-o")?;
+        capture(handle, cx, out, "recent").await?;
+        ensure!(
+            handle.read_with(cx, |d, _| d.chooser.is_some())?,
+            "최근 문서 검색 열기 실패"
+        );
+        interactions::shortcut(handle, cx, "escape")?;
+        draw(handle, cx)?;
+        ensure!(
+            handle.read_with(cx, |d, _| d.chooser.is_none() && d.active == selected)?,
+            "최근 문서 창에서 복귀 실패"
+        );
     }
     if let Some(path) = std::env::var_os("FOLIO_CHECK_DESIGN") {
         handle.update(cx, |d, w, cx| {

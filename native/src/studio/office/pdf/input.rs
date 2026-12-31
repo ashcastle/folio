@@ -96,6 +96,14 @@ impl Pdf {
                     self.focus = Some("text".into());
                     return Ok(());
                 }
+                let at = self.info().view_to_user(x, y).map(f64::from);
+                if let Some(i) = self.doc().page_image_at(self.page, at) {
+                    self.select_picture(i);
+                    if matches!(self.selected, Some(Selection::Picture(_, _, false))) {
+                        self.drag = Some(Drag::Move(pos, pos));
+                    }
+                    return Ok(());
+                }
             } else {
                 let [u, v] = self.info().view_to_user(x, y);
                 if let Some(link) = self
@@ -248,7 +256,7 @@ impl Pdf {
             "pageup" => "prev",
             "pagedown" | "space" => "next",
             "backspace" | "delete" => "delete",
-            "0" if k.ctrl => "fit",
+            "0" if k.ctrl => "zoom-reset",
             "=" | "+" => "zoom+",
             "-" => "zoom-",
             "left" | "right" | "up" | "down" => {
@@ -261,7 +269,11 @@ impl Pdf {
                 };
                 if matches!(
                     self.selected,
-                    Some(Selection::Object(_) | Selection::Comment(_))
+                    Some(
+                        Selection::Object(_)
+                            | Selection::Picture(_, _, false)
+                            | Selection::Comment(_)
+                    )
                 ) {
                     self.shift_selection([0.; 2], delta)?;
                 } else if self.viewport.limit[1] == 0.
@@ -283,6 +295,15 @@ impl Pdf {
     fn choose_tool(&mut self, tool: Tool) -> Result<()> {
         self.drag = None;
         self.tool = tool;
+        self.panel = match tool {
+            Tool::Text | Tool::Edit => Panel::Edit,
+            Tool::Highlight | Tool::Underline | Tool::Strike | Tool::Ink | Tool::Note => {
+                Panel::Comments
+            }
+            Tool::Stamp => Panel::Stamps,
+            Tool::Field | Tool::Check => Panel::Forms,
+            _ => self.panel,
+        };
         if matches!(tool, Tool::Highlight | Tool::Underline | Tool::Strike)
             && let Some(Selection::Text(range)) = self.selected.clone()
         {
@@ -304,6 +325,13 @@ impl Pdf {
         }
         let page = self.page;
         if let Some((prefix, arg)) = id.split_once(':') {
+            if self.tool == Tool::Ink {
+                match prefix {
+                    "pen-color" => return self.value("color", arg),
+                    "pen-width" => return self.value("weight", arg),
+                    _ => {}
+                }
+            }
             let index = arg.split(':').next().unwrap_or_default().parse::<usize>()?;
             match prefix {
                 "go" | "bookmark-go" => {
@@ -334,6 +362,26 @@ impl Pdf {
                     self.select_field(index, j, false)?;
                 }
                 "object" => self.edit_object(index, true),
+                "picture" => {
+                    self.tool = Tool::Edit;
+                    self.select_picture(index);
+                    let r = self.selection_rect().context("이미지가 없습니다.")?;
+                    self.show_area(r);
+                }
+                "stamp" | "seal" => {
+                    ensure!(self.doc().editable(), "도장을 찍을 수 없는 문서입니다.");
+                    self.stamp = if prefix == "stamp" {
+                        Stamp::Stock(
+                            *engine::StampKind::ALL
+                                .get(index)
+                                .context("도장을 선택하세요.")?,
+                        )
+                    } else {
+                        ensure!(index < self.stamps.len(), "인감을 불러오세요.");
+                        Stamp::Custom(index)
+                    };
+                    self.choose_tool(Tool::Stamp)?;
+                }
                 "layer" => {
                     let visible = self
                         .doc()
@@ -350,6 +398,47 @@ impl Pdf {
             return Ok(());
         }
         match id {
+            "image-turn" => self.image_edit(engine::ImageEdit::Rotate(1))?,
+            "image-flip" => self.image_edit(engine::ImageEdit::Flip {
+                horizontal: !matches!(self.info().rotation, 90 | 270),
+            })?,
+            "image-ungroup" => self.image_edit(engine::ImageEdit::Ungroup)?,
+            "image-copy" => {
+                use engine::{ObjectKind, ObjectTarget};
+                let (kind, index) = match self.selected {
+                    Some(Selection::Picture(i, _, _)) => (ObjectKind::Image, i),
+                    Some(Selection::Object(i))
+                        if matches!(self.object(i), Some(AddedContent::Image(_))) =>
+                    {
+                        (ObjectKind::Added, i)
+                    }
+                    _ => bail!("이미지를 선택하세요."),
+                };
+                let clip = self
+                    .doc()
+                    .copy_objects(page, &[ObjectTarget { kind, index }])?;
+                self.picture = Some(engine::ObjectClipboard::new(clip));
+            }
+            "image-paste" => {
+                let mut clip = self.picture.clone().context("복사한 이미지가 없습니다.")?;
+                let edit = clip.paste(self.doc(), page).map_err(anyhow::Error::msg)?;
+                self.apply(edit)?;
+                self.picture = Some(clip);
+                self.tool = Tool::Edit;
+                if let Some(index) = self.doc().page_images(page).len().checked_sub(1) {
+                    self.select_picture(index);
+                }
+            }
+            "seal-remove" => {
+                let Stamp::Custom(i) = self.stamp else {
+                    bail!("인감을 선택하세요.")
+                };
+                ensure!(i < self.stamps.len(), "인감이 없습니다.");
+                self.stamps.remove(i);
+                self.stamp = Stamp::Stock(engine::StampKind::Approved);
+                self.choose_tool(Tool::Select)?;
+            }
+            "zoom-reset" => self.zoom_at(1., self.center()),
             "first" => self.goto(0),
             "last" => self.goto(self.count() - 1),
             "prev" => self.next_page(-1),
@@ -391,6 +480,10 @@ impl Pdf {
                 self.invalidate();
             }
             "bold" | "italic" | "left" | "center" | "right" => self.change_style(id)?,
+            "rotate-page" => self.apply(Edit::RotatePages {
+                pages: vec![page],
+                degrees: 90,
+            })?,
             "rotate" | "rotate-left" => self.apply(Edit::RotatePages {
                 pages: self.pages()?,
                 degrees: if id == "rotate" { 90 } else { -90 },

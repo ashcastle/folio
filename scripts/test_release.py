@@ -114,7 +114,7 @@ class SourceTests(unittest.TestCase):
                     self.assertFalse(result.stdout)
 
     def test_source_size_limit_is_inclusive_and_only_the_pinned_binary_is_exempt(self):
-        self.assertEqual(MAX_SIZE, 84 * 1024 * 1024)
+        self.assertEqual(MAX_SIZE, 85 * 1024 * 1024)
         self.assertEqual(add_source_size(MAX_SIZE - 1, "src/main.ts", 1), MAX_SIZE)
         self.assertEqual(add_source_size(MAX_SIZE, RHWP_BINARY, 1), MAX_SIZE)
         for path in ("src/main.ts", "src/rhwp_bg.wasm", "docs/SOURCE_MANIFEST.json"):

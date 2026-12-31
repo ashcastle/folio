@@ -153,6 +153,102 @@ fn query_input_searches_without_polluting_document_or_undo(cx: &mut TestAppConte
     });
 }
 
+// GPUI records debug selectors in debug test builds only.
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn toolbar_clicks_reach_the_document_and_open_menus_at_minimum_width(cx: &mut TestAppContext) {
+    fn click(cx: &mut VisualTestContext, id: &'static str, width: f32, height: f32) {
+        let bounds = cx
+            .debug_bounds(id)
+            .unwrap_or_else(|| panic!("Missing {id}"));
+        let center = bounds.center();
+        assert!(
+            center.x >= px(0.)
+                && center.x < px(width)
+                && center.y >= px(0.)
+                && center.y < px(height),
+            "{id}: {bounds:?}"
+        );
+        cx.simulate_click(center, Default::default());
+        redraw(cx);
+    }
+    let (desk, cx) = setup(cx);
+    cx.simulate_keystrokes("ctrl-t");
+    redraw(cx);
+    cx.simulate_keystrokes("a b ctrl-a");
+    redraw(cx);
+    for (width, height) in [(1180., 784.), (625., 380.)] {
+        cx.simulate_resize(size(px(width), px(height)));
+        redraw(cx);
+        click(cx, "doc-bold", width, height);
+        desk.read_with(cx, |d, cx| {
+            assert_eq!(d.current().unwrap().read(cx).buffer.text(), "**ab**")
+        });
+        click(cx, "doc-undo", width, height);
+        desk.read_with(cx, |d, cx| {
+            assert_eq!(d.current().unwrap().read(cx).buffer.text(), "ab")
+        });
+        click(cx, "menu-보기", width, height);
+        assert!(desk.read_with(cx, |d, _| d.menu.is_some()));
+        click(cx, "item-읽기", width, height);
+        assert!(desk.read_with(cx, |d, cx| d.menu.is_none()
+            && d.current().unwrap().read(cx).reading));
+        click(cx, "doc-edit", width, height);
+        assert!(desk.read_with(cx, |d, cx| !d.current().unwrap().read(cx).reading));
+        click(cx, "writing-panel", width, height);
+        assert!(desk.read_with(cx, |d, _| d.writing.is_some()));
+        click(cx, "writing-panel", width, height);
+        assert!(desk.read_with(cx, |d, _| d.writing.is_none()));
+        cx.simulate_keystrokes("ctrl-a");
+        redraw(cx);
+    }
+}
+
+#[gpui::test]
+fn menu_navigation_and_markdown_read_mode_preserve_text_and_undo(cx: &mut TestAppContext) {
+    let (desk, cx) = setup(cx);
+    cx.simulate_resize(size(px(625.), px(380.)));
+    cx.simulate_keystrokes("ctrl-t");
+    redraw(cx);
+    cx.simulate_keystrokes("a b f10");
+    redraw(cx);
+    assert!(desk.read_with(cx, |d, _| d.menu.is_some()));
+    // Exercise every top-level menu, including the studio launch icons.
+    for _ in 0..8 {
+        cx.simulate_keystrokes("right");
+        redraw(cx);
+    }
+    cx.simulate_keystrokes("escape");
+    redraw(cx);
+    assert!(desk.read_with(cx, |d, _| d.menu.is_none()));
+    cx.simulate_keystrokes("f10 right right down down down down down enter");
+    redraw(cx);
+    desk.read_with(cx, |d, cx| {
+        assert!(d.menu.is_none());
+        assert!(d.current().unwrap().read(cx).reading);
+    });
+    cx.simulate_keystrokes("z");
+    redraw(cx);
+    desk.update_in(cx, |d, w, cx| {
+        let e = d.current().unwrap().read(cx);
+        assert_eq!(e.buffer.text(), "ab");
+        d.run(Command::Markdown(MarkdownView::Edit), w, cx);
+    });
+    redraw(cx);
+    cx.simulate_keystrokes("c");
+    redraw(cx);
+    desk.read_with(cx, |d, cx| {
+        let e = d.current().unwrap().read(cx);
+        assert!(!e.reading && e.preview.is_none());
+        assert_eq!(e.buffer.text(), "abc");
+    });
+    cx.simulate_keystrokes("ctrl-z");
+    redraw(cx);
+    desk.read_with(cx, |d, cx| {
+        assert_eq!(d.current().unwrap().read(cx).buffer.text(), "ab")
+    });
+}
+
 #[gpui::test]
 fn markdown_preview_follows_tab_and_resizes(cx: &mut TestAppContext) {
     let (desk, cx) = setup(cx);
@@ -439,7 +535,7 @@ fn reopening_a_workbook_switches_to_its_unsaved_tab_without_reparsing(cx: &mut T
     let alias = dir.path().join("nested").join("..").join("두 시트.xlsx");
     write_two_sheets(&source).unwrap();
     let (desk, cx) = setup(cx);
-    desk.update_in(cx, |d, w, cx| d.load(vec![source.clone()], w, cx));
+    desk.update_in(cx, |d, w, cx| d.load_as(vec![source.clone()], true, w, cx));
     redraw(cx);
     cx.simulate_keystrokes("ctrl-pagedown a ctrl-t");
     redraw(cx);
@@ -471,7 +567,7 @@ fn later_edits_on_multiple_sheets_abort_quit_and_save_to_the_correct_copy(cx: &m
     let copy = dir.path().join("사본.xlsx");
     write_two_sheets(&source).unwrap();
     let (desk, cx) = setup(cx);
-    cx.simulate_keystrokes("ctrl-o");
+    cx.simulate_keystrokes("ctrl-alt-o");
     cx.simulate_path_prompt_response(|_| Some(vec![source.clone()]));
     redraw(cx);
     cx.simulate_keystrokes("a tab b enter c ctrl-pagedown d tab e ctrl-pageup");
@@ -729,5 +825,95 @@ fn masked_inspector_handles_ime_and_unicode_without_exposing_plaintext(cx: &mut 
         assert_eq!(editor.buffer.text(), "•••");
         assert_eq!(editor.take_value(), "a🔐!");
         assert!(editor.take_value().is_empty());
+    });
+}
+
+#[gpui::test]
+fn find_replace_toolbar_and_keyboard_keep_one_document_undo(cx: &mut TestAppContext) {
+    let (desk, cx) = setup(cx);
+    cx.simulate_resize(size(px(620.), px(428.)));
+    cx.simulate_keystrokes("ctrl-t a b a ctrl-f a tab z");
+    redraw(cx);
+    desk.read_with(cx, |d, cx| {
+        assert_eq!(d.query.as_ref().unwrap().read(cx).buffer.text(), "a");
+        assert_eq!(d.replacement.as_ref().unwrap().read(cx).buffer.text(), "z");
+    });
+    cx.simulate_keystrokes("ctrl-enter escape");
+    redraw(cx);
+    desk.read_with(cx, |d, cx| {
+        assert_eq!(d.current().unwrap().read(cx).buffer.text(), "zbz");
+        assert!(d.query.is_none() && d.replacement.is_none());
+    });
+    cx.simulate_keystrokes("ctrl-z");
+    redraw(cx);
+    assert_eq!(
+        desk.read_with(cx, |d, cx| d
+            .current()
+            .unwrap()
+            .read(cx)
+            .buffer
+            .text()
+            .to_owned()),
+        "aba"
+    );
+}
+#[gpui::test]
+fn recent_search_uses_path_words_keyboard_and_keeps_the_previous_tab(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path().canonicalize().unwrap();
+    let alpha = dir.join("blue-first.md");
+    let nested = dir.join("review");
+    std::fs::create_dir(&nested).unwrap();
+    let beta = nested.join("blue-final.txt");
+    std::fs::write(&alpha, "alpha").unwrap();
+    std::fs::write(&beta, "beta").unwrap();
+    let (desk, cx) = setup(cx);
+    desk.update(cx,|d,_|{
+        d.history.entries=[&alpha,&beta].into_iter().map(|path|
+            serde_json::from_value(serde_json::json!({"path":path,"name":path.file_name().unwrap().to_str().unwrap(),"time":1})).unwrap()
+        ).collect();
+    });
+    cx.simulate_keystrokes("ctrl-t");
+    redraw(cx);
+    cx.simulate_keystrokes("a b ctrl-shift-o");
+    redraw(cx);
+    assert!(desk.read_with(cx, |d, _| d.chooser.is_some()));
+    cx.simulate_keystrokes("down escape");
+    redraw(cx);
+    assert!(desk.read_with(cx, |d, cx| d.active == Some(0)
+        && d.tabs[0].dirty(cx)
+        && d.chooser.is_none()));
+    cx.simulate_keystrokes("ctrl-shift-o");
+    redraw(cx);
+    cx.simulate_keystrokes("r e v i e w space t x t enter");
+    redraw(cx);
+    desk.read_with(cx, |d, cx| {
+        assert_eq!(d.active, Some(1));
+        assert_eq!(d.tabs[1].path(cx), Some(beta.as_path()));
+        assert!(d.tabs[0].dirty(cx));
+    });
+    cx.simulate_keystrokes("ctrl-shift-o");
+    redraw(cx);
+    cx.simulate_keystrokes("down enter");
+    redraw(cx);
+    desk.read_with(cx, |d, cx| {
+        assert_eq!(d.tabs.len(), 2);
+        assert_eq!(d.tabs[1].path(cx), Some(beta.as_path()));
+        assert_eq!(d.active, Some(1));
+    });
+}
+
+#[gpui::test]
+fn in_window_file_menu_can_create_a_binary_hwp_and_keeps_hwpx_separate(cx: &mut TestAppContext) {
+    let (desk, cx) = setup(cx);
+    cx.simulate_keystrokes("ctrl-t");
+    redraw(cx);
+    cx.simulate_keystrokes("f10 down down enter");
+    redraw(cx);
+    desk.read_with(cx, |d, cx| {
+        let doc = &d.current().unwrap().read(cx).buffer.doc;
+        assert_eq!(doc.kind, Kind::Hwp);
+        assert!(doc.bytes().unwrap().starts_with(&[0xd0, 0xcf, 0x11, 0xe0]));
+        assert_eq!(d.tabs.len(), 2);
     });
 }

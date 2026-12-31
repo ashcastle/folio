@@ -340,6 +340,7 @@ pub(super) struct Brush {
     pub color: Color,
     pub radius: f32,
     pub hardness: f32,
+    pub clip: Option<[u32; 4]>,
     pub opacity: f32,
 }
 
@@ -349,6 +350,7 @@ impl Default for Brush {
             color: 0x2a77ce,
             radius: 18.,
             hardness: 0.8,
+            clip: None,
             opacity: 1.,
         }
     }
@@ -394,12 +396,9 @@ impl Brush {
         let radius = self.radius;
         let [r, g, b] = rgb(self.color);
         let edge = (radius * (1. - self.hardness)).max(0.5);
-        for j in
-            ((y - radius).floor().max(0.) as u32)..((y + radius).ceil() as u32).min(img.height())
-        {
-            for i in
-                ((x - radius).floor().max(0.) as u32)..((x + radius).ceil() as u32).min(img.width())
-            {
+        let [l, t, w, h] = self.clip.unwrap_or([0, 0, img.width(), img.height()]);
+        for j in ((y - radius).floor() as u32).max(t)..((y + radius).ceil() as u32).min(t + h) {
+            for i in ((x - radius).floor() as u32).max(l)..((x + radius).ceil() as u32).min(l + w) {
                 let dx = i as f32 + 0.5 - x;
                 let dy = j as f32 + 0.5 - y;
                 let dist2 = dx * dx + dy * dy;

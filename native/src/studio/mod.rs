@@ -2,13 +2,15 @@
 //! rendering surface live in the shared GPUI workspace.
 pub mod api;
 mod art;
+pub mod exchange;
 mod graphics;
 mod history;
+mod hwp;
 mod media;
 mod office;
-#[cfg(target_os = "macos")]
 pub use office::print_document;
 mod pixels;
+pub(crate) use pixels::render_image;
 mod solid;
 pub(crate) use solid::prepare_home;
 pub mod worker;
@@ -55,6 +57,7 @@ pub fn for_path(path: &Path) -> Option<&'static str> {
         }
         "xlsx" | "xls" | "xlsb" | "ods" | "gridcraft" => "grid",
         "pptx" | "ppt" | "odp" | "potx" | "ppsx" | "deckcraft" => "deck",
+        "hwp" | "hwpx" => "hwp",
         "pdf" => "pdf",
         _ => return None,
     })
@@ -97,6 +100,7 @@ pub fn can_import_drop(id: &str, files: &[PathBuf]) -> bool {
 fn open(id: &str, path: Option<&Path>, recover: bool) -> Result<Box<dyn Editor>> {
     match id {
         "solid" => solid::open(id, path),
+        "hwp" => hwp::open(path),
         "photo" | "light" | "texture" | "material" | "batch" => art::open(id, path),
         "film" | "ani" | "effect" | "sound" => {
             if let Some(file) = path.filter(|_| recover) {

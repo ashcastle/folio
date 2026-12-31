@@ -1,0 +1,325 @@
+diff --git a/crates/doc/src/eval.rs b/crates/doc/src/eval.rs
+--- a/crates/doc/src/eval.rs
++++ b/crates/doc/src/eval.rs
+@@ -1,6 +1,10 @@
+ //! Timeline evaluation.
+
+ use cad_geom::det::DetMath;
++
++#[path = "feature_bodies.rs"]
++mod feature_bodies;
++use feature_bodies::FeatureBodies;
+
+ #[path = "eval_full_round.rs"]
+ mod full_round;
+@@ -2374,7 +2378,7 @@
+     /// Move, Pattern, etc.).
+     // Names are immutable after a feature completes. Each later snapshot
+     // can retain the same ordered slice until that feature is rebuilt.
+-    pub(crate) feature_bodies: BTreeMap<u64, Arc<[String]>>,
++    pub(crate) feature_bodies: FeatureBodies,
+     /// How far each Hole feature moved its start along the axis onto the first face ahead of the
+     /// position it was given (by feature id): absent when the start stayed.
+     hole_start_moved: BTreeMap<u64, f64>,
+@@ -9978,7 +9982,7 @@
+             && others_same(&self.pattern_body_layouts, &before.pattern_body_layouts, feature)
+             && others_same(&self.member_ends, &before.member_ends, feature)
+             && others_same(&self.named_faces, &before.named_faces, feature)
+-            && others_same(&self.feature_bodies, &before.feature_bodies, feature)
++            && self.feature_bodies.same_except(&before.feature_bodies, feature)
+             && others_same(&self.modelled_threads, &before.modelled_threads, feature);
+         if !same_rest {
+             return None;
+diff --git a/crates/doc/src/model_cache.rs b/crates/doc/src/model_cache.rs
+--- a/crates/doc/src/model_cache.rs
++++ b/crates/doc/src/model_cache.rs
+@@ -1811,7 +1811,7 @@
+                             return Err(bad("saved model: duplicate feature link"));
+                         }
+                     }
+-                    entries
++                    entries.into_iter().collect()
+                 } else {
+                     if s.get("feature_runs").is_some() {
+                         return Err(bad("saved model: missing feature links"));
+@@ -1821,7 +1821,7 @@
+                             let entries: BTreeMap<u64, Vec<String>> = decode(v).map_err(invalid)?;
+                             entries.into_iter().map(|(id, names)| (id, names.into())).collect()
+                         }
+-                        None => BTreeMap::new(),
++                        None => FeatureBodies::default(),
+                     }
+                 },
+                 fitted: decode(field("fitted")?).map_err(invalid)?,
+@@ -2503,7 +2503,7 @@
+         // one annotated variant per original allocation while adopting.
+         let mut annotated = HashMap::new();
+         let mut prepared_states = std::collections::HashSet::new();
+-        let mut known_feature_bodies: BTreeMap<u64, Arc<[String]>> = BTreeMap::new();
++        let mut known_feature_bodies = FeatureBodies::default();
+         // The pose-only features saved at the pose `doc` gives them: their results stand.
+         let mut poses = HashMap::new();
+         let mut stepper = super::CaptureStepper::new(doc, &vals);
+@@ -2790,7 +2790,7 @@
+             // in a thinned file written before `feature_bodies` was saved.
+             {
+                 let mut before = model.empty.clone();
+-                let mut known = BTreeMap::new();
++                let mut known = FeatureBodies::default();
+                 for (f, r) in doc.features.iter().zip(&mut model.results) {
+                     if !r.skipped {
+                         if r.error.is_none() {
+@@ -2891,7 +2891,7 @@
+ /// Fill missing `feature_bodies` entries on an adopted saved state from `before` -> `state` so
+ /// designs saved before `feature_bodies` existed resolve modifying features (Combine, Fillet,
+ /// Shell, Move, etc.) immediately without waiting for an upstream rebuild.
+-fn sync_adopted_feature_bodies(f: &Feature, before: &ModelState, known: &mut BTreeMap<u64, Arc<[String]>>, state: &mut Arc<ModelState>) {
++fn sync_adopted_feature_bodies(f: &Feature, before: &ModelState, known: &mut FeatureBodies, state: &mut Arc<ModelState>) {
+     if let Some(saved) = state.feature_bodies.get(&f.id) {
+         known.insert(f.id, saved.clone());
+     } else {
+@@ -2914,16 +2914,19 @@
+     };
+     if needs_update {
+         let st = Arc::make_mut(state);
+-        // A compact record can omit most of the history. Copy a dense
+-        // tree in order, then let the explicit saved entries override it.
+-        // When few entries are missing, keep the existing tree instead.
++        // Share dense history where possible, preserving explicit saved
++        // entries even when they differ from earlier evaluations.
+         if known.len() >= 128 && st.feature_bodies.len() <= known.len() / 2 {
+             let mut all = known.clone();
+-            all.extend(std::mem::take(&mut st.feature_bodies));
++            for (&id, names) in st.feature_bodies.iter() {
++                all.insert(id, names.clone());
++            }
+             st.feature_bodies = all;
+         } else {
+             for (fid, names) in known.iter() {
+-                st.feature_bodies.entry(*fid).or_insert_with(|| names.clone());
++                if st.feature_bodies.get(fid).is_none() {
++                    st.feature_bodies.insert(*fid, names.clone());
++                }
+             }
+         }
+     }
+@@ -3762,7 +3765,7 @@
+         let f = &doc.features[0];
+         let before = ModelState::default();
+         for step in [1, 2, 4, 30] {
+-            let mut known: BTreeMap<u64, Arc<[String]>> = (100..356).map(|id| (id, Arc::from([format!("body {id}")]))).collect();
++            let known: BTreeMap<u64, Arc<[String]>> = (100..356).map(|id| (id, Arc::from([format!("body {id}")]))).collect();
+             let mut saved: BTreeMap<u64, Arc<[String]>> = (100..356).step_by(step).map(|id| (id, Arc::from([format!("이름 {id}")]))).collect();
+             saved.insert(398, Arc::from(["other".to_owned()]));
+             saved.insert(f.id, Arc::from(["this".to_owned()]));
+@@ -3770,12 +3773,13 @@
+             for (&id, names) in &known {
+                 expected.entry(id).or_insert_with(|| names.clone());
+             }
+-            let mut state = Arc::new(ModelState { feature_bodies: saved, ..ModelState::default() });
++            let mut known: FeatureBodies = known.into_iter().collect();
++            let mut state = Arc::new(ModelState { feature_bodies: saved.into_iter().collect(), ..ModelState::default() });
+             let keep = state.clone();
+             sync_adopted_feature_bodies(f, &before, &mut known, &mut state);
+-            assert_eq!(expected, state.feature_bodies);
+-            for (id, names) in &keep.feature_bodies {
+-                assert!(Arc::ptr_eq(&state.feature_bodies[id], names));
++            assert!(expected.iter().eq(state.feature_bodies.iter()));
++            for (id, names) in keep.feature_bodies.iter() {
++                assert!(state.feature_bodies.get(id).is_some_and(|kept| Arc::ptr_eq(kept, names)));
+             }
+         }
+     }
+diff --git a/crates/doc/src/feature_bodies.rs b/crates/doc/src/feature_bodies.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/doc/src/feature_bodies.rs
+@@ -0,0 +1,188 @@
++//! Ordered feature-to-body links shared by adjacent timeline states.
++//!
++//! Each page is nonempty, contains at most WIDTH rows and precedes every
++//! key in the next page. Boundaries are private and never serialized.
++
++use std::sync::Arc;
++
++type Names = Arc<[String]>;
++type Page = Arc<Vec<(u64, Names)>>;
++const WIDTH: usize = 64;
++
++#[derive(Clone, Default)]
++pub(crate) struct FeatureBodies {
++    pages: Arc<Vec<Page>>,
++    len: usize,
++}
++
++impl FeatureBodies {
++    pub(super) fn len(&self) -> usize {
++        self.len
++    }
++
++    pub(super) fn iter(&self) -> impl Iterator<Item = (&u64, &Names)> {
++        self.pages.iter().flat_map(|p| p.iter()).map(|(id, names)| (id, names))
++    }
++
++    pub(super) fn keys(&self) -> impl Iterator<Item = &u64> {
++        self.iter().map(|(id, _)| id)
++    }
++
++    pub(super) fn same_except(&self, other: &Self, feature: u64) -> bool {
++        Arc::ptr_eq(&self.pages, &other.pages)
++            || self
++                .iter()
++                .filter(|(id, _)| **id != feature)
++                .eq(other.iter().filter(|(id, _)| **id != feature))
++    }
++
++    fn page_for(&self, id: u64) -> usize {
++        self.pages.partition_point(|p| p[0].0 <= id).saturating_sub(1)
++    }
++
++    pub(super) fn get(&self, id: &u64) -> Option<&Names> {
++        let rows = self.pages.get(self.page_for(*id))?;
++        let i = rows.binary_search_by_key(id, |r| r.0).ok()?;
++        Some(&rows[i].1)
++    }
++
++    pub(super) fn insert(&mut self, id: u64, names: Names) {
++        // Appending past a full page keeps that entire page shared.
++        let append = self.pages.last().is_none_or(|p| p[p.len() - 1].0 < id);
++        if append && self.pages.last().is_none_or(|p| p.len() == WIDTH) {
++            Arc::make_mut(&mut self.pages).push(Arc::new(vec![(id, names)]));
++            self.len += 1;
++            return;
++        }
++        let page = if append { self.pages.len() - 1 } else { self.page_for(id) };
++        let pages = Arc::make_mut(&mut self.pages);
++        let rows = &mut pages[page];
++        let at = if append {
++            Err(rows.len())
++        } else {
++            rows.binary_search_by_key(&id, |r| r.0)
++        };
++        match at {
++            Ok(i) => Arc::make_mut(rows)[i].1 = names,
++            Err(i) => {
++                // A cloned Vec has no spare capacity. Allocate space for
++                // the insertion when detaching a page from an older state.
++                if Arc::get_mut(rows).is_none() {
++                    let mut copy = Vec::with_capacity(rows.len() + 1);
++                    copy.extend_from_slice(rows.as_slice());
++                    *rows = Arc::new(copy);
++                }
++                let rows = Arc::make_mut(rows);
++                rows.insert(i, (id, names));
++                self.len += 1;
++                if rows.len() > WIDTH {
++                    let right = rows.split_off(WIDTH / 2);
++                    pages.insert(page + 1, Arc::new(right));
++                }
++            }
++        }
++    }
++
++    pub(super) fn remove(&mut self, id: &u64) {
++        // Sketches and other features with no body output usually remove
++        // an absent key. Look it up before detaching either level.
++        let page = self.page_for(*id);
++        let Some(rows) = self.pages.get(page) else { return };
++        let Ok(i) = rows.binary_search_by_key(id, |r| r.0) else { return };
++        let pages = Arc::make_mut(&mut self.pages);
++        if pages[page].len() == 1 {
++            pages.remove(page);
++        } else {
++            Arc::make_mut(&mut pages[page]).remove(i);
++        }
++        self.len -= 1;
++    }
++}
++
++impl FromIterator<(u64, Names)> for FeatureBodies {
++    fn from_iter<T: IntoIterator<Item = (u64, Names)>>(iter: T) -> Self {
++        let mut map = Self::default();
++        for (id, names) in iter {
++            map.insert(id, names);
++        }
++        map
++    }
++}
++
++impl PartialEq for FeatureBodies {
++    fn eq(&self, other: &Self) -> bool {
++        self.len == other.len && (Arc::ptr_eq(&self.pages, &other.pages) || self.iter().eq(other.iter()))
++    }
++}
++
++impl std::fmt::Debug for FeatureBodies {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.debug_map().entries(self.iter()).finish()
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use std::collections::BTreeMap;
++
++    fn names(id: u64) -> Names {
++        Arc::from([format!("body {id}"), "판".to_string()])
++    }
++
++    #[test]
++    fn folio_body_history_matches_map_after_splits_edits_and_deletions() {
++        let mut actual = FeatureBodies::default();
++        let mut expected = BTreeMap::new();
++        let mut retained = Vec::new();
++        for (step, id) in (0..385).map(|i| (i * 137) % 385).chain([u64::MAX, 0, 137, 384]).enumerate() {
++            let value = names(step as u64);
++            actual.insert(id, value.clone());
++            expected.insert(id, value);
++            assert_eq!(actual.len(), expected.len());
++            assert!(actual.iter().eq(expected.iter()));
++            assert_eq!(actual.get(&id), expected.get(&id));
++            if step % 29 == 0 {
++                retained.push((actual.clone(), expected.clone()));
++            }
++        }
++        let ordered: FeatureBodies = expected.clone().into_iter().collect();
++        assert_eq!(actual, ordered);
++        assert!(actual.same_except(&ordered, 3));
++        actual.insert(3, names(999));
++        assert!(actual.same_except(&ordered, 3));
++        assert!(!actual.same_except(&ordered, 2));
++        for id in [3, 3, u64::MAX].into_iter().chain((0..385).rev()) {
++            expected.remove(&id);
++            actual.remove(&id);
++            assert_eq!(actual.len(), expected.len());
++            assert!(actual.iter().eq(expected.iter()));
++            assert!(actual.get(&id).is_none());
++            assert!(actual.pages.iter().all(|p| !p.is_empty() && p.len() <= WIDTH));
++        }
++        assert!(actual.pages.is_empty());
++        for (state, reference) in retained {
++            assert!(state.iter().eq(reference.iter()));
++        }
++    }
++
++    #[test]
++    fn folio_body_history_shares_unmodified_pages() {
++        let end = (WIDTH * 2) as u64;
++        let older: FeatureBodies = (0..end).map(|id| (id, names(id))).collect();
++        let mut newer = older.clone();
++        newer.remove(&end);
++        assert!(Arc::ptr_eq(&older.pages, &newer.pages));
++        newer.insert(end, names(end));
++        assert!(older.pages.iter().zip(newer.pages.iter()).all(|(a, b)| Arc::ptr_eq(a, b)));
++        let snapshot = newer.clone();
++        newer.insert(0, names(end + 1));
++        assert!(!Arc::ptr_eq(&snapshot.pages[0], &newer.pages[0]));
++        assert!(Arc::ptr_eq(&snapshot.pages[1], &newer.pages[1]));
++        assert!(snapshot.same_except(&newer, 0));
++        newer.remove(&0);
++        assert!(snapshot.same_except(&newer, 0));
++        assert_eq!(older.get(&0), Some(&names(0)));
++        assert!(older.get(&end).is_none());
++    }
++}

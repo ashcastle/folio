@@ -1,7 +1,11 @@
 //! One serial owner for each model. Opening files, rendering large previews,
 //! saving and snapshotting must never run on the GUI thread. No engine state
 //! or GPU handle crosses threads, only immutable frames and input messages.
-use super::{api::*, pixels};
+use super::{
+    api::*,
+    exchange::{self, CopyTo},
+    pixels,
+};
 use crate::{
     home, recovery,
     storage::{self, Fingerprint},
@@ -20,6 +24,7 @@ pub enum Source {
     #[cfg(not(target_os = "macos"))]
     Legacy(crate::legacy::WordSnapshot),
     File(PathBuf),
+    Copy(tempfile::TempPath),
     Recovery(recovery::Project),
 }
 
@@ -32,7 +37,8 @@ pub enum Request {
     Input(u64, Event),
     Resize(Size),
     Save(Save),
-    #[cfg(target_os = "macos")]
+    PasteImage(u64, Vec<u8>),
+    Copy(CopyTo, async_channel::Sender<Result<tempfile::TempPath>>),
     Print(async_channel::Sender<Result<Vec<u8>>>),
     Discard(Option<Arc<PathBuf>>),
 }
@@ -89,6 +95,7 @@ pub struct State {
     pub target: Option<PathBuf>,
     pub extension: &'static str,
     pub dirty: bool,
+    pub export_warning: Option<&'static str>,
     pub undo: bool,
     pub redo: bool,
     pub processed: u64,
@@ -164,7 +171,12 @@ impl Session {
         ensure!(!output.is_closed(), "열기 취소");
         #[cfg(not(target_os = "macos"))]
         let mut legacy = None;
+        let mut copy = None;
         let (file, draft) = match source {
+            Source::Copy(path) => {
+                copy = Some(path);
+                (None, None)
+            }
             #[cfg(not(target_os = "macos"))]
             Source::Legacy(bytes) => {
                 let path = bytes.path().to_path_buf();
@@ -181,7 +193,11 @@ impl Session {
                 (None, Some(draft))
             }
         };
-        let input = draft.as_ref().map(|d| d.path.as_path()).or(file.as_deref());
+        let input = draft
+            .as_ref()
+            .map(|d| d.path.as_path())
+            .or(file.as_deref())
+            .or(copy.as_deref());
         let before = input.map(Path::symlink_metadata).transpose()?;
         ensure!(
             before.as_ref().is_none_or(|m| m.is_file()),
@@ -238,7 +254,7 @@ impl Session {
             storage::check_entry(path, meta)?;
         }
         ensure!(!output.is_closed(), "열기 취소");
-        let saved = draft.is_none().then(|| editor.revision());
+        let saved = (draft.is_none() && copy.is_none()).then(|| editor.revision());
         let snapshot = draft.as_ref().map(|_| editor.revision());
         Ok(Self {
             id,
@@ -369,6 +385,8 @@ impl Session {
             });
             self.file = Some(path.clone());
             self.saved = Some(self.editor.revision());
+        } else {
+            self.editor.export_published(&format);
         }
         Ok(path)
     }
@@ -421,7 +439,6 @@ impl Session {
                 // frame per batch. Never let a subsequent event overtake a save.
                 for batch in 0..64 {
                     match request {
-                        #[cfg(target_os = "macos")]
                         Request::Print(send) => {
                             let result = (|| {
                                 let temp = tempfile::Builder::new()
@@ -442,6 +459,23 @@ impl Session {
                                 Ok(bytes)
                             })();
                             let _ = send.try_send(result);
+                        }
+                        Request::Copy(target, reply) => {
+                            let result = if Some(target) == CopyTo::for_tool(self.id) {
+                                target.render(&mut *self.editor)
+                            } else {
+                                Err(anyhow::anyhow!("다른 도구로 보낼 수 없는 형식입니다."))
+                            };
+                            let _ = reply.try_send(result);
+                        }
+                        Request::PasteImage(serial, bytes) => {
+                            self.processed = self.processed.max(serial);
+                            draw = true;
+                            if let Err(e) =
+                                exchange::paste_bitmap(self.id, &mut *self.editor, bytes)
+                            {
+                                message = Some(format!("그림을 붙여넣지 못했습니다. {e:#}"));
+                            }
                         }
                         Request::Discard(ticket) => {
                             self.releasing = ticket;
@@ -512,6 +546,7 @@ impl Session {
                 target: self.target.as_ref().map(|t| t.path.clone()),
                 extension: self.editor.extension(),
                 dirty: self.dirty(),
+                export_warning: self.editor.export_warning(),
                 undo: self.editor.can_undo(),
                 redo: self.editor.can_redo(),
                 processed: self.processed,
@@ -563,6 +598,83 @@ mod tests {
             format: format.to_owned(),
             extension: path.extension().unwrap().to_str().unwrap().to_owned(),
         }
+    }
+
+    #[test]
+    fn a_saved_batch_keeps_its_zip_until_publication_succeeds() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("input.png");
+        image::RgbaImage::from_pixel(20, 15, image::Rgba([32, 64, 185, 255])).save(&path)?;
+        let size = Size {
+            w: 640.,
+            h: 480.,
+            scale: 1.,
+        };
+        let (output, _receiver) = async_channel::bounded(2);
+        let mut a = Session::open("batch", Source::New, size, &output)?;
+        a.editor.event(Event::Files("import".into(), vec![path]))?;
+        let project = dir.path().join("작업.fbatch");
+        a.save(save(&project, ""))?;
+        assert!(!a.dirty() && a.editor.export_warning().is_none());
+        a.editor.event(Event::Action("batch-run".into()))?;
+        assert!(a.editor.export_warning().is_some());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while a.editor.view(size)?.repaint_ms.is_some() {
+            ensure!(std::time::Instant::now() < deadline, "batch did not finish");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            a.editor.event(Event::Tick)?;
+        }
+        assert!(!a.dirty() && a.editor.export_warning().is_some());
+        a.save(save(&project, ""))?;
+        let zip = dir.path().join("작업.zip");
+        std::fs::write(&zip, "existing")?;
+        assert!(a.save(save(&zip, "zip")).is_err());
+        assert_eq!(std::fs::read(&zip)?, b"existing");
+        assert!(a.editor.export_warning().is_some());
+        let output = dir.path().join("복사본.zip");
+        a.save(save(&output, "zip"))?;
+        assert!(!zip::ZipArchive::new(std::fs::File::open(output)?)?.is_empty());
+        assert!(!a.dirty() && a.editor.export_warning().is_none());
+        assert_eq!(a.file, Some(project.canonicalize()?));
+        Ok(())
+    }
+
+    #[test]
+    fn sending_a_copy_detaches_it_from_the_source_and_releases_the_intermediate_file() -> Result<()>
+    {
+        let dir = tempfile::tempdir()?;
+        let original = dir.path().join("원본.ofani");
+        let size = Size {
+            w: 640.,
+            h: 480.,
+            scale: 1.,
+        };
+        let (output, _receiver) = async_channel::bounded(2);
+        let mut a = Session::open("ani", Source::New, size, &output)?;
+        a.editor.event(Event::Action("ellipse".into()))?;
+        a.save(save(&original, ""))?;
+        let bytes = std::fs::read(&original)?;
+        let revision = a.editor.revision();
+        let photo = CopyTo::for_tool(a.id).unwrap();
+        let temp = photo.render(&mut *a.editor)?;
+        let path = temp.to_path_buf();
+        assert!(std::fs::read(&path)?.starts_with(b"\x89PNG"));
+        assert!(!a.dirty());
+        assert_eq!(a.editor.revision(), revision);
+        let mut b = Session::open(photo.editor(), Source::Copy(temp), size, &output)?;
+        assert!(!path.exists() && b.dirty() && b.target.is_none() && b.file.is_none());
+        assert_eq!(b.id, "photo");
+        let material = CopyTo::for_tool(b.id).unwrap();
+        let temp = material.render(&mut *b.editor)?;
+        let c = Session::open(material.editor(), Source::Copy(temp), size, &output)?;
+        assert!(c.dirty() && c.target.is_none() && c.file.is_none());
+        assert_eq!(c.id, "material");
+        let photo_file = dir.path().join(format!("사본.{}", b.editor.extension()));
+        b.save(save(&photo_file, ""))?;
+        assert!(!b.dirty() && photo_file.is_file());
+        assert_eq!(std::fs::read(original)?, bytes);
+        assert!(c.dirty() && !a.dirty());
+        Ok(())
     }
 
     #[test]

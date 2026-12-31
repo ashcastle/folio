@@ -46,6 +46,10 @@ fn settings(source: &Value) -> Result<Recipe> {
         curve_lights: read("curve", "lights"),
         curve_darks: read("curve", "darks"),
     };
+    if let Some((temp, tint)) = d["wb"]["mode"].as_str().and_then(illuminant) {
+        tone.temperature = temp;
+        tone.tint = tint;
+    }
     if d["treatment"] == "bw" {
         tone.saturation = -100.;
     }

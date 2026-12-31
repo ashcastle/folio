@@ -79,6 +79,12 @@ pub trait Editor {
     /// Write to a temporary file with the requested suffix. Empty format is a normal
     /// project save. A nonempty format is the id from Control::export.
     fn write(&mut self, path: &Path, format: &str) -> Result<()>;
+    /// Work outside the project history can be lost even in a saved tab.
+    fn export_warning(&self) -> Option<&'static str> {
+        None
+    }
+    /// Called only after the host has committed the staged file to disk.
+    fn export_published(&mut self, _format: &str) {}
     /// Editors that embed a file name must see the intended destination,
     /// while writing only the temporary file supplied by the host.
     fn stage_project(&mut self, temp: &Path, target: ProjectWrite<'_>) -> Result<bool> {
@@ -137,6 +143,9 @@ pub enum Control {
         id: String,
         label: String,
         active: bool,
+        /// Opens an inspector group. The button must remain labelled and
+        /// restore the inspector when it was manually hidden.
+        panel: bool,
     },
     Field {
         id: String,
@@ -166,6 +175,15 @@ impl Control {
             id: id.into(),
             label: label.into(),
             active,
+            panel: false,
+        }
+    }
+    pub fn panel(id: impl Into<String>, label: impl Into<String>, active: bool) -> Self {
+        Self::Button {
+            id: id.into(),
+            label: label.into(),
+            active,
+            panel: true,
         }
     }
     pub fn field(id: impl Into<String>, label: impl Into<String>, value: impl ToString) -> Self {

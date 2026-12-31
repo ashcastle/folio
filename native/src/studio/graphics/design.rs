@@ -62,6 +62,11 @@ impl Design {
         self.index
             .min(self.state().doc.spreads.len().saturating_sub(1))
     }
+    fn show_spread(&mut self, index: usize) -> Result<()> {
+        self.exec("edit.deselectAll", json!({}))?;
+        self.index = index;
+        Ok(())
+    }
     fn exec(&mut self, id: &str, args: Value) -> Result<Value> {
         Ok(self.session.execute(id, &args)?)
     }
@@ -86,24 +91,77 @@ impl Design {
         let slot = self.state().canvas_layout().slots[self.spread()];
         let p = slot.to_spread(Point::new(a.start[0], a.start[1]));
         let q = slot.to_spread(Point::new(a.end[0], a.end[1]));
+        if matches!(cmd, "line" | "pencil" | "pline.finish" | "pline.close") {
+            let spread = self.spread();
+            let id = if cmd == "line" {
+                self.exec(
+                    "line.create",
+                    json!({"spread":spread,"a":[p.x,p.y],"b":[q.x,q.y]}),
+                )?
+            } else {
+                let anchors: Vec<_> = if cmd == "pencil" {
+                    let point = |p: figcraft_geom::Point| {
+                        let q = slot.to_spread(Point::new(p.x, p.y));
+                        [q.x, q.y]
+                    };
+                    let mut anchors = Vec::new();
+                    for segment in a.ink()?.segments() {
+                        let c = segment.to_cubic();
+                        if anchors.is_empty() {
+                            anchors.push(json!({"p":point(c.p0)}));
+                        }
+                        if let Some(prev) = anchors.last_mut() {
+                            prev["out"] = json!(point(c.p1));
+                        }
+                        anchors.push(json!({"p":point(c.p3),"in":point(c.p2)}));
+                    }
+                    anchors
+                } else {
+                    a.vertices
+                        .iter()
+                        .map(|&[x, y]| {
+                            let point = slot.to_spread(Point::new(x, y));
+                            json!({"p":[point.x,point.y]})
+                        })
+                        .collect()
+                };
+                self.exec(
+                    "path.create",
+                    json!({"spread":spread,"anchors":anchors,"closed":cmd=="pline.close"}),
+                )?
+            };
+            let ids = json!([id["id"]]);
+            if cmd == "pline.close" {
+                return self.style(a, ids);
+            }
+            let stroke = self.swatch(&a.stroke)?;
+            self.exec(
+                "object.stroke",
+                json!({"ids":ids,"swatch":stroke,"weight":a.weight}),
+            )?;
+            return Ok(());
+        }
         let mut rect = Rect::from_points(p, q);
         let text = cmd == "text";
         if rect.width() < 3. || rect.height() < 3. {
             rect = Rect::new(p.x, p.y, p.x + 192., p.y + if text { 65. } else { 120. });
         }
+        let frame = matches!(cmd, "frame" | "frame.ellipse" | "frame.polygon");
         let shape = match cmd {
-            "ellipse" => "ellipse",
-            "polygon" => "polygon",
+            "ellipse" | "frame.ellipse" => "ellipse",
+            "polygon" | "frame.polygon" => "polygon",
             _ => "rectangle",
         };
-        let mut args = json!({"spread":self.spread(),"rect":area(rect),"shape":shape,"content":if text{"text"}else if cmd=="frame"{"graphic"}else{"unassigned"}});
+        let mut args = json!({"spread":self.spread(),"rect":area(rect),"shape":shape,"content":if text{"text"}else if frame{"graphic"}else{"unassigned"}});
         if text {
             args["text"] = json!(a.text);
         }
         let id = self.exec("frame.create", args)?["id"].clone();
         let ids = json!([id]);
         self.exec("selection.set", json!({"ids":ids}))?;
-        if !text && cmd != "frame" {
+        if text {
+            self.exec("type.char", json!({"attrs":{"size":a.size}}))?;
+        } else if !frame {
             self.style(a, ids)?;
         }
         Ok(())
@@ -119,7 +177,40 @@ impl Design {
                 .collect::<Vec<_>>()
         );
         let (id, args) = match cmd {
-            "rect" | "ellipse" | "polygon" | "frame" | "text" => return self.create(cmd, a),
+            "rect" | "ellipse" | "polygon" | "frame" | "text" | "line" | "pline.finish"
+            | "pline.close" | "pencil" | "frame.ellipse" | "frame.polygon" => {
+                return self.create(cmd, a);
+            }
+            "text.edit" => {
+                let ds = self.state();
+                let tf = ds
+                    .selection
+                    .items
+                    .first()
+                    .and_then(|id| ds.doc.item(*id))
+                    .and_then(|item| item.text_frame())
+                    .context("텍스트 상자를 선택하세요.")?;
+                let story = ds
+                    .doc
+                    .story(tf.story)
+                    .context("스토리를 찾을 수 없습니다.")?;
+                if story.text == a.detail {
+                    return Ok(());
+                }
+                let (start, end, text) = text_change(&story.text, &a.detail);
+                (
+                    "story.replaceRange",
+                    json!({"story":tf.story.0,"start":start,"end":end,"text":text}),
+                )
+            }
+            "text.size" => ("type.char", json!({"attrs":{"size":positive(&a.detail)?}})),
+            "text.left" | "text.center" | "text.right" => {
+                ("type.para", json!({"attrs":{"align":&cmd[5..]}}))
+            }
+            "arrange.front" | "arrange.back" => {
+                ("object.arrange", json!({"ids":ids,"to":&cmd[8..]}))
+            }
+            _ if cmd.starts_with("align.") => ("object.align", json!({"ids":ids,"edge":&cmd[6..]})),
             "style" => return self.style(a, ids),
             "rotate" => ("transform.rotate", json!({"ids":ids,"angle":a.angle})),
             "move" => ("transform.move", json!({"ids":ids,"dx":dx,"dy":dy})),
@@ -142,7 +233,7 @@ impl Design {
         };
         self.exec(id, args)?;
         if cmd.starts_with("page.") {
-            self.index = self.state().doc.spreads.len() - 1;
+            self.show_spread(self.state().doc.spreads.len() - 1)?;
         }
         Ok(())
     }
@@ -155,6 +246,11 @@ impl Model for Design {
         &[
             ("text", "텍스트 상자"),
             ("frame", "그림 틀"),
+            ("frame.ellipse", "타원 그림 틀"),
+            ("frame.polygon", "다각형 그림 틀"),
+            ("line", "선"),
+            ("pline", "펜 경로"),
+            ("pencil", "연필"),
             ("rect", "사각형"),
             ("ellipse", "타원"),
             ("polygon", "다각형"),
@@ -176,6 +272,25 @@ impl Model for Design {
             out.push(Control::note(
                 "변환본입니다. 연결된 이미지와 글꼴을 확인하세요.",
             ));
+        }
+        let ds = self.state();
+        if let [id] = ds.selection.items.as_slice()
+            && let Some(tf) = ds.doc.item(*id).and_then(|i| i.text_frame())
+            && let Some(story) = ds.doc.story(tf.story)
+        {
+            out.extend([
+                Control::field("text.edit", "스토리 전체 변경", &story.text),
+                Control::button("text.left", "왼쪽 맞춤"),
+                Control::button("text.center", "가운데 맞춤"),
+                Control::button("text.right", "오른쪽 맞춤"),
+            ]);
+            if let Some(para) = story.paras.first() {
+                let styles = &ds.doc.styles;
+                let size = styles
+                    .resolve_char(&styles.resolve_para(para).1, story.char_format_at(0))
+                    .size;
+                out.push(Control::field("text.size", "글자 크기", size));
+            }
         }
         if !self.state().selection.items.is_empty() {
             out.extend([
@@ -259,16 +374,31 @@ impl Model for Design {
     }
     fn apply(&mut self, cmd: &str, args: &Params) -> Result<bool> {
         if matches!(cmd, "page.next" | "page.prev") {
-            self.index = if cmd == "page.next" {
+            let index = if cmd == "page.next" {
                 (self.spread() + 1).min(self.state().doc.spreads.len() - 1)
             } else {
                 self.spread().saturating_sub(1)
             };
-            self.exec("edit.deselectAll", json!({}))?;
+            self.show_spread(index)?;
             return Ok(false);
         }
         if cmd == "select.all" {
-            self.exec("edit.selectAll", json!({}))?;
+            // The engine's edit.selectAll includes every spread. This canvas
+            // shows just one, so only its visible, unlocked objects are targets.
+            let doc = &self.state().doc;
+            let ids: Vec<_> = doc.spreads[self.spread()]
+                .items
+                .iter()
+                .filter(|item| {
+                    !item.hidden
+                        && !item.locked
+                        && !doc
+                            .layer(item.layer)
+                            .is_some_and(|l| l.locked || !l.visible)
+                })
+                .map(|item| item.id.0)
+                .collect();
+            self.exec("selection.set", json!({"ids":ids}))?;
             return Ok(false);
         }
         let revision = self.state().revision;
@@ -283,6 +413,19 @@ impl Model for Design {
     fn undo(&mut self, redo: bool) -> Result<()> {
         self.exec(if redo { "edit.redo" } else { "edit.undo" }, json!({}))?;
         self.index = self.spread();
+        // Undo restores a selection saved before any intervening navigation.
+        let ds = self.state();
+        if !ds.selection.items.is_empty() {
+            let visible = ds.canvas_layout().slots[self.index].spread;
+            if ds
+                .selection
+                .items
+                .iter()
+                .any(|&id| ds.doc.find(id).is_none_or(|loc| loc.spread != visible))
+            {
+                self.exec("edit.deselectAll", json!({}))?;
+            }
+        }
         Ok(())
     }
     fn write(&mut self, path: &Path, format: &str) -> Result<()> {

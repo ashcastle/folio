@@ -42,10 +42,29 @@ pub(super) fn film(s: &mut Session, value: &Value) -> Result<()> {
         return Ok(());
     };
     settings(s, &seq["settings"])?;
+    for m in list(&seq["markers"]) {
+        s.doc.markers.push(Marker {
+            at: sec(&m["start"]),
+            length: sec(&m["duration"]),
+            name: title(&m["name"], title(&m["comment"], "마커")).into(),
+        });
+    }
     let mut layer = 0;
     for (kind, audio) in [("video_tracks", false), ("audio_tracks", true)] {
         for track in list(&seq[kind]) {
             ensure!(layer < MAX_LAYERS, "트랙 수가 너무 많습니다.");
+            s.doc.tracks.insert(
+                layer,
+                Track {
+                    name: title(&track["name"], "").into(),
+                    muted: !boolean(&track["enabled"], true) || boolean(&track["muted"], false),
+                    solo: boolean(&track["solo"], false),
+                    mono: audio && track["channels"] == "Mono",
+                    sync_unlocked: !boolean(&track["sync_lock"], true),
+                    gain: n(&track["volume_db"], 0.).clamp(-96., 24.) as f32,
+                    pan: n(&track["pan"], 0.).clamp(-100., 100.) as f32,
+                },
+            );
             for entry in list(&track["items"]) {
                 let id = entry["item"].as_u64().context("잘못된 클립 ID입니다.")?;
                 let item = items
@@ -75,11 +94,8 @@ pub(super) fn film(s: &mut Session, value: &Value) -> Result<()> {
                 c.reverse = boolean(&entry["reverse"], false);
                 c.picture_off = audio;
                 c.audio_off = !audio;
-                c.muted = !boolean(&entry["enabled"], true)
-                    || !boolean(&track["enabled"], true)
-                    || boolean(&track["muted"], false);
-                c.solo = boolean(&track["solo"], false);
-                c.gain = (n(&track["volume_db"], 0.) + n(&entry["gain_db"], 0.)) as f32;
+                c.muted = !boolean(&entry["enabled"], true);
+                c.gain = n(&entry["gain_db"], 0.) as f32;
                 let effects = list(&entry["effects"]);
                 film_effects(&mut c, effects, &s.doc);
                 if item["kind"].get("Graphic").is_some() {
@@ -196,10 +212,43 @@ pub(super) fn sound(s: &mut Session, path: &Path) -> Result<()> {
         s.doc.rate = 44_100;
     }
     let samples = |v: &Value| n(v, 0.) / rate;
+    for m in list(&v["markers"]) {
+        if m["kind"] == "None" {
+            continue;
+        }
+        let at = samples(&m["start"]);
+        let length = if m["kind"] == "Selection" {
+            (samples(&m["end"]) - at).max(0.)
+        } else {
+            0.
+        };
+        s.doc.markers.push(Marker {
+            at,
+            length,
+            name: title(&m["name"], "마커").into(),
+        });
+    }
     let mut skipped = 0;
     for (i, track) in list(&v["tracks"]).iter().enumerate() {
         ensure!(i < MAX_LAYERS as usize, "트랙 수가 너무 많습니다.");
         let mixer = &track["mixer"];
+        let pan = match list(&mixer["pan"]) {
+            [a] => n(a, 0.),
+            [l, r] => (n(l, -1.) + n(r, 1.)) / 2.,
+            _ => 0.,
+        };
+        s.doc.tracks.insert(
+            i as u16,
+            Track {
+                name: title(&track["name"], "").into(),
+                gain: n(&mixer["volume_db"], 0.).clamp(-96., 24.) as f32,
+                pan: (pan * 100.).clamp(-100., 100.) as f32,
+                muted: boolean(&mixer["mute"], false) || boolean(&track["inactive"], false),
+                solo: boolean(&mixer["solo"], false),
+                mono: track["format"] == "Mono",
+                sync_unlocked: false,
+            },
+        );
         let active = track["active_playlist"].as_u64().unwrap_or(0) as usize;
         let clips = list(&track["playlists"][active]["clips"]);
         for entry in clips {
@@ -220,17 +269,10 @@ pub(super) fn sound(s: &mut Session, path: &Path) -> Result<()> {
             );
             c.layer = i as u16;
             c.offset = samples(&audio["offset"]);
-            c.gain =
-                ((n(&entry["gain_db"], 0.) + n(&mixer["volume_db"], 0.)) as f32).clamp(-96., 24.);
+            c.gain = n(&entry["gain_db"], 0.).clamp(-96., 24.) as f32;
             c.fade_in = samples(&entry["fade_in"]["len"]);
             c.fade_out = samples(&entry["fade_out"]["len"]);
-            if list(&mixer["pan"]).len() == 1 {
-                c.pan = n(&mixer["pan"][0], 0.) as f32 * 100.;
-            }
-            c.muted = boolean(&entry["muted"], false)
-                || boolean(&mixer["mute"], false)
-                || boolean(&track["inactive"], false);
-            c.solo = boolean(&mixer["solo"], false);
+            c.muted = boolean(&entry["muted"], false);
             add(s, c)?;
         }
     }

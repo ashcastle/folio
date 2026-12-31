@@ -142,6 +142,20 @@ impl Grid {
             text.chars().count() <= MAX_CELL_CHARS as usize,
             "한 셀에는 32,767자까지 입력할 수 있습니다."
         );
+        if self.validation().is_some() {
+            let _sandbox = io::ScriptSandbox::enter();
+            if let Some((rule, reason)) = engine::cmd::data::check_validation(
+                self.book(),
+                self.doc().sheet_index(),
+                self.cell(),
+                text,
+            ) {
+                if rule.error_style == model::ErrorStyle::Stop {
+                    bail!("유효성 검사 · {reason}");
+                }
+                self.note = reason;
+            }
+        }
         self.run("cell.set", json!({"input":text,"cell":self.cell().a1()}))?;
         Ok(())
     }
@@ -270,6 +284,13 @@ impl Grid {
         self.reveal = true;
         Ok(())
     }
+    fn workbook_name(&self, name: &str) -> Result<&model::workbook::DefinedName> {
+        self.book()
+            .names
+            .iter()
+            .find(|n| n.scope.is_none() && !n.hidden && n.name == name)
+            .context("이름이 없습니다.")
+    }
     pub(super) fn action(&mut self, id: &str) -> Result<()> {
         if let Some(panel) = Panel::parse(id) {
             self.panel = panel;
@@ -277,6 +298,33 @@ impl Grid {
         }
         if let Some((cmd, arg)) = id.split_once(':') {
             match cmd {
+                "validation-item" => {
+                    let rule = self.validation().context("유효성 목록이 없습니다.")?;
+                    ensure!(
+                        rule.kind == model::ValidationKind::List && rule.in_cell_dropdown,
+                        "목록을 선택하세요."
+                    );
+                    let source = self.validation_items(rule);
+                    let choice = source
+                        .items
+                        .get(arg.parse::<usize>()?)
+                        .context("목록을 다시 확인하세요.")?;
+                    let input = self.literal_entry(self.cell(), choice);
+                    self.run("cell.set", json!({"cell":self.cell().a1(),"input":input}))?;
+                }
+                "name-page" => self.name_page = arg.parse()?,
+                "delete-name" => {
+                    self.workbook_name(arg)?;
+                    self.run(
+                        "formulas.deleteName",
+                        json!({"name":arg,"scope":"Workbook"}),
+                    )?;
+                }
+                "chart-legend" if matches!(arg, "none" | "top" | "bottom" | "left" | "right") => {
+                    let c = self.active_chart().context("차트를 선택하세요.")?;
+                    self.run("chart.set", json!({"chart":c.id,"legend":arg}))?;
+                }
+                "goto-name" => self.value("address", arg)?,
                 "tab" => self.select_sheet(arg.parse()?)?,
                 "chart" => self.chart(arg)?,
                 "object" => {
@@ -290,6 +338,21 @@ impl Grid {
                 }
                 "refresh" => {
                     self.run("pivot.refresh", json!({"pivot":arg.parse::<u32>()?}))?;
+                }
+                "pivot-chart" => {
+                    let pivot = arg.parse::<u32>()?;
+                    let title = self
+                        .sheet()
+                        .pivots
+                        .iter()
+                        .find(|p| p.id == pivot)
+                        .context("피벗을 선택하세요.")?
+                        .name
+                        .clone();
+                    let out =
+                        self.run("insert.pivotChart", json!({"pivot":pivot,"title":title}))?;
+                    self.select_inserted("chart", &out);
+                    self.reveal_object();
                 }
                 "agg" => {
                     ensure!(
@@ -329,6 +392,26 @@ impl Grid {
             return Ok(());
         }
         match id {
+            "print-portrait" | "print-landscape" | "print-grid" | "print-headings"
+            | "print-selection" | "print-normal" | "print-width" | "print-fit" => {
+                let params = match id {
+                    "print-portrait" => json!({"orientation":"portrait"}),
+                    "print-landscape" => json!({"orientation":"landscape"}),
+                    "print-grid" => json!({"gridlines":!self.sheet().print.gridlines}),
+                    "print-headings" => json!({"headings":!self.sheet().print.headings}),
+                    "print-selection" => {
+                        ensure!(
+                            self.selection().ranges.len() == 1,
+                            "인쇄할 직사각형 범위를 하나 선택하세요."
+                        );
+                        json!({"printArea":self.range().a1()})
+                    }
+                    "print-normal" => json!({"scale":100}),
+                    "print-width" => json!({"fitWidth":1,"fitHeight":0}),
+                    _ => json!({"fitToPage":true}),
+                };
+                self.run("pageLayout.pageSetup", params)?;
+            }
             "formula" => self.focus = Some("cell".into()),
             "go" => self.focus = Some("address".into()),
             "find" => {
@@ -365,6 +448,20 @@ impl Grid {
                     json!({"range":r.a1(),"header":self.headers}),
                 )?;
                 self.panel = Panel::Data;
+            }
+            "row-after" => {
+                let row = self.range().end.row + 2;
+                ensure!(row <= MAX_ROWS, "마지막 행 아래에 삽입할 수 없습니다.");
+                self.run("home.insertRows", json!({"rows":format!("{row}:{row}")}))?;
+            }
+            "column-after" => {
+                let column = self.range().end.col + 1;
+                ensure!(column < MAX_COLS, "마지막 열 오른쪽에 삽입할 수 없습니다.");
+                let col = col_to_letters(column);
+                self.run("home.insertColumns", json!({"cols":format!("{col}:{col}")}))?;
+            }
+            "validation-clear" => {
+                self.run("data.validation", json!({"clear":true}))?;
             }
             "sort-up" | "sort-down" => {
                 let r = self.selection_for_data();
@@ -426,6 +523,14 @@ impl Grid {
                     self.object = None;
                 }
             }
+            "chart-switch" | "chart-grid" => {
+                let c = self.active_chart().context("차트를 선택하세요.")?;
+                if id == "chart-switch" {
+                    self.run("chart.switchRowColumn", json!({"chart":c.id}))?;
+                } else {
+                    self.run("chart.set", json!({"chart":c.id,"gridlines":!c.gridlines}))?;
+                }
+            }
             "chart-labels" => {
                 if let Some(c) = self.active_chart() {
                     self.run(
@@ -433,6 +538,14 @@ impl Grid {
                         json!({"chart":c.id,"dataLabels":!c.data_labels}),
                     )?;
                 }
+            }
+            "cond-scale" | "cond-above" => {
+                let rule = if id == "cond-scale" {
+                    json!({"type":"colorScale","colors":["#F8696B","#FFEB84","#63BE7B"]})
+                } else {
+                    json!({"type":"aboveAverage","preset":"greenFill"})
+                };
+                self.run("home.conditionalFormat", json!({"rule":rule}))?;
             }
             "cond-bar" | "cond-dups" => {
                 let rule = if id == "cond-bar" {
@@ -457,6 +570,75 @@ impl Grid {
             Ok(n)
         };
         match id {
+            "clipboard.paste-values" => self.paste_values(text)?,
+            "paper" | "printArea" | "titleRows" | "titleCols" => {
+                ensure!(!value.contains('!'), "현재 시트의 범위만 입력하세요.");
+                self.run("pageLayout.pageSetup", json!({(id):value}))?;
+            }
+            "print-scale" => {
+                let scale = number()?;
+                ensure!(
+                    (10.0..=400.).contains(&scale),
+                    "인쇄 배율은 10~400%로 입력하세요."
+                );
+                self.run("pageLayout.pageSetup", json!({"scale":scale}))?;
+            }
+            "validation-list" | "validation-whole" | "validation-decimal" | "validation-length"
+            | "validation-custom" => self.set_validation(id, value)?,
+            "sort-custom" => self.sort_keys(value)?,
+            "cond-greater" | "cond-text" => {
+                ensure!(!value.is_empty(), "서식 조건을 입력하세요.");
+                let rule = if id == "cond-greater" {
+                    let n = value.parse::<f64>()?;
+                    ensure!(n.is_finite(), "기준값을 확인하세요.");
+                    json!({"type":"cellIs","operator":"greaterThan","value":n,"preset":"greenFill"})
+                } else {
+                    json!({"type":"containsText","text":value,"preset":"yellowFill"})
+                };
+                self.run("home.conditionalFormat", json!({"rule":rule}))?;
+            }
+            "define-name" => {
+                ensure!(
+                    self.selection().ranges.len() == 1,
+                    "연속된 범위를 선택하세요."
+                );
+                ensure!(
+                    !self
+                        .book()
+                        .names
+                        .iter()
+                        .any(|n| n.scope.is_none() && n.name.eq_ignore_ascii_case(value)),
+                    "이미 사용 중인 이름입니다."
+                );
+                self.run("formulas.defineName", json!({"name":value}))?;
+            }
+            "name-filter" => {
+                self.name_filter = value.into();
+                self.name_page = 0;
+            }
+            _ if id.starts_with("rename-name:") || id.starts_with("refers:") => {
+                let (cmd, name) = id.split_once(':').unwrap();
+                let n = self.workbook_name(name)?;
+                let current = self.name_reference(&n.formula);
+                let (new_name, formula) = if cmd == "rename-name" {
+                    (value, current.as_str())
+                } else {
+                    (name, value.strip_prefix('=').unwrap_or(value))
+                };
+                if new_name != name || formula != current {
+                    self.run(
+                        "formulas.defineName",
+                        json!({
+                            "name": new_name,
+                            "oldName": name,
+                            "scope": "Workbook",
+                            "oldScope": "Workbook",
+                            "comment": n.comment,
+                            "refersTo": format!("={formula}")
+                        }),
+                    )?;
+                }
+            }
             "address" => {
                 self.run("edit.goTo", json!({"reference":value}))?;
                 self.reveal = true;
@@ -517,6 +699,22 @@ impl Grid {
             "pivot-rows" => self.pivot.row = value.into(),
             "pivot-columns" => self.pivot.column = value.into(),
             "pivot-values" => self.pivot.value = value.into(),
+            "chart-style" | "chart-x" | "chart-y" => {
+                let chart = self.active_chart().context("차트를 선택하세요.")?.id;
+                let params = match id {
+                    "chart-x" => json!({"chart":chart,"xTitle":text}),
+                    "chart-y" => json!({"chart":chart,"yTitle":text}),
+                    _ => {
+                        let style = value.parse::<u32>()?;
+                        ensure!(
+                            (1..=48).contains(&style),
+                            "1–48 사이의 스타일을 입력하세요."
+                        );
+                        json!({"chart":chart,"style":style})
+                    }
+                };
+                self.run("chart.set", params)?;
+            }
             "chart-title" => {
                 if let Some(chart) = self.active_chart() {
                     self.run("chart.set", json!({"chart":chart.id,"title":text}))?;

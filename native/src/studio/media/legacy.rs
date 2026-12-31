@@ -145,6 +145,7 @@ pub(super) fn load(s: &mut Session, path: &Path) -> Result<String> {
         (Tool::Ani, "xfl" | "fla") => animation::xfl(s, &file(path, 256 << 20)?)?,
         _ => bail!("도구와 프로젝트 형식이 일치하지 않습니다."),
     }
+    s.doc.sort_markers();
     let missing = s
         .doc
         .clips
@@ -274,11 +275,12 @@ fn short_label(text: &str) -> String {
         .collect()
 }
 pub(super) fn write_subtitles(s: &Session, path: &Path, format: &str) -> Result<()> {
+    let solo = s.doc.solo();
     let mut cues: Vec<_> = s
         .doc
         .clips
         .iter()
-        .filter(|c| !c.muted && matches!(c.source, Source::Title(_)))
+        .filter(|c| s.doc.enabled(c, solo) && matches!(c.source, Source::Title(_)))
         .collect();
     ensure!(!cues.is_empty(), "내보낼 자막이 없습니다.");
     cues.sort_by(|a, b| a.start.total_cmp(&b.start));

@@ -730,3 +730,309 @@ fn solid_native_parametric_counterbore() -> Result<()> {
     assert!((volume(&mut s)? - (30000. - removed)).abs() < 0.05);
     Ok(())
 }
+
+#[test]
+fn solid_tool_registry_and_assembly_units() -> Result<()> {
+    let mut ids = std::collections::BTreeSet::new();
+    for &(id, label, tool) in commands::TOOLS {
+        assert!(ids.insert(id), "duplicate tool {id}");
+        assert_eq!(tool.name(), label);
+        assert!(!(tool.sketch() && tool.boolean()));
+        assert!(!tool.drawing() || tool.sketch());
+        let mut fields = std::collections::BTreeSet::new();
+        for &(key, _, _) in tool.fields() {
+            assert!(fields.insert(key), "{id}: {key}");
+        }
+    }
+    let joint: kernel::Joint =
+        serde_json::from_value(json!([17, "Hinge", "revolute", [["angle", 45.0]]]))?;
+    assert_eq!(joint.id, 17);
+    assert_eq!(joint.axes, [("angle".to_owned(), 45.)]);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires the built folio-solid worker"]
+fn solid_native_sweep_loft_and_path_preview() -> Result<()> {
+    let mut s = Solid::open(None)?;
+    let bar = s.view(SIZE)?.toolbar;
+    for key in [
+        "sketch",
+        "sketch.xy",
+        "revolve",
+        "fillet",
+        "chamfer",
+        "assembly",
+        "mirror",
+        "array",
+        "loft",
+        "sweep",
+        "zoom.in",
+        "top",
+        "home",
+    ] {
+        assert!(
+            bar.iter()
+                .any(|c| matches!(c,Control::Button{id,..} if id==key))
+        );
+    }
+    for key in ["sketch", "assembly", "view", "export", "fillet", "sweep"] {
+        assert!(
+            bar.iter()
+                .any(|c| matches!(c,Control::Button{id,panel:true,..} if id==key)),
+            "{key}"
+        );
+    }
+    run(&mut s, "view")?;
+    let views = s.view(SIZE)?.toolbar;
+    for key in ["wire", "smooth", "edges", "left", "bottom", "back"] {
+        assert!(
+            views
+                .iter()
+                .any(|c| matches!(c,Control::Button{id,..} if id==key)),
+            "{key}"
+        );
+    }
+    run(&mut s, "select")?;
+    let span = s.camera.span;
+    run(&mut s, "zoom.in")?;
+    assert!(s.camera.span < span);
+    run(&mut s, "zoom.out")?;
+    assert!((s.camera.span - span).abs() < 1e-6);
+    for id in ["sketch.xy", "circle"] {
+        run(&mut s, id)?;
+    }
+    input(&mut s, "radius", 3)?;
+    for id in ["apply", "finish", "sketch.xz", "line"] {
+        run(&mut s, id)?;
+    }
+    input(&mut s, "x2", 0)?;
+    input(&mut s, "y2", 20)?;
+    for id in ["apply", "finish", "sweep"] {
+        run(&mut s, id)?;
+    }
+    let revision = s.revision();
+    run(&mut s, "preview")?;
+    assert_eq!(s.preview.as_ref().unwrap().bodies.len(), 1);
+    assert_eq!(s.revision(), revision);
+    run(&mut s, "apply")?;
+    assert!((volume(&mut s)? - 180. * std::f64::consts::PI).abs() < 0.01);
+    s.event(Event::Undo)?;
+    assert_eq!(s.revision(), revision);
+    run(&mut s, "pipe")?;
+    input(&mut s, "wall", 1)?;
+    input(&mut s, "diameter", 6)?;
+    run(&mut s, "apply")?;
+    assert!((volume(&mut s)? - 100. * std::f64::consts::PI).abs() < 0.01);
+
+    let mut s = Solid::open(None)?;
+    for (z, x, y) in [(0, 20, 10), (25, 10, 5)] {
+        run(&mut s, "sketch")?;
+        input(&mut s, "plane.offset", z)?;
+        run(&mut s, "sketch.xy")?;
+        run(&mut s, "rect.center")?;
+        input(&mut s, "x2", x)?;
+        input(&mut s, "y2", y)?;
+        run(&mut s, "apply")?;
+        run(&mut s, "finish")?;
+    }
+    run(&mut s, "loft")?;
+    let ids: Vec<_> = s.model.sketches.iter().map(|s| s.feature).collect();
+    assert!(run(&mut s, "apply").is_err());
+    for id in ids {
+        run(&mut s, &format!("section:{id}"))?;
+    }
+    run(&mut s, "apply")?;
+    assert!((volume(&mut s)? - 35000. / 3.).abs() < 0.01);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires the built folio-solid worker"]
+fn solid_native_trim_and_split() -> Result<()> {
+    let mut s = Solid::open(None)?;
+    s.view(SIZE)?;
+    run(&mut s, "sketch.xy")?;
+    for coords in [[-20, 0, 20, 0], [0, -20, 0, 20]] {
+        run(&mut s, "line")?;
+        for (key, n) in ["x", "y", "x2", "y2"].into_iter().zip(coords) {
+            input(&mut s, key, n)?;
+        }
+        run(&mut s, "apply")?;
+    }
+    let original = s.revision();
+    run(&mut s, "trim")?;
+    let at = s.camera.xy([10., 0., 0.]);
+    click(&mut s, at)?;
+    assert!(
+        !s.model
+            .active_sketch()
+            .unwrap()
+            .points
+            .iter()
+            .any(|(_, p)| p[0] > 0.1)
+    );
+    s.event(Event::Undo)?;
+    assert_eq!(s.revision(), original);
+    run(&mut s, "break")?;
+    click(&mut s, at)?;
+    assert_eq!(s.model.active_sketch().unwrap().lines.len(), 3);
+    let split = s.revision();
+    run(&mut s, "spline")?;
+    for pt in [[-20., 10.], [-10., 20.], [0., 25.]] {
+        s.draw_at(pt)?;
+    }
+    s.event(Event::Undo)?;
+    assert_eq!(s.revision(), split);
+    assert_eq!(s.anchors.len(), 2);
+    s.draw_at([10., 15.])?;
+    run(&mut s, "finish")?;
+    assert!(s.model.active.is_none());
+    assert!(s.model.sketches[0].lines.len() > 3);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires the built folio-solid worker"]
+fn solid_native_assembly_drive_roundtrip() -> Result<()> {
+    let mut s = Solid::open(None)?;
+    for (name, x) in [("Plate", 0), ("Arm", 100)] {
+        run(&mut s, "box")?;
+        input(&mut s, "body_name", name)?;
+        input(&mut s, "x", x)?;
+        run(&mut s, "apply")?;
+    }
+    for id in ["assembly", "body:0", "body:1", "components"] {
+        run(&mut s, id)?;
+    }
+    assert_eq!(s.model.occurrences.len(), 2);
+    let parts: Vec<_> = s
+        .model
+        .occurrences
+        .iter()
+        .map(|o| format!("part:{}", o.id))
+        .collect();
+    for id in parts {
+        run(&mut s, &id)?;
+    }
+    run(&mut s, "kind:revolute")?;
+    input(&mut s, "joint.name", "Hinge")?;
+    run(&mut s, "joint.built")?;
+    input(&mut s, "motion:0", 30)?;
+    run(&mut s, "joint.drive")?;
+    run(&mut s, "position.capture")?;
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("조립.solidcraft");
+    s.write(&path, "")?;
+    let mut reopened = Solid::open(Some(&path))?;
+    let j = &reopened.model.joints[0];
+    assert_eq!(j.name, "Hinge");
+    assert!((j.axes[0].1 - 30.).abs() < 1e-5);
+    let select = format!("joint:{}", j.id);
+    run(&mut reopened, "assembly")?;
+    run(&mut reopened, &select)?;
+    run(&mut reopened, "joint.delete")?;
+    assert!(reopened.model.joints.is_empty());
+    reopened.event(Event::Undo)?;
+    assert_eq!(reopened.model.joints.len(), 1);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires the built folio-solid worker"]
+fn solid_native_motion_limits_and_scrub() -> Result<()> {
+    let mut s = Solid::open(None)?;
+    s.view(SIZE)?;
+    for x in [0, 100] {
+        run(&mut s, "box")?;
+        input(&mut s, "x", x)?;
+        run(&mut s, "component.new")?;
+        run(&mut s, "apply")?;
+    }
+    run(&mut s, "assembly")?;
+    let parts: Vec<_> = s
+        .model
+        .occurrences
+        .iter()
+        .map(|o| format!("part:{}", o.id))
+        .collect();
+    for id in parts {
+        run(&mut s, &id)?;
+    }
+    run(&mut s, "kind:revolute")?;
+    assert!(
+        s.view(SIZE)?
+            .toolbar
+            .iter()
+            .any(|c| matches!(c,Control::Button{id,..} if id=="joint.built"))
+    );
+    run(&mut s, "joint.built")?;
+    let joint = s.model.joints[0].id;
+    input(&mut s, "limit:0:0", -45)?;
+    input(&mut s, "limit:0:1", 60)?;
+    run(&mut s, "limit.set:0")?;
+    input(&mut s, "motion:0", 85)?;
+    run(&mut s, "joint.drive")?;
+    assert!((s.model.joints[0].axes[0].1 - 60.).abs() < 1e-5);
+    run(&mut s, "motion")?;
+    input(&mut s, "study.name", "Hinge sweep")?;
+    input(&mut s, "study.steps", 10)?;
+    input(&mut s, &format!("track:{joint}:0"), "0=0, 5=30, 10=60")?;
+    run(&mut s, "study.ease")?;
+    run(&mut s, "study.save")?;
+    let before = s.revision();
+    click(&mut s, [SIZE.w * 0.5, SIZE.h - 76.])?;
+    assert!((s.preview.as_ref().unwrap().joints[0].axes[0].1 - 30.).abs() < 1e-5);
+    run(&mut s, "study.play")?;
+    assert!(s.view(SIZE)?.repaint_ms.is_some());
+    s.event(Event::Tick)?;
+    assert!(s.preview.as_ref().unwrap().joints[0].axes[0].1 > 30.);
+    run(&mut s, "study.play")?;
+    assert!(s.view(SIZE)?.repaint_ms.is_none());
+    assert_eq!(s.revision(), before);
+    run(&mut s, "study.apply")?;
+    assert_ne!(s.revision(), before);
+    s.event(Event::Undo)?;
+    assert_eq!(s.revision(), before);
+    run(&mut s, "motion")?;
+    run(&mut s, "study.delete")?;
+    assert!(s.model.studies.is_empty());
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires the built folio-solid worker"]
+fn solid_native_nested_assembly() -> Result<()> {
+    let mut s = Solid::open(None)?;
+    for name in ["Frame", "Pin"] {
+        run(&mut s, "assembly")?;
+        input(&mut s, "part.name", name)?;
+        run(&mut s, "part.create")?;
+    }
+    run(&mut s, "box")?;
+    run(&mut s, "apply")?;
+    run(&mut s, "part.root")?;
+    let parent = s.model.occurrences[0].component;
+    let root = format!("part:{}", s.model.occurrences[0].id);
+    let pin = format!("part:{}", s.model.occurrences[1].id);
+    assert_eq!(s.model.occurrences[1].parent, parent);
+    for id in ["assembly", &pin, "part.unnest"] {
+        run(&mut s, id)?;
+    }
+    assert_eq!(s.model.occurrences[1].parent, 0);
+    for id in [&pin[..], &root, "part.nest"] {
+        run(&mut s, id)?;
+    }
+    assert_eq!(s.model.occurrences[1].parent, parent);
+    run(&mut s, &pin)?;
+    input(&mut s, "x", 100)?;
+    run(&mut s, "part.copy")?;
+    assert_eq!(s.model.bodies.len(), 2);
+    assert_eq!(
+        s.model.occurrences[1].component,
+        s.model.occurrences[2].component
+    );
+    s.event(Event::Undo)?;
+    assert_eq!(s.model.bodies.len(), 1);
+    Ok(())
+}

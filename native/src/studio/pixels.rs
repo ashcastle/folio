@@ -26,10 +26,10 @@ impl Cache {
                     .remove(&key)
                     .filter(|(source, _)| source.ptr_eq(&Arc::downgrade(rgba)))
                     .unwrap_or_else(|| {
-                        let mut bgra = RgbaImage::new(rgba.width(), rgba.height());
-                        convert(rgba.as_raw(), bgra.as_mut());
-                        let frame = Frame::new(bgra);
-                        (Arc::downgrade(rgba), Arc::new(RenderImage::new([frame])))
+                        (
+                            Arc::downgrade(rgba),
+                            render_image(rgba.width(), rgba.height(), rgba.as_raw()),
+                        )
                     })
             });
             images.push(image.clone());
@@ -37,6 +37,12 @@ impl Cache {
         self.0 = next;
         images
     }
+}
+
+pub(crate) fn render_image(width: u32, height: u32, rgba: &[u8]) -> Arc<RenderImage> {
+    let mut bgra = RgbaImage::new(width, height);
+    convert(rgba, bgra.as_mut());
+    Arc::new(RenderImage::new([Frame::new(bgra)]))
 }
 
 mod convert;

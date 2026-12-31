@@ -32,6 +32,48 @@ const ACCENT: Color = 0x67d9cb;
 
 type Image = Arc<RgbaImage>;
 
+/// Keep every control searchable. When GPUI opens the inspector at row zero,
+/// bring the requested section to the top without changing document history.
+#[derive(Default)]
+struct Inspector(String);
+
+impl Inspector {
+    fn open(&mut self, id: &str) -> bool {
+        if !id.starts_with("panel.") {
+            return false;
+        }
+        id.clone_into(&mut self.0);
+        true
+    }
+    fn show(
+        &self,
+        bar: &mut Vec<Control>,
+        side: &mut [Control],
+        at: usize,
+        groups: &[(&str, &str, usize)],
+    ) {
+        let notes = side
+            .iter()
+            .take_while(|c| matches!(c, Control::Note(_)))
+            .count();
+        let mut buttons = Vec::new();
+        for &(id, label, start) in groups {
+            if start >= side.len() {
+                continue;
+            }
+            let active = self.0 == id;
+            if active && start > notes {
+                side[notes..].rotate_left(start - notes);
+            }
+            // Contextual tools such as crop already have a toolbar button.
+            if !label.is_empty() {
+                buttons.push(Control::panel(id, label, active));
+            }
+        }
+        bar.splice(at..at, buttons);
+    }
+}
+
 /// Immutable image planes are shared by model snapshots. Charge the history
 /// for planes replaced or changed by a command, not for a slider adjustment.
 struct Step<T> {
@@ -242,6 +284,90 @@ mod check {
     }
     pub(super) fn field(id: &str, value: &str) -> Event {
         Event::Value(id.into(), value.into())
+    }
+
+    #[test]
+    fn art_panels_reveal_working_controls_without_touching_history() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("frame.png");
+        png(&file, 24, 18)?;
+        for (id, groups) in [
+            (
+                "photo",
+                &[
+                    ("panel.layers", "레이어 ·"),
+                    ("panel.size", "이미지 크기"),
+                    ("panel.adjust", "사진 보정"),
+                    ("panel.export", "내보내기"),
+                ][..],
+            ),
+            (
+                "material",
+                &[
+                    ("panel.nodes", "노드 추가"),
+                    ("panel.graph", "그래프"),
+                    ("panel.export", "내보내기"),
+                ],
+            ),
+            (
+                "texture",
+                &[
+                    ("panel.channels", "텍스처 채널"),
+                    ("panel.size", "텍스처 설정"),
+                    ("panel.bake", "메시 맵 베이크"),
+                    ("panel.layers", "레이어"),
+                    ("panel.export", "내보내기"),
+                ],
+            ),
+            (
+                "light",
+                &[
+                    ("panel.rating", "frame"),
+                    ("panel.adjust", "사진 보정"),
+                    ("panel.export", "현재 사진 내보내기"),
+                ],
+            ),
+            (
+                "batch",
+                &[("panel.adjust", "사진 보정"), ("panel.size", "일괄 변환")],
+            ),
+        ] {
+            let mut editor = open(
+                id,
+                matches!(id, "photo" | "light" | "batch").then_some(file.as_path()),
+            )?;
+            if id == "texture" {
+                editor.event(action("uv"))?;
+            }
+            let revision = editor.revision();
+            let first = editor.view(SIZE)?;
+            for &(key, label) in groups {
+                assert!(
+                    first
+                        .toolbar
+                        .iter()
+                        .any(|c| matches!(c,Control::Button{id,panel:true,..} if id==key)),
+                    "{id} {key}"
+                );
+                editor.event(action(key))?;
+                let v = editor.view(SIZE)?;
+                assert!(
+                    v.toolbar
+                        .iter()
+                        .any(|c| matches!(c,Control::Button{id,active:true,..} if id==key))
+                );
+                assert!(
+                    matches!(v.side.iter().find(|c|!matches!(c,Control::Note(_))),Some(Control::Section(s)) if s.starts_with(label)),
+                    "{id} {key} {:?}",
+                    v.side.first()
+                );
+                assert_eq!(editor.revision(), revision);
+            }
+            if id == "batch" {
+                assert!(matches!(&first.toolbar[1],Control::Button{id,..} if id=="batch-run"));
+            }
+        }
+        Ok(())
     }
 
     #[test]

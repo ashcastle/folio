@@ -6,6 +6,7 @@ use std::ops::Range;
 pub enum Face {
     Heading(u8),
     Strong,
+    Strike,
     Code,
     Emphasis,
     Link,
@@ -72,6 +73,7 @@ pub fn render(input: &str) -> Layout {
                         style = Some(Face::Code);
                     }
                     Tag::Strong => style = Some(Face::Strong),
+                    Tag::Strikethrough => style = Some(Face::Strike),
                     Tag::Emphasis => style = Some(Face::Emphasis),
                     Tag::Link { .. } => style = Some(Face::Link),
                     Tag::Image { .. } => out.push("[그림 · "),

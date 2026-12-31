@@ -235,6 +235,19 @@ def check_cold_history(binary, directory):
     with worker(binary, profile, timeout=600) as (call, _):
         again = call("open", path=source)
         require(again["recomputed"] == 0 and again.digest == first.digest, "Reopen changed the initial model")
+        # Exercise both sides of an output-history page and the point where
+        # the original component is transferred. The active state can be
+        # rebuilt from a sparse or a complete model cache.
+        for count in (1, 63, 64, 65, 128, 130):
+            at = call("edit", "timeline.rollback", feature=count)
+            require([body["name"] for body in at["bodies"]] == names[:count],
+                    f"Changed body order at feature {count}")
+        end = call("edit", "timeline.rollback", position="end")
+        require(end.digest == first.digest, "Displayed body changed after leaving rollback")
+        cut = call("edit", "timeline.suppress", feature=len(features))
+        require(cut.digest != first.digest, "Suppressing the final cut had no effect")
+        require(call("edit", "edit.undo").digest == first.digest, "Undo after cached rollback lost a body")
+        require(call("edit", "edit.redo").digest == cut.digest, "Redo after cached rollback changed the cut")
     require(source.read_bytes() == original, "Cold load changed the source")
 
 
@@ -321,6 +334,47 @@ def check_display_cache(binary, directory):
         require(fallback["bodies"] == first["bodies"], "Damaged cache changed topology")
         call("finish-cache")
     require(saved.stat().st_size > 9 and source.read_bytes() == original, "Cache repair failed")
+
+
+def check_assembly_and_sweep(binary, directory):
+    profile = directory / "assembly"
+    profile.mkdir()
+    with worker(binary, profile) as (call, _):
+        section = call("edit", "sketch.create", plane="XY")["active"]
+        # File-backed fonts and insertion belong outside the edit channel.
+        call("edit", "sketch.text", at=[0, 0], text="Label", font="external.ttf", failed=True)
+        call("edit", "component.insert_design", path="other.sc", failed=True)
+        call("edit", "sketch.circle.center", center=[0, 0], radius=3)
+        call("edit", "sketch.finish")
+        route = call("edit", "sketch.create", plane="XZ")["active"]
+        line = call("edit", "sketch.line", points=[[0, 0], [0, 20]])["sketches"][-1]["lines"][0][0]
+        before = call("edit", "sketch.finish")
+        params = dict(sketch=section, path_sketch=route, path=[line], operation="new", body_name="Pin")
+        preview = call("preview", "solid.sweep", **params)
+        require(len(preview["bodies"]) == 1 and call("state")["revision"] == before["revision"], "Preview committed")
+        call("edit", "solid.sweep", **params)
+        require(math.isclose(measure(call), 180 * math.pi, rel_tol=1e-6), "Incorrect swept volume")
+        call("edit", "solid.box", length=10, width=5, height=5, corner=[10, 0, 0], body_name="Arm")
+        parts = call("edit", "component.from_bodies", bodies=["Pin", "Arm"])["occurrences"]
+        joint = call("edit", "joint.as_built", a=parts[0][0], b=parts[1][0], type="revolute")["joints"][0]
+        call("edit", "joint.limits", joint=joint[0], index=0, min=-45, max=60)
+        limited = call("edit", "joint.drive", joint=joint[0], values=[90])
+        require(math.isclose(limited["joints"][0][3][0][1], 60), "Joint ignored its upper limit")
+        track = dict(joint=joint[0], index=0, points=[[0, 0], [5, 30], [10, 60]], easings=["ease_in_out"] * 2)
+        before = call("edit", "motion.study", name="Hinge", steps=10, keys=[track])
+        study = before["studies"][0][0]
+        call("edit", "motion.play", study=study, step=5, preview=True, failed=True)
+        frame = call("preview", "motion.play", study=study, step=5)
+        require(frame.digest != before.digest and call("state").digest == before.digest, "Motion preview leaked")
+        require(call("state")["revision"] == before["revision"], "Motion preview recorded an edit")
+        call("edit", "motion.play", study=study, step=5)
+        call("edit", "component.capture_position")
+        path = directory / "조립.solidcraft"
+        call("save", path=path)
+        loaded = call("open", path=path)
+        require(loaded["studies"] == before["studies"], "Motion study lost on reopen")
+        reopened = loaded["joints"][0]
+        require(reopened[:3] == joint[:3] and math.isclose(reopened[3][0][1], 30), "Joint or angle changed")
 
 
 def check(binary, directory):
@@ -488,6 +542,7 @@ def main():
                 state = call("open", path=model) if model else call("state")
                 print(json.dumps(dict(launch=i + 1, bodies=len(state["bodies"]), wall_ms=elapsed(start, state))), flush=True)
         check(binary, folder)
+        check_assembly_and_sweep(binary, folder)
         check_legacy_cache(binary, folder)
         check_cold_history(binary, folder)
         check_pending_reopen(binary, folder)

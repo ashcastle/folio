@@ -13,6 +13,11 @@ pub struct Entry {
     pub name: String,
     time: u64,
 }
+impl Entry {
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+}
 #[derive(Default)]
 pub struct History {
     pub entries: Vec<Entry>,

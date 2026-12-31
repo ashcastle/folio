@@ -1,8 +1,8 @@
 //! The launcher only draws GPUI tiles. Tool sessions start on demand.
-use crate::{document::Kind, history::History};
+use crate::{document::Kind, history::History, portable::icons};
 use gpui::{
-    ClickEvent, Context, Div, FontWeight, Image, ImageFormat, Img, Stateful, Window, div, img,
-    prelude::*, px, rgb,
+    ClickEvent, Context, Div, FontWeight, Img, RenderImage, Stateful, Window, div, img, prelude::*,
+    px, rgb,
 };
 use std::sync::{Arc, OnceLock};
 
@@ -10,6 +10,8 @@ use std::sync::{Arc, OnceLock};
 pub enum Action {
     New(Kind),
     Open,
+    SimpleOpen,
+    SearchRecent,
     Tool(&'static str),
     Recover(usize),
     Recent(usize),
@@ -20,10 +22,10 @@ type Handler<T> = fn(&mut T, Action, &mut Window, &mut Context<T>);
 type Choice = (&'static str, &'static str, &'static str, Action);
 use Action::{New, Tool};
 const NEW: &[Choice] = &[
-    ("new-docx", "Word 문서", "DOCX", New(Kind::Word)),
-    ("new-hwpx", "한글 문서", "HWPX", New(Kind::Hwpx)),
-    ("new-xlsx", "스프레드시트", "XLSX", New(Kind::Sheet)),
-    ("new-pptx", "프레젠테이션", "PPTX", New(Kind::Slides)),
+    ("new-docx", "Word 문서", "DOCX", Tool("word")),
+    ("new-hwpx", "한글 문서", "HWPX", Tool("hwp")),
+    ("new-xlsx", "스프레드시트", "XLSX", Tool("grid")),
+    ("new-pptx", "프레젠테이션", "PPTX", Tool("deck")),
     ("new-md", "Markdown", "MD", New(Kind::Markdown)),
     (
         "new-template",
@@ -49,6 +51,7 @@ const STUDIO: &[Choice] = &[
     ("batch", "사진 일괄 처리", "여러 크기 · ZIP", Tool("batch")),
 ];
 const OFFICE: &[Choice] = &[
+    ("hwp", "한글 편집", "쪽 · 글자 서식", Tool("hwp")),
     ("word", "문서 교정", "서식 · 검토", Tool("word")),
     ("grid", "데이터 분석", "피벗 · 차트", Tool("grid")),
     ("deck", "슬라이드 디자인", "마스터 · 효과", Tool("deck")),
@@ -74,13 +77,31 @@ pub fn title(id: &str) -> &'static str {
         .unwrap_or("Folio")
 }
 
+/// Rasterize each embedded symbol once at its display resolution. SVGs
+/// without explicit dimensions can otherwise allocate their whole font
+/// coordinate grid, and asynchronous requests leave the first toolbar blank.
+pub(crate) fn raster(svg: &[u8], pixels: i32) -> Arc<RenderImage> {
+    use gpui::{DevicePixels, SvgRenderer, SvgSize, size};
+    thread_local! {
+        static RENDERER: SvgRenderer = SvgRenderer::new(Arc::new(()));
+    }
+    RENDERER.with(|renderer| {
+        let tree = renderer.parse_svg(svg).expect("embedded desktop artwork");
+        let length = DevicePixels(pixels);
+        renderer
+            .render_parsed(&tree, SvgSize::Size(size(length, length)))
+            .expect("rasterize desktop artwork")
+    })
+}
+
 pub fn art(name: &str) -> Img {
+    let name = if name == "hwp" { "new-hwpx" } else { name };
     macro_rules! images { ($($name:literal),+) => {
         match name {
             $($name => {
-                static DATA: OnceLock<Arc<Image>> = OnceLock::new();
-                DATA.get_or_init(||Arc::new(Image::from_bytes(ImageFormat::Svg,
-                    include_bytes!(concat!("../art/home-",$name,".svg")).to_vec()))).clone()
+                static DATA: OnceLock<Arc<RenderImage>> = OnceLock::new();
+                DATA.get_or_init(||raster(
+                    include_bytes!(concat!("../art/home-",$name,".svg")), 96)).clone()
             },)+
             _ => unreachable!("unknown home artwork")
         }
@@ -241,14 +262,18 @@ pub fn render<T: 'static>(
                         .border_color(rgb(0x7b9dcc))
                         .px(px(18.))
                         .py(px(7.))
+                        .gap(px(6.))
+                        .child(icons::app("open", 19.))
                         .child("파일 열기…"),
                 ),
         )
         .child(
             heading("새로 만들기").child(
-                button("hwp", New(Kind::Hwp), cx, run)
+                button("new-binary-hwp", New(Kind::Hwp), cx, run)
                     .text_size(px(12.))
                     .px(px(6.))
+                    .gap(px(5.))
+                    .child(icons::app("hwp", 17.))
                     .child("HWP로 만들기"),
             ),
         )
@@ -260,6 +285,8 @@ pub fn render<T: 'static>(
                     button("all-tools", Tool("chooser"), cx, run)
                         .text_size(px(12.))
                         .px(px(6.))
+                        .gap(px(5.))
+                        .child(icons::app("commands", 17.))
                         .child("작업 찾기…"),
                 ),
             )
@@ -289,12 +316,25 @@ pub fn render<T: 'static>(
                     .w_full()
                     .h(px(25.))
                     .px(px(3.))
+                    .gap(px(5.))
+                    .child(icons::app("recent", 16.))
                     .child(div().truncate().child(item.name.clone())),
             );
         }
         side = side.child(div().h(px(12.)));
     }
-    side = side.child(heading("최근 문서"));
+    side = side.child(
+        heading("최근 문서").child(
+            button("search-recent", Action::SearchRecent, cx, run)
+                .gap(px(4.))
+                .text_size(px(12.))
+                .px(px(5.))
+                .py(px(3.))
+                .tooltip(icons::hint("최근 문서 열기"))
+                .child(icons::app("find", 15.))
+                .child("검색"),
+        ),
+    );
     if history.entries.is_empty() {
         side = side.child(
             div()
@@ -313,31 +353,41 @@ pub fn render<T: 'static>(
                             .flex_1()
                             .h(px(25.))
                             .px(px(3.))
-                            .child(div().truncate().child(entry.name.clone())),
+                            .gap(px(5.))
+                            .tooltip(icons::hint(entry.path().display().to_string()))
+                            .child(icons::path_icon(entry.path(), 16.))
+                            .child(div().min_w_0().truncate().child(entry.name.clone())),
                     )
                     .child(
                         button(("forget", i), Action::Forget(i), cx, run)
                             .px(px(5.))
-                            .child("×"),
+                            .tooltip(icons::hint("최근 문서 목록에서 제외"))
+                            .child(icons::app("close", 13.)),
                     ),
             );
         }
         side = side.child(
             button("clear-history", Action::Clear, cx, run)
                 .mt(px(4.))
+                .gap(px(5.))
+                .child(icons::app("delete", 16.))
                 .child("목록 비우기"),
         );
     }
     side = side
         .child(heading("문서 도구").mt(px(16.)))
         .child(
-            button("layout", Tool("editor"), cx, run)
+            button("simple-open", Action::SimpleOpen, cx, run)
                 .py(px(4.))
-                .child("페이지 · 서식 편집기 열기"),
+                .gap(px(5.))
+                .child(icons::app("simple", 16.))
+                .child("문단 · 셀 간편 편집으로 열기…"),
         )
         .child(
             button("plain", New(Kind::Text), cx, run)
                 .py(px(4.))
+                .gap(px(5.))
+                .child(icons::app("txt", 16.))
                 .child("새 텍스트 파일"),
         );
     let body = if wide {
@@ -355,4 +405,24 @@ pub fn render<T: 'static>(
         .text_size(px(12.))
         .line_height(px(17.))
         .child(body)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn structured_documents_open_native_layout_tools_from_home() {
+        for (key, target) in [
+            ("new-docx", "word"),
+            ("new-hwpx", "hwp"),
+            ("new-xlsx", "grid"),
+            ("new-pptx", "deck"),
+        ] {
+            assert!(
+                NEW.iter()
+                    .any(|item| item.0 == key && matches!(item.3,Action::Tool(id) if id==target))
+            );
+            assert!(tools().any(|id| id == target));
+        }
+    }
 }

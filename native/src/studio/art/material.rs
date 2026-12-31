@@ -13,6 +13,8 @@ use pbr::{Channel, Maps, Viewer};
 use std::{collections::BTreeMap, fs, path::PathBuf, sync::Mutex};
 use texturecraft_geom::{Mesh, primitives};
 use texturecraft_texel::{linear_to_srgb, srgb_to_linear};
+mod arrange;
+use arrange::Annotation;
 mod controls;
 mod engine;
 mod package;
@@ -63,6 +65,8 @@ struct Model {
     package: Package,
     index: usize,
     selected: Option<NodeId>,
+    others: std::collections::BTreeSet<NodeId>,
+    annotation: Option<Annotation>,
     warning: Option<String>,
 }
 
@@ -90,18 +94,30 @@ impl Model {
         );
         package::validate(&self.package)
     }
-    fn new() -> Result<Self> {
+    fn empty() -> Self {
         let mut package = Package::new("Material");
         let mut graph = Graph::new("Surface");
         graph.size = [9, 9];
         graph.absolute_output_size = Some([9, 9]);
         package.graphs.push(graph);
-        let mut model = Self {
+        Self {
             package,
             index: 0,
             selected: None,
+            others: Default::default(),
+            annotation: None,
             warning: None,
-        };
+        }
+    }
+    fn resolution(&mut self, size: [u32; 2]) {
+        let g = self.graph_mut();
+        g.size = size.map(u32::ilog2);
+        g.absolute_output_size = Some(g.size.map(|v| v as i32));
+        g.relative_output_size = None;
+        g.output_size_function = None;
+    }
+    fn new() -> Result<Self> {
+        let mut model = Self::empty();
         let texture = model.generator("brick_1", [0., 32.])?;
         let params = &mut model.graph_mut().node_mut(texture)?.params;
         params.insert("Tiling".into(), Value::Int(5));
@@ -273,11 +289,16 @@ impl Model {
         Ok(())
     }
     fn add_bitmap(&mut self, path: &Path, at: Point) -> Result<NodeId> {
-        let source = raster::decode(&archive::read(path)?, &archive::extension(path))?;
+        let source = photo::decode(&archive::read(path)?, &archive::name(path))?;
         ensure!(
             u64::from(source.width()) * u64::from(source.height()) <= 16 * MIB as u64,
             "맵 크기를 1,677만 화소 이하로 줄여 주세요."
         );
+        if self.graph().nodes.is_empty() {
+            self.resolution(
+                [source.width(), source.height()].map(|n| n.clamp(32, 4096).next_power_of_two()),
+            );
+        }
         // Keep grayscale and 16-bit data maps in their native precision.
         // Float textures stay linear in the embedded OpenEXR resource.
         let format = match source.color() {
@@ -340,8 +361,8 @@ enum Drag {
     Pan,
     Rotate,
     Light,
-    Node {
-        id: NodeId,
+    Marquee(Point),
+    Item {
         start: Point,
         original: Point,
         moved: bool,
@@ -349,7 +370,14 @@ enum Drag {
     Wire,
 }
 
+struct Wire {
+    from: NodeId,
+    output: String,
+    detach: Option<(NodeId, String)>,
+}
+
 pub(super) struct Material {
+    inspector: Inspector,
     journal: Journal<Model>,
     cache: Mutex<eval::Cache>,
     render: Option<engine::Render>,
@@ -360,7 +388,7 @@ pub(super) struct Material {
     channel: Channel,
     layout: canvas::Layout,
     drag: Option<Drag>,
-    pending: Option<(NodeId, String)>,
+    pending: Option<Wire>,
     cursor: Point,
     focus: Option<String>,
 }
@@ -368,10 +396,18 @@ pub(super) struct Material {
 impl Material {
     pub(super) fn open(path: Option<&Path>) -> Result<Self> {
         let model = match path {
+            Some(p) if !matches!(archive::extension(p).as_str(), "mcraft" | "sbs" | "mcmat") => {
+                let mut m = Model::empty();
+                m.selected = Some(m.add_bitmap(p, [0., 0.])?);
+                Self::assign(&mut m, Channel::BaseColor)?;
+                m.validate()?;
+                m
+            }
             Some(p) => Model::read(&archive::read(p)?, &archive::extension(p))?,
             None => Model::new()?,
         };
         Ok(Self {
+            inspector: Inspector::default(),
             journal: Journal::new(model),
             cache: Mutex::new(eval::Cache::new(128 * MIB)),
             render: None,
@@ -407,7 +443,8 @@ impl Material {
     }
     fn select(&mut self, id: NodeId) -> Result<()> {
         self.model().graph().node(id)?;
-        self.journal.state.selected = Some(id);
+        self.journal.state.choose([id]);
+        self.inspector.0.clear();
         Ok(())
     }
     fn assign(next: &mut Model, c: Channel) -> Result<()> {
@@ -445,7 +482,7 @@ impl Material {
             }
             id
         };
-        next.selected = Some(id);
+        next.choose([id]);
         self.commit(next, true)
     }
     fn import(&mut self, paths: Vec<PathBuf>) -> Result<()> {
@@ -463,12 +500,25 @@ impl Material {
             } else {
                 next.add_bitmap(&path, pos)?
             };
-            next.selected = Some(id);
+            next.choose([id]);
             next.validate()?;
         }
         self.commit(next, true)
     }
     fn action(&mut self, id: &str) -> Result<()> {
+        if self.inspector.open(id) {
+            return Ok(());
+        }
+        if id.starts_with("add.")
+            || id.starts_with("source.")
+            || id.starts_with("annotation.")
+            || matches!(
+                id,
+                "add-frame" | "add-comment" | "select-all" | "node-preview"
+            )
+        {
+            self.inspector.0.clear();
+        }
         match id {
             "fit" => {
                 self.layout.fit = true;
@@ -524,7 +574,7 @@ impl Material {
             );
             let selected = graph.nodes.first().map(|n| n.id);
             self.journal.state.index = index;
-            self.journal.state.selected = selected;
+            self.journal.state.choose(selected);
             self.viewer.invalidate();
             self.invalidate(true);
             return Ok(());
@@ -532,37 +582,78 @@ impl Material {
         let mut next = self.model().clone();
         let mut fit = false;
         match id {
-            "duplicate" => {
-                let mut node = next.node()?.clone();
-                ensure!(node.def != "output", "출력 노드는 채널로 추가하세요.");
-                node.pos = vacant(next.graph(), [node.pos[0], node.pos[1] + 156.]);
-                let old = node.id;
-                let new = next.graph_mut().add_node(&node.def, node.pos);
-                node.id = new;
-                *next.graph_mut().node_mut(new)? = node;
-                let wires = next
+            "select-upstream" | "select-downstream" => {
+                let anchor = next.id()?;
+                let graph = next.graph();
+                let ids = if id == "select-upstream" {
+                    graph.upstream(anchor)
+                } else {
+                    graph.downstream(anchor)
+                };
+                self.journal
+                    .state
+                    .choose(std::iter::once(anchor).chain(ids));
+                return Ok(());
+            }
+            "select-all" | "frame-contents" => {
+                let frame = if id == "frame-contents" {
+                    let Some(Annotation::Frame(i)) = next.annotation else {
+                        bail!("프레임을 선택하세요.")
+                    };
+                    Some(&next.graph().frames[i])
+                } else {
+                    None
+                };
+                let ids = next
                     .graph()
-                    .connections
+                    .nodes
                     .iter()
-                    .filter(|c| c.to == old)
-                    .cloned()
+                    .filter(|n| frame.is_none_or(|f| f.contains_position(n.pos)))
+                    .map(|n| n.id)
                     .collect::<Vec<_>>();
-                for c in wires {
-                    next.link(c.from, &c.from_port, new, &c.to_port)?;
-                }
-                next.selected = Some(new);
+                self.journal.state.choose(ids);
+                return Ok(());
+            }
+            "add-frame" | "add-comment" => {
+                next.add_annotation(id == "add-frame")?;
+                self.commit(next, true)?;
+                self.focus = Some("item-text".into());
+                return Ok(());
+            }
+            "frame-title" => {
+                let Some(Annotation::Frame(i)) = next.annotation else {
+                    bail!("프레임을 선택하세요.")
+                };
+                let f = &mut next.graph_mut().frames[i];
+                f.title_visible = !f.title_visible;
+            }
+            "duplicate" | "duplicate-unlinked" => {
+                next.duplicate(id == "duplicate")?;
                 fit = true;
             }
             "disable" => {
-                let n = next.node_mut()?;
-                n.disabled = !n.disabled;
+                let disabled = !next.node()?.disabled;
+                for node in next.selection() {
+                    next.graph_mut().node_mut(node)?.disabled = disabled;
+                }
             }
             "delete" => {
-                let id = next.id()?;
-                next.graph_mut().remove_nodes(&[id]);
-                next.selected = None;
+                match next.annotation {
+                    Some(Annotation::Frame(i)) => {
+                        next.graph_mut().frames.remove(i);
+                    }
+                    Some(Annotation::Comment(i)) => {
+                        next.graph_mut().comments.remove(i);
+                    }
+                    None => {
+                        next.id()?;
+                        let ids = next.selection();
+                        next.graph_mut().remove_nodes(&ids);
+                    }
+                }
+                next.choose([]);
             }
-            "new-graph" => {
+            "new-graph" | "empty-graph" | "pbr-graph" | "duplicate-graph" => {
                 let mut n = next.package.graphs.len() + 1;
                 while next
                     .package
@@ -572,18 +663,61 @@ impl Material {
                 {
                     n += 1;
                 }
-                let mut graph = Graph::new(&format!("Surface_{n}"));
-                graph.size = [9; 2];
-                graph.absolute_output_size = Some([9; 2]);
-                let id = graph.add_node("uniform", [0., 0.]);
+                let name = format!("Surface_{n}");
+                let graph = if id == "duplicate-graph" {
+                    let mut graph = next.graph().clone();
+                    graph.name = name;
+                    graph.folder.clear();
+                    graph
+                } else {
+                    let mut graph = Graph::new(&name);
+                    graph.size = [9; 2];
+                    graph.absolute_output_size = Some([9; 2]);
+                    graph
+                };
+                let selected = graph.nodes.first().map(|n| n.id);
                 next.index = next.package.graphs.len();
                 next.package.graphs.push(graph);
-                next.selected = Some(id);
-                Self::assign(&mut next, Channel::BaseColor)?;
+                next.choose(selected);
+                if id == "new-graph" || id == "pbr-graph" {
+                    for (i, (channel, color)) in [
+                        (Channel::BaseColor, [0.5, 0.5, 0.5, 1.]),
+                        (Channel::Normal, [0.5, 0.5, 1., 1.]),
+                        (Channel::Roughness, [0.5, 0.5, 0.5, 1.]),
+                        (Channel::Metallic, [0., 0., 0., 1.]),
+                        (Channel::Height, [0., 0., 0., 1.]),
+                        (Channel::AmbientOcclusion, [1.; 4]),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        let source = next.graph_mut().add_node("uniform", [0., i as f32 * 170.]);
+                        next.choose([source]);
+                        if id == "pbr-graph" {
+                            let params = &mut next.node_mut()?.params;
+                            params.insert("color_mode".into(), Value::Bool(i < 2));
+                            params.insert("color".into(), Value::Color(color));
+                        }
+                        Self::assign(&mut next, channel)?;
+                        if id == "new-graph" {
+                            break;
+                        }
+                    }
+                    next.choose([next.graph().nodes[0].id]);
+                }
                 fit = true;
             }
             _ => {
-                if let Some(s) = id.strip_prefix("assign.") {
+                if let Some(mode) = id.strip_prefix("align.") {
+                    next.align(mode)?;
+                    fit = true;
+                } else if let Some(index) = id.strip_prefix("annotation.") {
+                    let item = arrange::annotations(next.graph())
+                        .nth(index.parse()?)
+                        .context("주석 또는 프레임을 확인하세요.")?;
+                    self.journal.state.annotate(item);
+                    return Ok(());
+                } else if let Some(s) = id.strip_prefix("assign.") {
                     let channel = Channel::parse(s).context("채널을 확인하세요.")?;
                     Self::assign(&mut next, channel)?;
                     self.channel = channel;
@@ -594,27 +728,22 @@ impl Material {
                         return Ok(());
                     }
                 } else if let Some(port) = id.strip_prefix("wire.") {
-                    self.pending = Some((next.id()?, port.to_owned()));
+                    self.pending = Some(Wire {
+                        from: next.id()?,
+                        output: port.to_owned(),
+                        detach: None,
+                    });
                     return Ok(());
                 } else if let Some(port) = id.strip_prefix("connect.") {
-                    let (from, output) = self
-                        .pending
-                        .as_ref()
-                        .context("먼저 출력 단자를 누르세요.")?;
-                    let to = next.id()?;
-                    next.link(*from, output, to, port)?;
+                    ensure!(self.pending.is_some(), "먼저 출력 단자를 누르세요.");
+                    return self.finish_wire(next.id()?, port);
                 } else if let Some(s) = id.strip_prefix("resolution.") {
                     let px = integer(s, 32, 4096)?;
                     ensure!(
                         px.is_power_of_two(),
                         "해상도는 2의 거듭제곱으로 선택하세요."
                     );
-                    let g = next.graph_mut();
-                    let exp = px.ilog2();
-                    g.size = [exp; 2];
-                    g.absolute_output_size = Some([exp as i32; 2]);
-                    g.relative_output_size = None;
-                    g.output_size_function = None;
+                    next.resolution([px; 2]);
                 } else if let Some(s) = id.strip_prefix("toggle.") {
                     let value = controls::value(&next, s)?;
                     let Value::Bool(b) = value else {
@@ -638,9 +767,45 @@ impl Material {
     fn field(&mut self, id: &str, text: &str) -> Result<()> {
         let mut next = self.model().clone();
         match id {
+            _ if id.starts_with("item-") => next.annotation_field(id, text)?,
             "label" => {
                 ensure!(text.chars().count() <= 120, "이름은 120자까지 입력하세요.");
                 next.node_mut()?.label = text.to_owned();
+            }
+            "width" | "height" => {
+                let n = integer(text, 32, 4096)?;
+                ensure!(n.is_power_of_two(), "해상도는 2의 거듭제곱으로 선택하세요.");
+                let mut size = next.graph().size_px();
+                size[usize::from(id == "height")] = n;
+                next.resolution(size);
+            }
+            "graph-name" => {
+                let name = text.trim();
+                ensure!(
+                    !name.is_empty()
+                        && name.len() <= 128
+                        && name.chars().all(|c| c.is_alphanumeric() || c == '_'),
+                    "문자, 숫자, 밑줄로 이름을 입력하세요."
+                );
+                let old = next.graph().sbs_path();
+                next.graph_mut().name = name.into();
+                let new = next.graph().sbs_path();
+                ensure!(
+                    next.package
+                        .graphs
+                        .iter()
+                        .filter(|g| g.sbs_path() == new)
+                        .count()
+                        == 1,
+                    "이미 있는 그래프 이름입니다."
+                );
+                for graph in &mut next.package.graphs {
+                    for instance in graph.instances_mut() {
+                        if instance.package.is_empty() && instance.graph == old {
+                            instance.graph.clone_from(&new);
+                        }
+                    }
+                }
             }
             "seed" => {
                 let g = next.graph_mut();
@@ -706,10 +871,23 @@ impl Editor for Material {
             Event::Files(_, paths) => return self.import(paths),
             Event::Pointer(p) => return self.pointer(p),
             Event::Key(k) => match k.key.as_str() {
-                "backspace" | "delete" if self.model().selected.is_some() => {
+                "backspace" | "delete"
+                    if self.model().selected.is_some() || self.model().annotation.is_some() =>
+                {
                     return self.action("delete");
                 }
-                "d" if k.ctrl => return self.action("duplicate"),
+                "a" if k.ctrl => return self.action("select-all"),
+                "g" if k.ctrl => return self.action("add-frame"),
+                "d" if k.ctrl => {
+                    return self.action(if k.shift {
+                        "duplicate-unlinked"
+                    } else {
+                        "duplicate"
+                    });
+                }
+                "enter" if self.model().annotation.is_some() => {
+                    self.focus = Some("item-text".into())
+                }
                 "escape" => {
                     self.pending = None;
                     self.drag = None;

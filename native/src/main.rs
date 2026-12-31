@@ -48,10 +48,6 @@ fn main() {
         Ok(platform) => gpui::Application::with_platform(std::rc::Rc::new(platform)),
         Err(error) => windows_startup_failure(error),
     };
-    #[cfg(target_os = "macos")]
-    let app = gpui::Application::with_platform(std::rc::Rc::new(
-        gpui_platform_macos::MacPlatform::new(false),
-    ));
 
     let args = std::env::args_os()
         .skip(1)
@@ -69,18 +65,30 @@ fn main() {
     };
     #[cfg(not(feature = "visual-tests"))]
     let check: Option<PathBuf> = None;
+    #[cfg(target_os = "macos")]
+    let app = {
+        let platform = gpui_platform_macos::MacPlatform::new(false);
+        // Verification must not select the app or flash a Dock icon even
+        // briefly. Set the policy before AppKit starts its application loop.
+        if check.is_some() {
+            gpui::Platform::set_activation_policy(&platform, gpui::ActivationPolicy::Accessory);
+        }
+        gpui::Application::with_platform(std::rc::Rc::new(platform))
+    };
     let paths: Vec<_> = args.map(PathBuf::from).collect();
     let home = paths.is_empty();
     #[cfg(target_os = "macos")]
     let incoming = {
         let (send, incoming) = async_channel::unbounded::<Vec<PathBuf>>();
-        app.on_open_urls(move |urls| {
-            let paths = urls
-                .iter()
-                .filter_map(|s| Url::parse(s).ok()?.to_file_path().ok())
-                .collect();
-            let _ = send.try_send(paths);
-        });
+        if check.is_none() {
+            app.on_open_urls(move |urls| {
+                let paths = urls
+                    .iter()
+                    .filter_map(|s| Url::parse(s).ok()?.to_file_path().ok())
+                    .collect();
+                let _ = send.try_send(paths);
+            });
+        }
         incoming
     };
     app.run(move |cx: &mut App| {
@@ -90,7 +98,14 @@ fn main() {
             gpui::QuitMode::LastWindowClosed
         });
         portable::prompt::install(cx);
-        let bounds = Bounds::centered(None, size(px(1180.), px(784.)), cx);
+        let dimensions = size(px(1180.), px(784.));
+        #[cfg(feature = "visual-tests")]
+        let dimensions = if check.is_some() && std::env::var_os("FOLIO_CHECK_NARROW").is_some() {
+            size(px(625.), px(380.))
+        } else {
+            dimensions
+        };
+        let bounds = Bounds::centered(None, dimensions, cx);
         let opening = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),

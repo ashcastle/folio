@@ -238,7 +238,7 @@ fn hex(c: [f32; 4]) -> String {
         packed([c[0], c[1], c[2]].map(|v| (linear_to_srgb(v.max(0.)) * 255.).round() as u8));
     format!("#{value:06X}")
 }
-fn rgba(text: &str, a: f32) -> Result<[f32; 4]> {
+pub(super) fn rgba(text: &str, a: f32) -> Result<[f32; 4]> {
     let [r, g, b] = rgb(color(text)?).map(|v| srgb_to_linear(v as f32 / 255.));
     Ok([r, g, b, a])
 }
@@ -415,6 +415,8 @@ impl Material {
             Control::choice("surface", "3D 재질", self.preview == Preview::Surface),
             Control::choice("node-preview", "노드 보기", self.preview == Preview::Node),
             Control::Separator,
+            Control::panel("add-comment", "주석", false),
+            Control::panel("add-frame", "프레임", false),
             Control::button("add.uniform", "+ 단색"),
             Control::button("add.blend", "+ 혼합"),
             Control::button("source.crystal_1", "+ 결정"),
@@ -422,6 +424,29 @@ impl Material {
             Control::files("bitmap", "이미지·재질 노드", true),
             Control::export("maps", "PBR 맵 ZIP", "zip"),
         ];
+        view.toolbar.extend([
+            Control::button("pbr-graph", "PBR 그래프"),
+            Control::button("select-all", "모두 선택"),
+        ]);
+        if model.selected.is_some()
+            && !graph
+                .nodes
+                .iter()
+                .any(|n| model.chosen(n.id) && n.def == "output")
+        {
+            view.toolbar.push(Control::button("duplicate", "노드 복제"));
+        }
+        if model.selected.is_some() || model.annotation.is_some() {
+            view.toolbar.push(Control::button("delete", "선택 삭제"));
+        }
+        if !model.others.is_empty() {
+            view.toolbar.extend([
+                Control::button("align.left", "왼쪽 정렬"),
+                Control::button("align.top", "위 정렬"),
+                Control::button("align.hdistribute", "가로 간격"),
+                Control::button("align.vdistribute", "세로 간격"),
+            ]);
+        }
         let list = &mut view.side;
         if let Some(warning) = &model.warning {
             list.push(Control::note(warning));
@@ -429,14 +454,81 @@ impl Material {
         if let Some((id, err)) = render.errors.first_key_value() {
             list.push(Control::note(format!("노드 {} · {err}", id.0)));
         }
+        if let Some(item) = model.annotation {
+            match item {
+                Annotation::Frame(i) => {
+                    let f = &graph.frames[i];
+                    list.extend([
+                        Control::section("프레임"),
+                        Control::field("item-text", "제목", &f.title),
+                        Control::field("item-description", "설명", &f.description),
+                        Control::choice("frame-title", "제목 표시", f.title_visible),
+                        Control::field("item-color", "영역 색상", hex(f.color)),
+                        Control::field("item-opacity", "불투명도", f.color[3]),
+                        Control::button("frame-contents", "영역 안 노드 선택"),
+                        Control::button("delete", "프레임만 삭제"),
+                    ]);
+                }
+                Annotation::Comment(i) => {
+                    list.extend([
+                        Control::section("주석"),
+                        Control::field("item-text", "내용", &graph.comments[i].text),
+                        Control::button("delete", "주석 삭제"),
+                    ]);
+                }
+            }
+            let [x, y, w, h] = item.rect(graph);
+            list.extend([
+                Control::field("item-x", "X", x),
+                Control::field("item-y", "Y", y),
+                Control::field("item-width", "너비", w),
+                Control::field("item-height", "높이", h),
+            ]);
+        }
+        if !model.others.is_empty() {
+            list.push(Control::section(format!(
+                "노드 {}개 정렬",
+                model.others.len() + 1
+            )));
+            for (key, label) in [
+                ("left", "왼쪽"),
+                ("right", "오른쪽"),
+                ("top", "위"),
+                ("bottom", "아래"),
+                ("hcenter", "가로 중앙"),
+                ("vcenter", "세로 중앙"),
+                ("hdistribute", "가로 간격"),
+                ("vdistribute", "세로 간격"),
+                ("grid", "격자에 맞춤"),
+            ] {
+                list.push(Control::button(format!("align.{key}"), label));
+            }
+        }
         if let Ok(n) = model.node() {
             list.push(Control::section(format!("{} · {}", n.id.0, title(n))));
             list.push(Control::field("label", "이름", &n.label));
             list.push(Control::choice("disable", "우회", n.disabled));
-            if n.def != "output" {
+            if !graph
+                .nodes
+                .iter()
+                .any(|n| model.chosen(n.id) && n.def == "output")
+            {
                 list.push(Control::button("duplicate", "노드 복제"));
+                list.push(Control::button("duplicate-unlinked", "연결 없이 복제"));
             }
             list.push(Control::button("delete", "노드 삭제"));
+            if graph.connections.iter().any(|edge| edge.to == n.id) {
+                list.push(Control::button(
+                    "select-upstream",
+                    "연결된 입력 노드 모두 선택",
+                ));
+            }
+            if graph.connections.iter().any(|edge| edge.from == n.id) {
+                list.push(Control::button(
+                    "select-downstream",
+                    "연결된 출력 노드 모두 선택",
+                ));
+            }
             for spec in Spec::node(model) {
                 spec.controls(list);
             }
@@ -500,6 +592,8 @@ impl Material {
             ));
         }
         list.push(Control::section(format!("{} × {} px", w, h)));
+        list.push(Control::field("width", "너비 px", w));
+        list.push(Control::field("height", "높이 px", h));
         for edge in [128, 256, 512, 1024, 2048] {
             list.push(Control::choice(
                 format!("resolution.{edge}"),
@@ -511,6 +605,7 @@ impl Material {
         for spec in Spec::graph(model) {
             spec.controls(list);
         }
+        let export = list.len();
         list.push(Control::section("내보내기"));
         list.push(Control::export(
             "png",
@@ -531,16 +626,24 @@ impl Material {
         if model.package.resources.is_empty() && model.package.dependencies.is_empty() {
             list.push(Control::export("sbs", "그래프 SBS", "sbs"));
         }
-        list.push(Control::section("패턴 생성기"));
-        for (key, label) in GENERATORS {
-            list.push(Control::button(format!("source.{key}"), label));
-        }
+        let nodes = list.len();
         list.push(Control::section("노드 추가"));
         for (key, label) in NODES {
             list.push(Control::button(format!("add.{key}"), label));
         }
+        list.push(Control::section("패턴 생성기"));
+        for (key, label) in GENERATORS {
+            list.push(Control::button(format!("source.{key}"), label));
+        }
+        let graphs = list.len();
         list.push(Control::section("그래프"));
-        list.push(Control::button("new-graph", "새 그래프"));
+        list.push(Control::field("graph-name", "그래프 이름", &graph.name));
+        list.extend([
+            Control::button("new-graph", "새 그래프"),
+            Control::button("pbr-graph", "PBR 출력 6개로 시작"),
+            Control::button("empty-graph", "빈 그래프"),
+            Control::button("duplicate-graph", "그래프 복제"),
+        ]);
         for (i, g) in model
             .package
             .graphs
@@ -554,19 +657,41 @@ impl Material {
                 i == model.index,
             ));
         }
+        for (index, item) in arrange::annotations(graph).enumerate() {
+            let label = match item {
+                Annotation::Frame(i) => format!("영역 · {}", graph.frames[i].title),
+                Annotation::Comment(i) => format!("주석 · {}", graph.comments[i].text),
+            };
+            list.push(Control::choice(
+                format!("annotation.{index}"),
+                label,
+                model.annotation == Some(item),
+            ));
+        }
         list.push(Control::section("노드 선택"));
+        list.push(Control::button("select-all", "모두 선택"));
         for n in &graph.nodes {
             list.push(Control::choice(
                 format!("select.{}", n.id.0),
                 format!("{} · {}", n.id.0, title(n)),
-                model.selected == Some(n.id),
+                model.chosen(n.id),
             ));
         }
+        self.inspector.show(
+            &mut view.toolbar,
+            list,
+            4,
+            &[
+                ("panel.nodes", "노드 추가", nodes),
+                ("panel.graph", "그래프", graphs),
+                ("panel.export", "내보내기", export),
+            ],
+        );
         view.status = if pending {
             "연결할 입력 단자를 선택하세요 · Esc 취소".into()
         } else {
             format!(
-                "노드 {} · 연결 {} · 맵 {}   |   단자 드래그 연결 · 입력 우클릭 해제 · 휠 확대",
+                "노드 {} · 연결 {} · 맵 {}   |   Shift 클릭·드래그 다중 선택 · 단자 드래그 연결 · 입력 우클릭 해제",
                 graph.nodes.len(),
                 graph.connections.len(),
                 render.maps.len()

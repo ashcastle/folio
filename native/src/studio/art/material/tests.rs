@@ -295,3 +295,136 @@ fn dropped_material_instances_embed_graphs_and_bitmaps_in_private_namespaces() -
     assert!(render.maps[&Channel::BaseColor] == original);
     Ok(())
 }
+
+#[test]
+fn opening_an_image_creates_a_portable_bitmap_graph_and_rewires_atomically() -> Result<()> {
+    let dir = tempdir()?;
+    let image = dir.path().join("sample.png");
+    png(&image, 128, 64)?;
+    let mut doc = Material::open(Some(&image))?;
+    fs::remove_file(&image)?;
+    let src = doc.model().id()?;
+    assert_eq!(doc.model().graph().size_px(), [128, 64]);
+    doc.event(field("graph-name", "Sample"))?;
+    doc.event(field("width", "64"))?;
+    doc.event(action("add.blur"))?;
+    let old = doc.model().id()?;
+    doc.event(action("duplicate-unlinked"))?;
+    let new = doc.model().id()?;
+    assert!(doc.model().graph().input_of(new, "input").is_none());
+    doc.pending = Some(Wire {
+        from: src,
+        output: doc.model().first_output(src)?,
+        detach: Some((old, "input".into())),
+    });
+    doc.event(action("connect.input"))?;
+    assert!(doc.model().graph().input_of(old, "input").is_none());
+    assert_eq!(
+        doc.model().graph().input_of(new, "input").unwrap().from,
+        src
+    );
+    doc.event(Event::Undo)?;
+    assert!(doc.model().graph().input_of(old, "input").is_some());
+    let path = dir.path().join("bitmap.mcraft");
+    doc.write(&path, "")?;
+    let mut again = Material::open(Some(&path))?;
+    assert_eq!(again.model().graph().name, "Sample");
+    assert_eq!(again.model().graph().size_px(), [64; 2]);
+    again.view(SIZE)?;
+    assert_eq!(again.model().package.resources.len(), 1);
+    assert!(
+        again.render.as_ref().unwrap().maps[&Channel::BaseColor]
+            .pixels()
+            .any(|p| p[0] > 100)
+    );
+    Ok(())
+}
+
+#[test]
+fn group_annotations_move_together_and_reopen_in_sbs() -> Result<()> {
+    let mut doc = Material::open(None)?;
+    doc.event(action("new-graph"))?;
+    doc.event(action("add-comment"))?;
+    doc.event(field("item-text", "Albedo & 표면"))?;
+    doc.event(field("item-x", "198"))?;
+    doc.event(field("item-y", "20"))?;
+    doc.event(action("select-all"))?;
+    doc.event(action("add-frame"))?;
+    doc.event(field("item-text", "처리 <1>"))?;
+    doc.event(field("item-color", "#287CB1"))?;
+    doc.event(field("item-description", "첫 단계"))?;
+    doc.view(SIZE)?;
+    let frame = doc.model().graph().frames[0].rect;
+    let [x, y, w, _] = doc.layout.screen(frame);
+    let start = [x + w / 2., y + 8.];
+    doc.event(pointer(Phase::Down, start))?;
+    doc.event(pointer(Phase::Move, [start[0] + 5., start[1] + 8.]))?;
+    doc.event(pointer(Phase::Up, [start[0] + 30., start[1] + 8.]))?;
+    let g = doc.model().graph();
+    let dx = g.frames[0].rect[0] - frame[0];
+    assert!(dx > 0.);
+    assert!((g.nodes[0].pos[0] - dx).abs() < 0.001);
+    assert!((g.comments[0].pos[0] - 198. - dx).abs() < 0.001);
+    let reopened = Model::read(&doc.model().project_bytes()?, "mcraft")?;
+    assert_eq!(reopened.graph().comments[0].text, "Albedo & 표면");
+    assert_eq!(reopened.graph().frames[0].title, "처리 <1>");
+    assert_eq!(reopened.graph().frames[0].description, "첫 단계");
+    doc.event(Event::Undo)?;
+    assert_eq!(doc.model().graph().frames[0].rect, frame);
+    assert_eq!(doc.model().graph().nodes[0].pos, [0., 0.]);
+    doc.event(action("frame-contents"))?;
+    assert_eq!(doc.model().selection().len(), 2);
+    doc.event(action("annotation.0"))?;
+    doc.event(action("delete"))?;
+    assert!(doc.model().graph().frames.is_empty());
+    assert_eq!(doc.model().graph().nodes.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn multi_node_alignment_linked_copies_and_graph_templates() -> Result<()> {
+    let mut doc = Material::open(None)?;
+    doc.event(action("empty-graph"))?;
+    for name in ["uniform", "blur", "normal"] {
+        doc.event(action(&format!("add.{name}")))?;
+    }
+    doc.event(action("select-all"))?;
+    let ids = doc.model().selection();
+    doc.event(action("align.left"))?;
+    doc.event(action("align.vdistribute"))?;
+    let g = doc.model().graph();
+    assert_eq!(g.nodes[0].pos[0], g.nodes[2].pos[0]);
+    assert!(g.nodes[2].pos[1] > g.nodes[1].pos[1]);
+    doc.event(action("duplicate"))?;
+    let copies = doc.model().selection();
+    assert_eq!(copies.len(), 3);
+    let g = doc.model().graph();
+    assert_eq!(g.input_of(copies[1], "input").unwrap().from, copies[0]);
+    assert_ne!(copies[0], ids[0]);
+    doc.event(action("delete"))?;
+    assert_eq!(doc.model().graph().nodes.len(), 3);
+    doc.event(Event::Undo)?;
+    assert_eq!(doc.model().selection(), copies);
+    doc.event(action(&format!("select.{}", ids[1].0)))?;
+    doc.event(action("select-downstream"))?;
+    doc.event(action("duplicate-unlinked"))?;
+    let ids = doc.model().selection();
+    let g = doc.model().graph();
+    assert!(g.input_of(ids[0], "input").is_none());
+    assert_eq!(g.input_of(ids[1], "input").unwrap().from, ids[0]);
+    doc.event(action("pbr-graph"))?;
+    doc.event(action("duplicate-graph"))?;
+    assert_eq!(doc.model().graph().connections.len(), 6);
+    let maps = maps_from(&doc.model().project_bytes()?, "mcraft", 64)?;
+    for ch in [
+        Channel::BaseColor,
+        Channel::Normal,
+        Channel::Roughness,
+        Channel::Metallic,
+        Channel::Height,
+        Channel::AmbientOcclusion,
+    ] {
+        assert!(maps.contains_key(&ch), "{ch:?}");
+    }
+    Ok(())
+}

@@ -97,6 +97,13 @@ pub(super) fn effect(s: &mut Session, data: &Value) -> Result<()> {
     };
     settings(s, comp)?;
     s.doc.background = rgb(&comp["background"], 0);
+    for m in list(&comp["markers"]) {
+        s.doc.markers.push(Marker {
+            at: sec(&m["time"]),
+            length: sec(&m["duration"]),
+            name: title(&m["comment"], title(&m["chapter"], "마커")).into(),
+        });
+    }
     let layers = list(&comp["layers"]);
     ensure!(
         layers.len() <= MAX_LAYERS as usize,

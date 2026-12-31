@@ -236,9 +236,12 @@ fn pivot_grouping_aggregates_and_refreshes_real_source_data() -> Result<()> {
     act(&mut t, &format!("tab:{pivot_tab}"))?;
     assert_eq!(grid(&t).sheet().pivots.len(), 1);
     let id = grid(&t).sheet().pivots[0].id;
+    act(&mut t, &format!("pivot-chart:{id}"))?;
+    assert!(grid(&t).active_chart().unwrap().pivot.is_some());
     act(&mut t, &format!("refresh:{id}"))?;
     let values = data(&t);
     assert!(values.iter().any(|v| v == "12"), "{values:?}");
+    assert!(grid(&t).sheet().charts[0].pivot.is_some());
     Ok(())
 }
 #[test]
@@ -267,10 +270,21 @@ fn chart_raster_is_cached_rebuilt_and_editable_after_save() -> Result<()> {
     assert!(Arc::ptr_eq(&pic, &chart(&mut t)?));
     value(&mut t, "chart-title", "지역 합계")?;
     act(&mut t, "chart:line")?;
+    value(&mut t, "chart-style", "48")?;
+    assert!(value(&mut t, "chart-style", "49").is_err());
+    value(&mut t, "chart-y", "금액")?;
+    act(&mut t, "chart-legend:right")?;
+    let lines = grid(&t).active_chart().unwrap().gridlines;
+    act(&mut t, "chart-grid")?;
+    assert_ne!(grid(&t).active_chart().unwrap().gridlines, lines);
     assert_eq!(grid(&t).sheet().charts.len(), 1);
     assert_ne!(pic, chart(&mut t)?);
     let mut t = roundtrip(&mut t)?;
     assert_eq!(grid(&t).sheet().charts.len(), 1);
+    let c = &grid(&t).sheet().charts[0];
+    assert_eq!(c.style, 48);
+    assert_eq!(c.legend, model::LegendPos::Right);
+    assert_eq!(c.y_title.as_deref(), Some("금액"));
     let rendered = t.view(SIZE)?;
     assert!(
         rendered
@@ -528,5 +542,362 @@ fn picking_a_range_while_editing_a_formula_changes_only_the_formula() -> Result<
     value(&mut t, "input", "입력")?;
     t.view(SIZE)?;
     assert!(grid(&t).layout.rows.visible.contains(&0));
+    Ok(())
+}
+
+#[test]
+fn named_range_recalculates_and_navigates_after_reopen() -> Result<()> {
+    let mut t = blank()?;
+    t.paste(TABLE)?;
+    go(&mut t, "B2:B4")?;
+    value(&mut t, "define-name", "Amounts")?;
+    go(&mut t, "D1")?;
+    value(&mut t, "cell", "=SUM(Amounts)")?;
+    assert_eq!(content(&t, "D1"), "11");
+    assert!(value(&mut t, "define-name", "amounts").is_err());
+    let reference = format!(
+        "={}!$B$2:$B$3",
+        engine::core::quote_sheet(&grid(&t).sheet().name)
+    );
+    value(&mut t, "refers:Amounts", &reference)?;
+    assert_eq!(content(&t, "D1"), "4");
+    t.event(Event::Undo)?;
+    assert_eq!(content(&t, "D1"), "11");
+    t.event(Event::Redo)?;
+    let mut t = roundtrip(&mut t)?;
+    act(&mut t, "goto-name:Amounts")?;
+    assert_eq!(grid(&t).range().a1(), "B2:B3");
+    assert_eq!(content(&t, "D1"), "4");
+    Ok(())
+}
+
+#[test]
+fn reverse_fill_translates_references_and_undo_restores_range() -> Result<()> {
+    let mut t = blank()?;
+    go(&mut t, "C3")?;
+    value(&mut t, "cell", "=B2")?;
+    go(&mut t, "C2:C3")?;
+    act(&mut t, "edit.fillUp")?;
+    go(&mut t, "B2:C2")?;
+    act(&mut t, "edit.fillLeft")?;
+    go(&mut t, "B2")?;
+    assert_eq!(grid(&t).raw(), "=A1");
+    t.event(Event::Undo)?;
+    assert_eq!(content(&t, "B2"), "");
+    go(&mut t, "C2")?;
+    assert_eq!(grid(&t).raw(), "=B1");
+    Ok(())
+}
+
+#[test]
+fn workbook_name_history_and_dependencies_survive_edits() -> Result<()> {
+    let mut t = blank()?;
+    t.paste(TABLE)?;
+    go(&mut t, "B2:B4")?;
+    value(&mut t, "define-name", "Amounts")?;
+    value(&mut t, "define-name", "Totals")?;
+    value(&mut t, "refers:Totals", "=SUM(Amounts)")?;
+    go(&mut t, "D1")?;
+    value(&mut t, "cell", "=SUM(Amounts)+Totals")?;
+    assert!(value(&mut t, "rename-name:Amounts", "totals").is_err());
+    value(&mut t, "rename-name:Amounts", "Sales")?;
+    go(&mut t, "D1")?;
+    assert_eq!(grid(&t).raw(), "=SUM(Sales)+Totals");
+    assert_eq!(content(&t, "D1"), "22");
+    t.event(Event::Undo)?;
+    go(&mut t, "D1")?;
+    assert_eq!(grid(&t).raw(), "=SUM(Amounts)+Totals");
+    t.event(Event::Redo)?;
+    let mut t = roundtrip(&mut t)?;
+    act(&mut t, "goto-name:Sales")?;
+    assert_eq!(grid(&t).range().a1(), "B2:B4");
+    assert_eq!(content(&t, "D1"), "22");
+    act(&mut t, "delete-name:Sales")?;
+    assert_eq!(content(&t, "D1"), "#NAME?");
+    t.event(Event::Undo)?;
+    assert_eq!(content(&t, "D1"), "22");
+    t.event(Event::Redo)?;
+    let mut t = roundtrip(&mut t)?;
+    assert!(act(&mut t, "delete-name:Sales").is_err());
+    assert_eq!(content(&t, "D1"), "#NAME?");
+    Ok(())
+}
+
+#[test]
+fn workbook_name_edits_preserve_relative_origin_and_local_names() -> Result<()> {
+    let mut t = blank()?;
+    go(&mut t, "A1")?;
+    let sheet = grid(&t).sheet().name.clone();
+    t.ready()?.run(
+        "formulas.defineName",
+        json!({"name":"OffsetValue","refersTo":"=B1","comment":"relative"}),
+    )?;
+    t.ready()?.run(
+        "formulas.defineName",
+        json!({"name":"OffsetValue","scope":sheet,"refersTo":"=42"}),
+    )?;
+    go(&mut t, "D5")?;
+    value(&mut t, "rename-name:OffsetValue", "NextValue")?;
+    let n = grid(&t)
+        .book()
+        .names
+        .iter()
+        .find(|n| n.name == "NextValue")
+        .unwrap();
+    assert_eq!(n.formula, "B1");
+    assert_eq!(n.comment, "relative");
+    value(&mut t, "rename-name:NextValue", "OffsetValue")?;
+    act(&mut t, "delete-name:OffsetValue")?;
+    assert!(act(&mut t, "delete-name:OffsetValue").is_err());
+    assert!(
+        grid(&t)
+            .book()
+            .names
+            .iter()
+            .any(|n| n.name == "OffsetValue" && n.scope == Some(0) && n.formula == "42")
+    );
+    Ok(())
+}
+
+#[test]
+fn workbook_names_beyond_forty_are_pageable_and_searchable() -> Result<()> {
+    let mut t = blank()?;
+    act(&mut t, "data")?;
+    for i in 0..41 {
+        value(&mut t, "define-name", &format!("Item_{i:02}"))?;
+    }
+    let revision = t.revision();
+    let has = |t: &mut Tab, target: &str| -> Result<bool> {
+        Ok(t.ready()?
+            .controls()
+            .1
+            .iter()
+            .any(|c| matches!(c, Control::Button{id,..} if id==target)))
+    };
+    assert!(!has(&mut t, "goto-name:Item_40")?);
+    for page in 1..=5 {
+        let id = format!("name-page:{page}");
+        assert!(has(&mut t, &id)?);
+        act(&mut t, &id)?;
+    }
+    assert!(has(&mut t, "goto-name:Item_40")?);
+    value(&mut t, "name-filter", "ITEM_03")?;
+    assert!(has(&mut t, "delete-name:Item_03")?);
+    assert!(!has(&mut t, "goto-name:Item_40")?);
+    value(&mut t, "name-filter", "")?;
+    assert!(has(&mut t, "goto-name:Item_00")?);
+    assert_eq!(revision, t.revision());
+    Ok(())
+}
+
+#[test]
+fn list_choices_and_numeric_limits_validate_entries_and_survive_xlsx() -> Result<()> {
+    let mut tab = blank()?;
+    go(&mut tab, "A1:A3")?;
+    value(&mut tab, "validation-list", "보류,승인,반려")?;
+    go(&mut tab, "A2")?;
+    assert!(
+        tab.view(SIZE)?
+            .side
+            .iter()
+            .any(|c| matches!(c,Control::Button{id,..} if id=="validation-item:1"))
+    );
+    act(&mut tab, "validation-item:1")?;
+    assert_eq!(content(&tab, "A2"), "승인");
+    let version = tab.revision();
+    assert!(value(&mut tab, "cell", "모름").is_err());
+    assert_eq!(version, tab.revision());
+    go(&mut tab, "B2")?;
+    value(&mut tab, "validation-whole", "1, 10")?;
+    assert!(value(&mut tab, "cell", "2.5").is_err());
+    value(&mut tab, "cell", "10")?;
+    let mut tab = roundtrip(&mut tab)?;
+    assert_eq!(grid(&tab).sheet().validations.len(), 2);
+    go(&mut tab, "B2")?;
+    assert!(value(&mut tab, "cell", "11").is_err());
+    act(&mut tab, "validation-clear")?;
+    value(&mut tab, "cell", "11")?;
+    assert_eq!(content(&tab, "B2"), "11");
+    Ok(())
+}
+
+#[test]
+fn values_only_paste_preserves_results_and_external_formula_text() -> Result<()> {
+    let mut t = blank()?;
+    value(&mut t, "cell", "=6*7")?;
+    let copied = t.copy(false)?.context("missing local copy")?;
+    go(&mut t, "B1")?;
+    value(&mut t, "clipboard.paste-values", &copied)?;
+    assert_eq!(content(&t, "B1"), "42");
+    assert_eq!(grid(&t).raw(), "42");
+    go(&mut t, "C1")?;
+    value(
+        &mut t,
+        "clipboard.paste-values",
+        "=1+2\t+3+4\r\n\"더블\t탭\"\t-14",
+    )?;
+    assert_eq!(content(&t, "C1"), "=1+2");
+    assert_eq!(content(&t, "D1"), "+3+4");
+    assert_eq!(content(&t, "C2"), "더블\t탭");
+    assert_eq!(content(&t, "D2"), "-14");
+    t.event(Event::Undo)?;
+    assert_eq!(content(&t, "C1"), "");
+    Ok(())
+}
+
+#[test]
+fn multiple_sort_keys_adjacent_inserts_and_conditional_rules_are_undoable() -> Result<()> {
+    let mut t = blank()?;
+    t.paste("키\t수량\nA\t1\nB\t3\nA\t2")?;
+    go(&mut t, "A1:B4")?;
+    value(&mut t, "sort-custom", "A+, B-")?;
+    assert_eq!(content(&t, "A1"), "키");
+    assert_eq!(content(&t, "B2"), "2");
+    assert_eq!(content(&t, "B3"), "1");
+    assert!(value(&mut t, "sort-custom", "Z+, B+").is_err());
+    go(&mut t, "A1")?;
+    act(&mut t, "row-after")?;
+    assert_eq!(content(&t, "A2"), "");
+    assert_eq!(content(&t, "A3"), "A");
+    t.event(Event::Undo)?;
+    act(&mut t, "column-after")?;
+    assert_eq!(content(&t, "C2"), "2");
+    t.event(Event::Undo)?;
+    go(&mut t, "B2:B4")?;
+    act(&mut t, "cond-scale")?;
+    act(&mut t, "cond-above")?;
+    value(&mut t, "cond-greater", "1.5")?;
+    go(&mut t, "A2:A4")?;
+    value(&mut t, "cond-text", "B")?;
+    let t = roundtrip(&mut t)?;
+    assert_eq!(content(&t, "B2"), "2");
+    Ok(())
+}
+
+#[test]
+fn home_palette_formats_the_selection_and_clear_is_undoable() -> Result<()> {
+    let mut t = blank()?;
+    go(&mut t, "A1:B2")?;
+    let v = t.view(SIZE)?;
+    assert!(
+        v.toolbar
+            .iter()
+            .any(|c| matches!(c, Control::Button {id, panel: true, ..} if id=="home"))
+    );
+    assert!(
+        v.toolbar
+            .iter()
+            .any(|c| matches!(c, Control::Button {id,..} if id=="freeze"))
+    );
+    assert!(
+        v.side
+            .iter()
+            .any(|c| matches!(c, Control::Button {id,..} if id=="color:#DDEBF7"))
+    );
+    let fill = |t: &Tab, a: &str| {
+        let g = grid(t);
+        g.book()
+            .styles
+            .get(g.sheet().style_id(cell(a)))
+            .fill
+            .fg
+            .hex(&g.book().theme)
+    };
+    act(&mut t, "color:#DDEBF7")?;
+    for address in ["A1", "B1", "A2", "B2"] {
+        assert_eq!(fill(&t, address).as_deref(), Some("#DDEBF7"));
+    }
+    assert_eq!(fill(&t, "C2"), None);
+    act(&mut t, "color:none")?;
+    assert_eq!(fill(&t, "B2"), None);
+    t.event(Event::Undo)?;
+    assert_eq!(fill(&t, "B2").as_deref(), Some("#DDEBF7"));
+    Ok(())
+}
+
+#[test]
+fn page_setup_survives_xlsx_and_changes_the_exported_pdf() -> Result<()> {
+    let mut t = blank()?;
+    t.paste(TABLE)?;
+    go(&mut t, "A1:B3")?;
+    act(&mut t, "page-setup")?;
+    let view = t.view(SIZE)?;
+    assert!(
+        view.toolbar
+            .iter()
+            .any(|c| matches!(c,Control::Button{id,panel:true,..} if id=="page-setup"))
+    );
+    assert!(
+        view.side
+            .iter()
+            .any(|c| matches!(c,Control::Button{id,..} if id=="print-selection"))
+    );
+    for id in [
+        "print-selection",
+        "print-landscape",
+        "print-grid",
+        "print-headings",
+        "print-width",
+    ] {
+        act(&mut t, id)?;
+    }
+    value(&mut t, "paper", "A4")?;
+    value(&mut t, "titleRows", "1:1")?;
+    value(&mut t, "titleCols", "A:A")?;
+    assert!(value(&mut t, "print-scale", "520").is_err());
+    value(&mut t, "print-scale", "86")?;
+    assert_eq!(grid(&t).sheet().print.fit_to, None);
+    t.event(Event::Undo)?;
+    assert_eq!(grid(&t).sheet().print.fit_to, Some((1, 0)));
+    let mut t = roundtrip(&mut t)?;
+    let p = &grid(&t).sheet().print;
+    assert_eq!(p.print_area.unwrap().a1(), "A1:B3");
+    assert_eq!((p.title_rows, p.title_cols), (Some((0, 0)), Some((0, 0))));
+    assert!(p.gridlines && p.headings);
+    let doc = pdfcraft_cos::Document::open(Arc::new(t.ready()?.pdf("active")?))?;
+    let pages = pdfcraft_model::pages(&doc);
+    assert_eq!(pages.len(), 1);
+    let [_, _, w, h] = pages[0].media(&doc);
+    assert!((w - 842.).abs() < 2. && (h - 595.).abs() < 2., "{w} × {h}");
+    value(&mut t, "printArea", "")?;
+    assert_eq!(grid(&t).sheet().print.print_area, None);
+    Ok(())
+}
+
+#[test]
+fn grid_json_export_button_writes_a_workbook_with_formulas_and_multiple_sheets() -> Result<()> {
+    let mut t = blank()?;
+    t.paste(TABLE)?;
+    go(&mut t, "C1")?;
+    value(&mut t, "cell", "=SUM(B2:B4)")?;
+    act(&mut t, "add-sheet")?;
+    value(&mut t, "cell", "요약")?;
+    let revision = t.revision();
+    act(&mut t, "output")?;
+    let view = t.view(SIZE)?;
+    let ext = view
+        .side
+        .iter()
+        .find_map(|c| match c {
+            Control::Export { id, ext, .. } if id == "json" => Some(ext),
+            _ => None,
+        })
+        .context("missing JSON export")?;
+    assert_eq!(ext, "json");
+    let dir = tempfile::tempdir()?;
+    let name = format!("sales.{ext}");
+    let path = dir.path().join(&name);
+    t.write(&path, "json")?;
+    let bytes = fs::read(path)?;
+    assert!(serde_json::from_slice::<Value>(&bytes)?.is_object());
+    assert_eq!(t.revision(), revision);
+    let mut opened = Tab::from_bytes(name, bytes)?;
+    assert_eq!(grid(&opened).book().sheets.len(), 2);
+    act(&mut opened, "tab:1")?;
+    assert_eq!(content(&opened, "A1"), "요약");
+    act(&mut opened, "tab:0")?;
+    go(&mut opened, "C1")?;
+    assert_eq!(grid(&opened).raw(), "=SUM(B2:B4)");
+    assert_eq!(content(&opened, "C1"), "11");
     Ok(())
 }

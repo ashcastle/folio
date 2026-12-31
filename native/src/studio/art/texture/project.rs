@@ -10,7 +10,6 @@ use texturecraft_geom::primitives;
 pub(super) struct SourceFile {
     pub mesh: Mesh,
     pub import_note: Option<String>,
-    pub images: compose::ImageStore,
     pub file: ProjectFile,
 }
 
@@ -18,6 +17,14 @@ impl Model {
     pub fn open(path: &Path) -> Result<Self> {
         let ext = archive::extension(path);
         let bytes = archive::read(path)?;
+        if ext != "tcraft" && !mesh_import::MESH_EXTENSIONS.contains(&ext.as_str()) {
+            let mut model = Self::builtin("sphere", 512)?;
+            model.insert_maps(
+                &archive::name(path),
+                &maps(&bytes, &ext, Channel::BaseColor, 512)?,
+            )?;
+            return Ok(model);
+        }
         if ext == "tcraft" {
             let mut pf = texturecraft_formats::load_project_bytes(&bytes)?;
             pf.project.validate()?;
@@ -81,12 +88,14 @@ impl Model {
                 .last()
                 .copied();
             let mut model = Self {
+                baked: std::mem::take(&mut pf.baked),
                 source: Arc::new(SourceFile {
                     mesh,
                     import_note: None,
                     file: pf,
-                    images,
                 }),
+                images,
+                imports: Default::default(),
                 project,
                 pixels,
                 selected,
@@ -182,14 +191,16 @@ impl Model {
         Ok(Self {
             project,
             pixels: PixelStore::default(),
+            baked: BTreeMap::new(),
             selected,
             set: 0,
             source: Arc::new(SourceFile {
                 mesh,
                 import_note: None,
                 file,
-                images: compose::ImageStore::new(),
             }),
+            images: Default::default(),
+            imports: Default::default(),
         })
     }
 
@@ -204,10 +215,15 @@ impl Model {
             high_poly: file.high_poly.iter().map(|(n, b)| (n.clone(), b)).collect(),
             cage: file.cage.as_ref().map(|(n, b)| (n.clone(), b)),
             bake_paint: file.bake_paint.clone(),
-            resources: file.resources.iter().map(|(n, b)| (n.clone(), b)).collect(),
+            resources: file
+                .resources
+                .iter()
+                .map(|(n, b)| (n.clone(), b))
+                .chain(self.imports.iter().map(|(n, b)| (n.clone(), b.as_ref())))
+                .collect(),
             // Edited tiles supersede optional input-stroke replay metadata.
             stroke_replay: None,
-            baked: file.baked.clone(),
+            baked: self.baked.clone(),
             thumbnail,
             warnings: vec![],
         };

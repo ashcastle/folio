@@ -61,11 +61,13 @@ impl Solid {
         let frame = Plane::from(sk);
         let mut pick = None;
         let mut d = 7.;
-        for (id, p) in &sk.points {
-            let dist = distance(self.camera.xy(frame.world(*p)), at);
-            if dist < d {
-                d = dist;
-                pick = Some(Selection::Point(id.clone()));
+        if !self.tool.trims() {
+            for (id, p) in &sk.points {
+                let dist = distance(self.camera.xy(frame.world(*p)), at);
+                if dist < d {
+                    d = dist;
+                    pick = Some(Selection::Point(id.clone()));
+                }
             }
         }
         if pick.is_some() {
@@ -79,6 +81,25 @@ impl Solid {
             }
         }
         pick
+    }
+
+    pub(super) fn trim_at(&mut self, at: Point) -> Result<()> {
+        let Some(Selection::Curve(id)) = self.sketch_pick(at) else {
+            bail!("편집할 곡선을 클릭하세요.")
+        };
+        // A grid snap could jump to the opposite side of an intersection.
+        let pos = self
+            .sketch_pos(at, false)
+            .context("스케치를 정면에서 보세요.")?;
+        let (cmd, params) = match self.tool {
+            Tool::Trim => ("sketch.trim", json!({"curve":id,"at":pos})),
+            Tool::Extend => ("sketch.extend", json!({"curve":id,"at":pos})),
+            Tool::Break => ("sketch.break", json!({"curve":id,"points":[pos]})),
+            _ => return Ok(()),
+        };
+        self.change(cmd, params)?;
+        self.selected.clear();
+        Ok(())
     }
 
     pub(super) fn sketch_under(&self, at: Point) -> Option<u64> {
@@ -102,9 +123,19 @@ impl Solid {
     }
 
     pub(super) fn draw_at(&mut self, p: P2) -> Result<()> {
+        if self.tool == Tool::Spline {
+            ensure!(
+                self.anchors.len() < 500,
+                "맞춤점은 500개까지 추가할 수 있습니다."
+            );
+            if self.anchors.last() != Some(&p) {
+                self.anchors.push(p);
+            }
+            return Ok(());
+        }
         if self.anchors.is_empty() {
             self.set_xy(["x", "y"], p);
-            if self.tool == Tool::Point {
+            if matches!(self.tool, Tool::Point | Tool::Text) {
                 return self.apply_drawing();
             }
             self.anchors.push(p);
@@ -123,7 +154,14 @@ impl Solid {
             Tool::Circle | Tool::Polygon => {
                 self.fields.insert("radius".into(), radius.to_string());
             }
-            Tool::Rect | Tool::Line | Tool::Arc => self.set_xy(["x2", "y2"], p),
+            Tool::Rect
+            | Tool::Line
+            | Tool::Arc
+            | Tool::CenterRect
+            | Tool::RoundedRect
+            | Tool::Diameter
+            | Tool::Ellipse
+            | Tool::Slot => self.set_xy(["x2", "y2"], p),
             _ => return Ok(()),
         }
         let closed = self.tool == Tool::Line
@@ -145,6 +183,7 @@ impl Solid {
         let visible = |p: Point| {
             p[0] >= -7. && p[1] >= -7. && p[0] <= cam.size.w + 7. && p[1] <= cam.size.h + 7.
         };
+        let route = self.path_sketch().map(|sk| sk.feature);
         for sk in self
             .preview
             .as_ref()
@@ -154,7 +193,11 @@ impl Solid {
             .filter(|sk| sk.visible)
         {
             let active = self.model.active == Some(sk.feature);
-            let marked = !active && self.feature == Some(sk.feature);
+            let marked = !active
+                && (self.feature == Some(sk.feature)
+                    || self.sections.contains(&sk.feature)
+                    || self.guides.contains(&sk.feature)
+                    || route == Some(sk.feature));
             for ((id, construction, fixed), line) in sk.lines.iter().zip(&sk.paths) {
                 let picked = active
                     && self
@@ -237,9 +280,82 @@ impl Solid {
             let dy = cursor[1] - a[1];
             let r = dx.hypot(dy);
             let path = match self.tool {
-                Tool::Rect => {
+                Tool::Spline => {
+                    caption = format!("맞춤점 {}개 · Enter 완료", self.anchors.len());
+                    self.anchors.iter().copied().chain([cursor]).collect()
+                }
+                Tool::CenterRect => {
+                    caption = format!("{} × {} mm", mm(dx.abs() * 2.), mm(dy.abs() * 2.));
+                    let start = [a[0] - dx, a[1] - dy];
+                    vec![
+                        start,
+                        [cursor[0], start[1]],
+                        cursor,
+                        [start[0], cursor[1]],
+                        start,
+                    ]
+                }
+                Tool::Diameter | Tool::Ellipse | Tool::Slot if r > 1e-9 => {
+                    let radius = if self.tool == Tool::Diameter {
+                        r / 2.
+                    } else if self.tool == Tool::Slot {
+                        self.field("width").parse::<f64>().unwrap_or(0.) * 0.5
+                    } else {
+                        self.field("radius").parse::<f64>().unwrap_or(0.)
+                    };
+                    let minor = if radius.is_finite() { radius } else { 0. };
+                    let major = if self.tool == Tool::Ellipse { r } else { minor };
+                    let mid = [(cursor[0] + a[0]) * 0.5, (cursor[1] + a[1]) * 0.5];
+                    let n = if self.tool == Tool::Slot { 98 } else { 96 };
+                    (0..=n)
+                        .map(|i| {
+                            let (center, j) = if self.tool == Tool::Ellipse {
+                                (a, i)
+                            } else if self.tool == Tool::Diameter {
+                                (mid, i)
+                            } else if i <= 48 {
+                                (cursor, i)
+                            } else if i <= 97 {
+                                (a, i - 1)
+                            } else {
+                                (cursor, 0)
+                            };
+                            let t = TAU * (j as f64 / 96. - 0.25);
+                            let (along, across) = (t.cos() * major / r, t.sin() * minor / r);
+                            [
+                                center[0] + dx * along - dy * across,
+                                center[1] + dy * along + dx * across,
+                            ]
+                        })
+                        .collect()
+                }
+                Tool::Rect | Tool::RoundedRect => {
                     caption = format!("{} × {} mm", mm(dx.abs()), mm(dy.abs()));
-                    vec![a, [cursor[0], a[1]], cursor, [a[0], cursor[1]], a]
+                    if self.tool == Tool::RoundedRect
+                        && let Ok(radius) = self.number("radius")
+                        && radius > 0.
+                        && 2. * radius < dx.abs().min(dy.abs())
+                    {
+                        let (left, right) =
+                            (a[0].min(cursor[0]) + radius, a[0].max(cursor[0]) - radius);
+                        let (bottom, top) =
+                            (a[1].min(cursor[1]) + radius, a[1].max(cursor[1]) - radius);
+                        let mut path = vec![];
+                        for (i, [x, y]) in
+                            [[right, top], [left, top], [left, bottom], [right, bottom]]
+                                .into_iter()
+                                .enumerate()
+                        {
+                            for j in 0..=12 {
+                                let t = TAU * (i * 12 + j) as f64 / 48.;
+                                path.push([x + radius * t.cos(), y + radius * t.sin()]);
+                            }
+                        }
+                        path.push(path[0]);
+                        path
+                    } else {
+                        vec![a, [cursor[0], a[1]], cursor, [a[0], cursor[1]], a]
+                    }
                 }
                 Tool::Circle | Tool::Polygon => {
                     caption = format!("R {} mm", mm(r));

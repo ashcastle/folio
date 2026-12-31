@@ -99,31 +99,9 @@ impl Renderer {
         {
             return Ok(p.clone());
         }
-        if self.fonts.is_none() {
-            let mut db = fontdb::Database::new();
-            db.load_font_file(crate::tools::font_path())
-                .context("Folio 글꼴을 읽을 수 없습니다.")?;
-            let family = db
-                .faces()
-                .find_map(|face| face.families.first().map(|f| f.0.clone()))
-                .context("Folio 글꼴에 글리프가 없습니다.")?;
-            db.set_sans_serif_family(family);
-            self.fonts = Some((
-                FontSystem::new_with_locale_and_db("ko-KR".into(), db),
-                SwashCache::new(),
-            ));
-        }
+        let (mut buf, w, h) = self.title_layout(text)?;
         let (fonts, cache) = self.fonts.as_mut().context("자막 글꼴 오류")?;
-        let mut buf = Buffer::new(fonts, Metrics::new(120., 148.));
-        buf.set_size(Some(4096.), Some(2048.));
-        buf.set_text(text, &Attrs::new(), Shaping::Advanced, None);
-        buf.shape_until_scroll(fonts, false);
-        let (mut w, mut h) = (1., 1.);
-        for line in buf.layout_runs() {
-            w = f32::max(w, line.line_w);
-            h = f32::max(h, line.line_top + line.line_height);
-        }
-        let mut rgba = RgbaImage::new(w.ceil() as u32 + 8, h.ceil() as u32 + 8);
+        let mut rgba = RgbaImage::new(w, h);
         let c = cosmic_text::Color::rgb((color >> 16) as u8, (color >> 8) as u8, color as u8);
         buf.draw(fonts, cache, c, |x, y, w, h, c| {
             for iy in y..y + h as i32 {
@@ -167,14 +145,22 @@ impl Renderer {
             .doc
             .clips
             .iter()
-            .filter(|c| c.contains(time) && !c.muted && (!solo || c.solo) && c.visual(s))
+            .filter(|c| c.contains(time) && s.doc.enabled(c, solo) && c.visual(s))
             .collect();
         visible.sort_by_key(|c| c.layer);
+        let camera = s.doc.camera(time, solo);
         let mut used = vec![false; s.assets.len()];
         for c in visible {
-            let pose = c.pose_at(time);
+            if matches!(c.source, Source::Camera) {
+                continue;
+            }
+            let pose = camera.project(c.pose_at(time));
             let alpha = pose.alpha / 100. * c.visual_envelope(time);
             if alpha <= 0. {
+                continue;
+            }
+            if matches!(c.source, Source::Light | Source::Adjustment) {
+                composite::apply(&mut surface, c, pose, alpha);
                 continue;
             }
             let (w, h) = (pose.w * width as f32 / 100., pose.h * height as f32 / 100.);
@@ -210,7 +196,7 @@ impl Renderer {
                         );
                     } else {
                         let stroke = tiny_skia::Stroke {
-                            width: c.stroke_width * width as f32 / s.doc.width as f32,
+                            width: camera.zoom * c.stroke_width * width as f32 / s.doc.width as f32,
                             line_cap: tiny_skia::LineCap::Round,
                             line_join: tiny_skia::LineJoin::Round,
                             ..Default::default()
@@ -242,7 +228,7 @@ impl Renderer {
                     }
                     if let Some(path) = path.finish() {
                         let stroke = tiny_skia::Stroke {
-                            width: c.stroke_width * width as f32 / s.doc.width as f32,
+                            width: camera.zoom * c.stroke_width * width as f32 / s.doc.width as f32,
                             line_cap: tiny_skia::LineCap::Round,
                             line_join: tiny_skia::LineJoin::Round,
                             ..Default::default()
@@ -373,7 +359,7 @@ impl Renderer {
     }
 }
 
-fn shape_path(shape: Shape, w: f32, h: f32) -> Result<tiny_skia::Path> {
+pub(super) fn shape_path(shape: Shape, w: f32, h: f32) -> Result<tiny_skia::Path> {
     let rect = tiny_skia::Rect::from_xywh(0., 0., w, h).context("도형 크기 오류")?;
     if shape == Shape::Box {
         return Ok(PathBuilder::from_rect(rect));
@@ -405,17 +391,72 @@ fn shape_path(shape: Shape, w: f32, h: f32) -> Result<tiny_skia::Path> {
 }
 
 fn adjust(image: &mut Pixmap, c: &Clip) {
-    let saturation = c.saturation / 100.;
-    let contrast = c.contrast / 100.;
-    let brightness = c.brightness / 100.;
     for p in image.data_mut().as_chunks_mut::<4>().0 {
-        let y = p[0] as f32 * 0.2126 + p[1] as f32 * 0.7152 + p[2] as f32 * 0.0722;
-        let max = p[3] as f32;
-        for ch in &mut p[..3] {
-            let sat = y + (*ch as f32 - y) * saturation;
-            *ch = ((sat - max / 2.) * contrast + max * (0.5 + brightness))
-                .clamp(0., max)
-                .round() as u8;
+        composite::grade(p, c, 1.);
+    }
+}
+
+impl Renderer {
+    fn title_layout(&mut self, text: &str) -> Result<(Buffer, u32, u32)> {
+        if self.fonts.is_none() {
+            let mut db = fontdb::Database::new();
+            db.load_font_file(crate::tools::font_path())
+                .context("Folio 글꼴을 읽을 수 없습니다.")?;
+            let family = db
+                .faces()
+                .find_map(|face| face.families.first().map(|f| f.0.clone()))
+                .context("Folio 글꼴에 글리프가 없습니다.")?;
+            db.set_sans_serif_family(family);
+            self.fonts = Some((
+                FontSystem::new_with_locale_and_db("ko-KR".into(), db),
+                SwashCache::new(),
+            ));
         }
+        let (fonts, _) = self.fonts.as_mut().context("자막 글꼴 오류")?;
+        let mut buf = Buffer::new(fonts, Metrics::new(120., 148.));
+        buf.set_size(Some(4096.), Some(2048.));
+        buf.set_text(text, &Attrs::new(), Shaping::Advanced, None);
+        buf.shape_until_scroll(fonts, false);
+        let (mut w, mut h) = (1., 1.);
+        for line in buf.layout_runs() {
+            w = f32::max(w, line.line_w);
+            h = f32::max(h, line.line_top + line.line_height);
+        }
+        Ok((buf, w.ceil() as u32 + 8, h.ceil() as u32 + 8))
+    }
+
+    /// Share shaping, baseline positions and padding with the bitmap renderer.
+    /// The font outlines use positive Y upwards, unlike the stage.
+    pub(super) fn title_path(&mut self, text: &str) -> Result<(tiny_skia::Path, f32, f32)> {
+        use cosmic_text::Command::*;
+        let (buf, w, h) = self.title_layout(text)?;
+        let (fonts, cache) = self.fonts.as_mut().context("자막 글꼴 오류")?;
+        let mut path = PathBuilder::new();
+        for line in buf.layout_runs() {
+            for glyph in line.glyphs {
+                let g = glyph.physical((0., line.line_y), 1.);
+                let (x, y) = (g.x as f32 + 4., g.y as f32 + 4.);
+                for command in cache
+                    .get_outline_commands(fonts, g.cache_key)
+                    .unwrap_or_default()
+                {
+                    match *command {
+                        MoveTo(p) => path.move_to(x + p.x, y - p.y),
+                        LineTo(p) => path.line_to(x + p.x, y - p.y),
+                        QuadTo(a, p) => path.quad_to(x + a.x, y - a.y, x + p.x, y - p.y),
+                        CurveTo(a, b, p) => {
+                            path.cubic_to(x + a.x, y - a.y, x + b.x, y - b.y, x + p.x, y - p.y)
+                        }
+                        Close => path.close(),
+                    }
+                }
+            }
+        }
+        Ok((
+            path.finish()
+                .context("글자를 윤곽선으로 만들 수 없습니다.")?,
+            w as f32,
+            h as f32,
+        ))
     }
 }

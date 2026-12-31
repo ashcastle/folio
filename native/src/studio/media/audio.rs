@@ -139,18 +139,80 @@ pub(super) fn gain(db: f32) -> f32 {
     10f32.powf(db / 20.)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub(super) struct Effects {
+    pub width: f32,
+    pub invert: bool,
+    pub swap: bool,
+    pub delay_ms: f64,
+    pub repeat: u8,
+    pub echo: f32,
+}
+impl Default for Effects {
+    fn default() -> Self {
+        Self {
+            width: 100.,
+            invert: false,
+            swap: false,
+            delay_ms: 180.,
+            repeat: 3,
+            echo: 0.,
+        }
+    }
+}
+
 struct Voice {
+    fx: Effects,
     start: f64,
     length: f64,
     offset: f64,
     speed: f64,
     left: f32,
     right: f32,
+    mono: bool,
     fade_in: f64,
     fade_out: f64,
     lead: f64,
     tail: f64,
     audio: Arc<Audio>,
+}
+
+impl Voice {
+    // Read echo taps from the source, so a seek, a range export and a split
+    // all give the same samples without needing a mutable ring buffer.
+    fn process(&self, local: f64) -> [f32; 2] {
+        let source = |t: f64| self.audio.sample((self.offset + t * self.speed).max(0.));
+        let mut pair = source(local);
+        if self.fx.echo > 0. {
+            let mut gain = 1.;
+            for i in 1..=self.fx.repeat {
+                let t = local - f64::from(i) * self.fx.delay_ms / 1000.;
+                if t + self.lead < -TIME_ROUNDING {
+                    break;
+                }
+                let p = source(t);
+                gain *= self.fx.echo / 100.;
+                pair[0] += p[0] * gain;
+                pair[1] += p[1] * gain;
+            }
+        }
+        if self.mono || self.fx.width != 100. {
+            let mid = (pair[0] + pair[1]) * 0.5;
+            let side = if self.mono {
+                0.
+            } else {
+                (pair[0] - pair[1]) * self.fx.width / 200.
+            };
+            pair = [mid + side, mid - side];
+        }
+        if self.fx.swap {
+            pair.swap(0, 1);
+        }
+        if self.fx.invert {
+            pair = pair.map(|x| -x);
+        }
+        pair
+    }
 }
 
 /// Sorted voices and an active set keep per-sample work proportional to audible
@@ -167,14 +229,15 @@ impl Mixer {
         let solo = s.doc.solo();
         let mut voices = Vec::new();
         for c in &s.doc.clips {
-            if c.audio_off || c.muted || (solo && !c.solo) {
+            if c.audio_off || !s.doc.enabled(c, solo) {
                 continue;
             }
             let Some(audio) = c.asset(s).and_then(|a| a.audio.clone()) else {
                 continue;
             };
-            let gain = gain(c.gain);
-            let pan = c.pan / 100.;
+            let track = s.doc.track(c.layer);
+            let gain = gain(c.gain + track.gain);
+            let [pan, balance] = [c.pan / 100., track.pan / 100.];
             let (offset, speed) = if c.reverse {
                 (
                     (c.offset + c.length * c.speed) * audio.rate as f64 - 1.,
@@ -184,12 +247,14 @@ impl Mixer {
                 (c.offset * audio.rate as f64, c.speed)
             };
             voices.push(Voice {
+                fx: c.fx,
                 start: c.start,
                 length: c.length,
                 offset,
                 speed: speed * audio.rate as f64,
-                left: gain * (1. - pan.max(0.)),
-                right: gain * (1. + pan.min(0.)),
+                mono: track.mono,
+                left: gain * (1. - pan.max(0.)) * (1. - balance.max(0.)),
+                right: gain * (1. + pan.min(0.)) * (1. + balance.min(0.)),
                 fade_in: c.fade_in,
                 fade_out: c.fade_out,
                 lead: c.lead,
@@ -225,7 +290,7 @@ impl Mixer {
             if local + TIME_ROUNDING >= v.length {
                 return false;
             }
-            let p = v.audio.sample((v.offset + local * v.speed).max(0.));
+            let p = v.process(local);
             let env = envelope(
                 local + v.lead,
                 v.length + v.lead + v.tail,

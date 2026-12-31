@@ -38,7 +38,6 @@ pub(super) fn open(path: Option<&Path>) -> Result<Box<dyn Editor>> {
     Ok(Box::new(Tab::open(path)?))
 }
 
-#[cfg(target_os = "macos")]
 pub(super) fn print(bytes: &[u8]) -> Result<Vec<u8>> {
     let mut session = session();
     let id = session.open("print.pdf", None, Arc::new(bytes.to_vec()), None)?;
@@ -205,9 +204,16 @@ enum Tool {
     Rectangle,
     Oval,
     Arrow,
+    Stamp,
     Field,
     Check,
 }
+#[derive(Clone, Copy, PartialEq)]
+enum Stamp {
+    Stock(engine::StampKind),
+    Custom(usize),
+}
+
 #[derive(Default, Clone, Copy, PartialEq, Debug)]
 enum Zoom {
     #[default]
@@ -221,6 +227,7 @@ enum Selection {
     Text(Range<usize>),
     Comment(usize),
     Object(usize),
+    Picture(usize, Rect, bool),
     Line(usize, String, Rect),
     Field(usize, usize),
     Insert(Rect),
@@ -259,6 +266,11 @@ struct Pdf {
     wheel: f32,
     tool: Tool,
     selected: Option<Selection>,
+    picture: Option<engine::ObjectClipboard>,
+    // User-supplied seals are private to this document tab. Only a placed
+    // annotation is embedded when saving, never the entire collection.
+    stamps: Vec<engine::MarkFile>,
+    stamp: Stamp,
     drag: Option<Drag>,
     search: Search,
     focus: Option<String>,
@@ -311,6 +323,9 @@ impl Pdf {
             wheel: 0.,
             tool: Tool::Select,
             selected: None,
+            picture: None,
+            stamps: vec![],
+            stamp: Stamp::Stock(engine::StampKind::Approved),
             drag: None,
             search: Default::default(),
             focus: None,

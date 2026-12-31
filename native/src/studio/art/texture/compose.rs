@@ -22,7 +22,7 @@ impl CompositeSet {
         // TextureCraft can sample original 16-bit tiles at a smaller
         // viewport resolution without altering the project or exports.
         if preview {
-            let complex = model.project.layers.len() > 8 || !model.source.file.baked.is_empty();
+            let complex = model.project.layers.len() > 8 || !model.baked.is_empty();
             let edge = if complex {
                 if cfg!(debug_assertions) { 192 } else { 384 }
             } else {
@@ -94,10 +94,10 @@ impl CompositeSet {
             mesh: &model.source.mesh,
             gbuf: &self.buffer,
             pixels: &model.pixels,
-            baked: model.source.file.baked.get(&index).unwrap_or(&blank),
+            baked: model.baked.get(&index).unwrap_or(&blank),
             block_scales: set.block_scales(),
             preview: None,
-            images: &model.source.images,
+            images: &model.images,
             bounds: self.bounds,
         };
         engine::composite_tiles(&inputs, &mut self.composite, tiles);

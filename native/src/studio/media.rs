@@ -2,6 +2,7 @@
 //! decode state and playback stream. The GPUI thread receives only a Scene.
 use super::api::*;
 use anyhow::{Context, Result, bail, ensure};
+use arrangement::{Marker, Track};
 use image::RgbaImage;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -11,12 +12,17 @@ use std::{
     time::Instant,
 };
 
+mod animation;
+mod arrangement;
 mod audio;
+mod composite;
 mod controls;
 mod edit;
 mod legacy;
+mod lottie;
 mod paint;
 mod project;
+mod recording;
 #[cfg(test)]
 mod tests;
 mod timeline;
@@ -83,6 +89,9 @@ enum Source {
     Title(String),
     Shape(Shape),
     Stroke(Vec<Point>),
+    Camera,
+    Light,
+    Adjustment,
     Silence,
 }
 
@@ -160,6 +169,8 @@ struct Clip {
     fade_out: f64,
     #[serde(default)]
     audio_only_fade_out: bool,
+    #[serde(default)]
+    fx: audio::Effects,
     lead: f64,
     tail: f64,
     pose: Pose,
@@ -196,6 +207,7 @@ impl Clip {
             fade_in: 0.,
             fade_out: 0.,
             audio_only_fade_out: false,
+            fx: audio::Effects::default(),
             lead: 0.,
             tail: 0.,
             pose: Pose {
@@ -327,6 +339,10 @@ struct Document {
     background: Color,
     transparent: bool,
     clips: Vec<Clip>,
+    #[serde(default)]
+    tracks: std::collections::BTreeMap<u16, Track>,
+    #[serde(default)]
+    markers: Vec<Marker>,
 }
 impl Document {
     fn new(tool: Tool) -> Self {
@@ -343,6 +359,8 @@ impl Document {
             },
             transparent: false,
             clips: vec![],
+            tracks: Default::default(),
+            markers: vec![],
         }
     }
     fn duration(&self) -> f64 {
@@ -363,7 +381,9 @@ impl Document {
         ((time.min(last) + EPS / 2.) / self.frame()).floor() * self.frame()
     }
     fn solo(&self) -> bool {
-        self.clips.iter().any(|c| c.solo)
+        self.clips
+            .iter()
+            .any(|c| c.solo || self.track(c.layer).solo)
     }
 }
 
@@ -372,6 +392,7 @@ struct Session {
     doc: Document,
     assets: Vec<Rc<project::Asset>>,
     selected: Option<usize>,
+    lane: Option<u16>,
     revision: u64,
 }
 impl Session {
@@ -380,6 +401,7 @@ impl Session {
             doc: Document::new(tool),
             assets: vec![],
             selected: None,
+            lane: None,
             revision: 0,
         }
     }
@@ -437,7 +459,9 @@ struct Media {
     next_rev: u64,
     time: f64,
     looping: bool,
+    snapping: bool,
     player: Option<audio::Player>,
+    recorder: Option<recording::Recorder>,
     layout: timeline::Layout,
     waveforms: timeline::Waveforms,
     drag: Option<timeline::Drag>,
@@ -451,6 +475,7 @@ struct Media {
     onion: bool,
     pen_color: Color,
     pen_width: f32,
+    panel: controls::Panel,
     renderer: paint::Renderer,
     cached: Option<paint::Preview>,
     message: String,
@@ -493,7 +518,9 @@ impl Media {
             next_rev: 1,
             time: 0.,
             looping: false,
+            snapping: tool == Tool::Film,
             player: None,
+            recorder: None,
             layout: timeline::Layout::default(),
             waveforms: timeline::Waveforms::default(),
             drag: None,
@@ -511,6 +538,7 @@ impl Media {
                 0x91d6fb
             },
             pen_width: 7.,
+            panel: controls::Panel::default(),
             renderer: paint::Renderer::default(),
             cached: None,
             message,
@@ -624,6 +652,17 @@ impl Media {
                 }
                 weight += s
                     .doc
+                    .markers
+                    .iter()
+                    .map(|m| std::mem::size_of::<Marker>() + m.name.len())
+                    .sum::<usize>()
+                    + s.doc
+                        .tracks
+                        .values()
+                        .map(|t| std::mem::size_of::<Track>() + t.name.len())
+                        .sum::<usize>();
+                weight += s
+                    .doc
                     .clips
                     .iter()
                     .map(|c| {
@@ -685,13 +724,17 @@ impl Editor for Media {
         self.native_source
     }
     fn revision(&self) -> u64 {
-        self.session.revision
+        if self.recorder.is_some() {
+            u64::MAX
+        } else {
+            self.session.revision
+        }
     }
     fn can_undo(&self) -> bool {
-        !self.history.is_empty()
+        self.recorder.is_none() && !self.history.is_empty()
     }
     fn can_redo(&self) -> bool {
-        !self.future.is_empty()
+        self.recorder.is_none() && !self.future.is_empty()
     }
     fn event(&mut self, event: Event) -> Result<()> {
         if !matches!(
@@ -704,6 +747,20 @@ impl Editor for Media {
                 | Event::Visible(_)
         ) {
             self.message.clear();
+        }
+        if matches!(&event, Event::Action(id) if id=="record") {
+            return self.toggle_recording();
+        }
+        if let Some(recorder) = self.recorder.as_ref() {
+            match &event {
+                Event::Tick if recorder.is_finished() => return self.finish_recording(),
+                Event::Key(k) if matches!(k.key.as_str(), "space" | " " | "escape") => {
+                    return self.finish_recording();
+                }
+                Event::Visible(false) => self.finish_recording()?,
+                Event::Files(..) => bail!("먼저 녹음을 끝내세요."),
+                _ => return Ok(()),
+            }
         }
         match event {
             Event::Action(id) => self.action(&id)?,
@@ -733,6 +790,7 @@ impl Editor for Media {
         self.draw(size)
     }
     fn copy(&mut self, cut: bool) -> Result<Option<String>> {
+        ensure!(self.recorder.is_none(), "먼저 녹음을 끝내세요.");
         let Some(mut clip) = self.session.clip().cloned() else {
             return Ok(None);
         };
@@ -764,6 +822,7 @@ impl Editor for Media {
         Ok(Some(text))
     }
     fn paste(&mut self, text: &str) -> Result<()> {
+        ensure!(self.recorder.is_none(), "먼저 녹음을 끝내세요.");
         self.edit(|m| {
             let clip = if let Some(data) = m.clipboard.as_ref().filter(|v| v.text == text) {
                 let mut c = data.clip.clone();
@@ -799,7 +858,7 @@ impl Editor for Media {
         self.focus.take()
     }
     fn autosave(&mut self, path: &Path) -> Result<bool> {
-        if self.drag.is_some() {
+        if self.drag.is_some() || self.recorder.is_some() {
             return Ok(false);
         }
         self.session.validate()?;
@@ -807,6 +866,7 @@ impl Editor for Media {
         Ok(true)
     }
     fn write(&mut self, path: &Path, format: &str) -> Result<()> {
+        self.finish_recording()?;
         self.stop();
         self.cancel_drag();
         self.session.validate()?;
@@ -814,24 +874,36 @@ impl Editor for Media {
             return project::write(&self.session, path);
         }
         ensure!(!self.doc().clips.is_empty(), "내보낼 클립이 없습니다.");
+        let solo = self.doc().solo();
+        let interval = if format.starts_with("range-") {
+            self.selection()?
+        } else {
+            [0., self.doc().duration()]
+        };
         ensure!(
             !self
                 .doc()
                 .clips
                 .iter()
-                .any(|c| matches!(c.source, Source::Missing(_)) && !c.muted),
+                .any(|c| matches!(c.source, Source::Missing(_))
+                    && self.doc().enabled(c, solo)
+                    && c.start < interval[1]
+                    && c.end() > interval[0]),
             "미디어를 다시 연결하거나 누락된 클립을 비활성화하세요."
         );
         match format {
             "srt" | "vtt" => legacy::write_subtitles(&self.session, path, format),
             "wav" | "flac" | "mp3" | "m4a" => audio::write(&self.session, path, format, None),
-            "range-wav" if self.sound() => audio::write(
-                &self.session,
-                path,
-                "wav",
-                Some(self.range.context("파형에서 구간을 선택하세요.")?),
-            ),
-            "mp4" if !self.sound() => video::write(&self.session, &mut self.renderer, path),
+            "range-wav" => audio::write(&self.session, path, "wav", Some(interval)),
+            "mp4" | "range-mp4" if !self.sound() => {
+                video::write(&self.session, &mut self.renderer, path, interval)
+            }
+            "vector-lottie" if !self.sound() => {
+                lottie::write(&self.session, &mut self.renderer, path)
+            }
+            "apng" | "webp" | "lottie" | "svg" if !self.sound() => {
+                animation::write(&self.session, &mut self.renderer, path, self.time, format)
+            }
             "png" | "gif" | "frames" if !self.sound() => {
                 self.renderer.write(&self.session, path, self.time, format)
             }

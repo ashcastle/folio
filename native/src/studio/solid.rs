@@ -5,6 +5,7 @@ use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::Path};
 
+mod assembly;
 mod clipboard;
 mod commands;
 mod controls;
@@ -12,6 +13,7 @@ mod handles;
 mod kernel;
 mod math;
 mod measure;
+mod motion;
 mod preview;
 pub use preview::thumbnail;
 mod render;
@@ -103,6 +105,9 @@ enum Panel {
     Model,
     Plane,
     More,
+    Assembly,
+    Motion,
+    SketchTools,
     View,
     Export,
     Tree,
@@ -119,6 +124,37 @@ enum Tool {
     Sphere,
     Extrude,
     Revolve,
+    Cone,
+    Torus,
+    Coil,
+    Sweep,
+    Loft,
+    Pipe,
+    Path,
+    Dome,
+    Thread,
+    Press,
+    Offset,
+    Draft,
+    Split,
+    CenterRect,
+    RoundedRect,
+    Diameter,
+    Slot,
+    Ellipse,
+    Spline,
+    Text,
+    Trim,
+    Extend,
+    Break,
+    SketchOffset,
+    SketchFillet,
+    SketchChamfer,
+    SketchMirror,
+    SketchScale,
+    SketchArray,
+    SketchCircular,
+
     Hole,
     Move,
     Combine,
@@ -169,6 +205,9 @@ struct Solid {
     snap: bool,
     construction: bool,
     anchors: Vec<P2>,
+    sections: Vec<u64>,
+    guides: Vec<u64>,
+    timeline: motion::Timeline,
     cursor: Option<P2>,
     selected: Vec<Selection>,
     feature: Option<u64>,
@@ -270,6 +309,9 @@ impl Solid {
             snap: true,
             construction: false,
             anchors: vec![],
+            sections: vec![],
+            guides: vec![],
+            timeline: Default::default(),
             cursor: None,
             selected: vec![],
             feature: None,
@@ -328,6 +370,7 @@ impl Solid {
     }
 
     fn dismiss_preview(&mut self) {
+        self.timeline.running = false;
         if self.preview.take().is_some() {
             self.invalidate(false);
         }
@@ -382,8 +425,18 @@ impl Solid {
         Ok(())
     }
 
+    fn pending_spline(&self) -> bool {
+        self.tool == Tool::Spline && !self.anchors.is_empty()
+    }
+
     fn history(&mut self, undo: bool) -> Result<()> {
         self.drag = None;
+        if self.pending_spline() {
+            if undo {
+                self.anchors.pop();
+            }
+            return Ok(());
+        }
         self.change(if undo { "edit.undo" } else { "edit.redo" }, json!({}))?;
         self.choose(Tool::Select);
         self.status = if undo {
@@ -422,7 +475,12 @@ impl Solid {
             .and_then(Selection::body)
             .and_then(|n| self.model.body(n))
             .map(|b| b.feature);
-        if self.tool == Tool::Select && !matches!(self.panel, Panel::Constraints | Panel::Plane) {
+        if self.tool == Tool::Select
+            && !matches!(
+                self.panel,
+                Panel::Constraints | Panel::Plane | Panel::Assembly | Panel::SketchTools
+            )
+        {
             self.panel = Panel::Model;
         }
         self.status = self
@@ -436,7 +494,13 @@ impl Solid {
         if let Some(action) = render::compass_hit(self.camera, p.at) {
             return self.action(action);
         }
+        if self.panel == Panel::Motion {
+            return Ok(());
+        }
         if self.model.active.is_some() {
+            if self.tool.trims() {
+                return self.trim_at(p.at);
+            }
             let item = self.sketch_pick(p.at);
             self.set_selection(item, p.shift || p.ctrl);
             return Ok(());
@@ -444,9 +508,28 @@ impl Solid {
         if self.picking_reference() {
             return self.pick_reference(p.at);
         }
-        if matches!(self.tool, Tool::Select | Tool::Extrude | Tool::Revolve)
+        if self.panel != Panel::Assembly
+            && matches!(
+                self.tool,
+                Tool::Select
+                    | Tool::Extrude
+                    | Tool::Revolve
+                    | Tool::Sweep
+                    | Tool::Loft
+                    | Tool::Pipe
+                    | Tool::Path
+            )
             && let Some(id) = self.sketch_under(p.at)
         {
+            if self.tool == Tool::Loft {
+                return self.toggle_section(id);
+            }
+            if matches!(self.tool, Tool::Pipe | Tool::Path)
+                || (self.tool == Tool::Sweep
+                    && self.model.sketch(id).is_some_and(|s| s.profiles == 0))
+            {
+                return self.select_path(id);
+            }
             if self.tool != Tool::Select {
                 return self.select_profile(id);
             }
@@ -472,6 +555,8 @@ impl Solid {
                     | Tool::Scale
                     | Tool::Array
                     | Tool::Circular
+                    | Tool::Split
+                    | Tool::Path
                     | Tool::MeshConvert
                     | Tool::MeshReduce
             )
@@ -484,6 +569,9 @@ impl Solid {
 
     fn pointer(&mut self, p: Pointer) -> Result<()> {
         if !p.at.iter().chain(&p.delta).all(|x| x.is_finite()) {
+            return Ok(());
+        }
+        if self.panel == Panel::Motion && self.scrub(p)? {
             return Ok(());
         }
         if self.model.active.is_some() {
@@ -529,7 +617,7 @@ impl Solid {
                     } else if drag.draw {
                         if !drag.moved
                             && self.anchors.is_empty()
-                            && self.tool != Tool::Point
+                            && !matches!(self.tool, Tool::Point | Tool::Text)
                             && let Some(start) = self.sketch_pos(drag.start, !p.alt)
                         {
                             self.anchors.push(start);
@@ -616,7 +704,14 @@ impl Solid {
                 "repair.cancel"
             }
             "enter" | "return" if self.picking_reference() => "repair.apply",
+            "escape" | "esc" if self.panel == Panel::Motion && self.preview.is_some() => {
+                "study.reset"
+            }
+            "space" | " " if self.panel == Panel::Motion => "study.play",
+            "left" if self.panel == Panel::Motion => "study.prev",
+            "right" if self.panel == Panel::Motion => "study.next",
             "escape" | "esc" => "cancel",
+            "delete" | "backspace" if self.pending_spline() => "spline.back",
             "delete" | "backspace" => "delete",
             "enter" | "return" if self.tool != Tool::Select => "apply",
             "enter" | "return" if sketch => "finish",
@@ -629,8 +724,14 @@ impl Solid {
             "g" => "grid",
             "s" if !sketch => "sketch.xy",
             "e" if !sketch => "extrude",
+            "j" if !sketch => "assembly",
+            "r" if !sketch => "revolve",
+            "t" if sketch => "trim",
+            "x" if sketch && !self.selected.is_empty() => "construction.toggle",
+            "x" if sketch => "construction",
             "b" if !sketch => "box",
             "m" if !sketch => "move",
+            "q" if !sketch => "press",
             "h" if !sketch => "hole",
             "l" if sketch => "line",
             "r" if sketch => "rect",
@@ -703,6 +804,7 @@ impl Solid {
         self.draw_measurement(&mut scene);
         render::compass(&mut scene, self.camera);
         self.draw_labels(&mut scene);
+        self.draw_timeline(&mut scene);
         scene
     }
 }
@@ -718,10 +820,10 @@ impl Editor for Solid {
         self.model.revision
     }
     fn can_undo(&self) -> bool {
-        self.model.undo
+        self.pending_spline() || self.model.undo
     }
     fn can_redo(&self) -> bool {
-        self.model.redo
+        !self.pending_spline() && self.model.redo
     }
 
     fn copy(&mut self, cut: bool) -> Result<Option<String>> {
@@ -753,8 +855,11 @@ impl Editor for Solid {
             Event::Key(k) => self.key(k)?,
             Event::Undo => self.history(true)?,
             Event::Redo => self.history(false)?,
+            Event::Tick if self.timeline.running => self.advance_motion()?,
             Event::Tick if self.fast && self.drag.is_none() => self.invalidate(false),
             Event::Visible(false) => {
+                self.timeline.running = false;
+                self.timeline.dragging = false;
                 self.drag = None;
                 self.invalidate(false);
             }
@@ -781,12 +886,17 @@ impl Editor for Solid {
         if self.fit_pending && size.w > 1. && size.h > 1. {
             self.fit();
         }
+        let side = self.controls();
         Ok(View {
-            toolbar: self.toolbar(),
-            side: self.controls(),
+            toolbar: self.toolbar(&side),
+            side,
             scene: self.scene(),
             status: self.message(),
-            repaint_ms: (self.fast && self.drag.is_none()).then_some(90),
+            repaint_ms: if self.timeline.running {
+                Some(33)
+            } else {
+                (self.fast && self.drag.is_none()).then_some(90)
+            },
         })
     }
 

@@ -33,6 +33,7 @@ pub(super) fn validate(pkg: &Package) -> Result<()> {
             total += graph.nodes.len();
             ensure!(
                 graph.nodes.len() <= 1024
+                    && graph.frames.len() + graph.comments.len() <= 1024
                     && count <= 4096
                     && total <= 16384
                     && graph.connections.len() <= 8192,
@@ -44,6 +45,13 @@ pub(super) fn validate(pkg: &Package) -> Result<()> {
                     .iter()
                     .all(|n| n.pos.iter().all(|p| p.is_finite() && p.abs() < 1e7)),
                 "노드 위치를 확인하세요."
+            );
+            ensure!(
+                arrange::annotations(graph).all(|item| {
+                    let r = item.rect(graph);
+                    r.into_iter().all(|v| v.is_finite() && v.abs() < 1e7) && r[2] > 0. && r[3] > 0.
+                }),
+                "프레임과 주석 위치를 확인하세요."
             );
         }
     }
@@ -292,6 +300,8 @@ impl Model {
             package,
             index,
             selected,
+            others: Default::default(),
+            annotation: None,
             warning,
         };
         model.validate()?;

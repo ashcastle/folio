@@ -58,7 +58,7 @@ function inputs() {
   const hash=createHash('sha256').update(JSON.stringify([os,process.arch,architecture,process.versions.node]));
   const visit=name=>addDesktopInput(hash,root,name);
   for (const item of ['package.json','LICENSE','THIRD_PARTY_NOTICES.md','scripts','public/pdfjs/fonts',
-    'native/src','native/art','native/patches','native/build.rs','native/Cargo.toml','native/Cargo.lock',
+    'native/src','native/art','engines/studio/dependencies/solid-icons.json','native/patches','native/build.rs','native/Cargo.toml','native/Cargo.lock',
     'native/desktop.json','src-tauri/icons','engines/studio/native-solid','engines/studio/provenance.json',
     'engines/studio/sources.json','vendor/native/gpui','vendor/rhwp']) {
     visit(item);
@@ -81,7 +81,16 @@ async function signMacApp(dir,meta) {
   const plist=join(dir,'Contents/Info.plist');
   await writeFile(plist,JSON.stringify(meta));
   run('plutil',['-convert','xml1',plist]);
-  run('codesign',['--force','--sign','-','--timestamp=none',dir]);
+  const signature=['--force','--sign','-','--timestamp=none'];
+  // Only the host can start an explicit recording. The modeler never requests input.
+  if (meta.NSMicrophoneUsageDescription) {
+    const rights=join(dirname(dir),'audio-input.plist');
+    await writeFile(rights,JSON.stringify({'com.apple.security.device.audio-input':true}),{flag:'wx'});
+    try {
+      run('plutil',['-convert','xml1',rights]);
+      run('codesign',[...signature,'--entitlements',rights,dir]);
+    } finally { await rm(rights,{force:true}); }
+  } else run('codesign',[...signature,dir]);
   run('codesign',['--verify','--deep','--strict','-R=identifier "'+meta.CFBundleIdentifier+'"',dir]);
 }
 
@@ -110,6 +119,7 @@ async function macBundle(dir) {
   await signMacApp(dir,{
     ...meta, CFBundleDisplayName:'Folio', CFBundleName:'Folio', CFBundleExecutable:binary,
     CFBundleIdentifier:identifier,
+    NSMicrophoneUsageDescription:'오디오 편집에서 녹음 버튼을 눌렀을 때 소리를 새 트랙에 녹음합니다.',
     CFBundleDocumentTypes:fileAssociations.map(item=>({
       CFBundleTypeName:item.name, CFBundleTypeExtensions:item.ext, CFBundleTypeRole:item.role,
       LSHandlerRank:item.rank,

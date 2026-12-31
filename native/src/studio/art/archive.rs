@@ -107,10 +107,13 @@ pub(super) struct Writer {
 
 impl Writer {
     pub(super) fn create(path: &Path) -> Result<Self> {
-        Ok(Self {
-            zip: ZipWriter::new(File::create(path)?),
+        Ok(Self::new(File::create(path)?))
+    }
+    pub(super) fn new(file: File) -> Self {
+        Self {
+            zip: ZipWriter::new(file),
             remaining: LIMIT,
-        })
+        }
     }
     pub(super) fn put(&mut self, name: &str, bytes: &[u8], compress: bool) -> Result<()> {
         ensure!(safe_part(name), "내보낼 파일 이름을 확인하세요.");

@@ -5,15 +5,18 @@ use craft_ora as ora;
 
 pub(super) fn open(path: &Path) -> Result<Paper> {
     let bytes = archive::read(path)?;
-    let name = archive::name(path);
-    let ext = archive::extension(path);
+    paper(&bytes, archive::name(path))
+}
+
+pub(super) fn paper(bytes: &[u8], name: String) -> Result<Paper> {
+    let ext = archive::extension(Path::new(&name));
     match ext.as_str() {
-        "pcraft" => pcraft::open(&bytes),
-        "psd" | "psb" => psd::open(&bytes, name),
-        "ora" => open_ora(&bytes, name),
-        "kra" => open_kra(&bytes, name),
-        "xcf" => open_xcf(&bytes, name),
-        _ => Paper::from_image(name, raster::decode(&bytes, &ext)?.into_rgba8()),
+        "pcraft" => pcraft::open(bytes),
+        "psd" | "psb" => psd::open(bytes, name),
+        "ora" => open_ora(bytes, name),
+        "kra" | "krz" => open_kra(bytes, name),
+        "xcf" => open_xcf(bytes, name),
+        _ => Paper::from_image(name, raster::decode(bytes, &ext)?.into_rgba8()),
     }
 }
 

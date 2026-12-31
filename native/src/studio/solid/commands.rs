@@ -9,6 +9,36 @@ pub(super) const TOOLS: &[(&str, &str, Tool)] = &[
     ("sphere", "구", Tool::Sphere),
     ("extrude", "돌출", Tool::Extrude),
     ("revolve", "회전 돌출", Tool::Revolve),
+    ("cone", "원뿔", Tool::Cone),
+    ("torus", "도넛", Tool::Torus),
+    ("coil", "코일", Tool::Coil),
+    ("sweep", "스윕", Tool::Sweep),
+    ("loft", "로프트", Tool::Loft),
+    ("pipe", "파이프", Tool::Pipe),
+    ("path", "경로 배열", Tool::Path),
+    ("dome", "돔", Tool::Dome),
+    ("thread", "나사산", Tool::Thread),
+    ("press", "밀기 · 당기기", Tool::Press),
+    ("offset", "면 오프셋", Tool::Offset),
+    ("draft", "구배", Tool::Draft),
+    ("split", "바디 분할", Tool::Split),
+    ("rect.center", "중심 직사각형", Tool::CenterRect),
+    ("rect.rounded", "둥근 직사각형", Tool::RoundedRect),
+    ("circle.two", "두 점 원", Tool::Diameter),
+    ("slot", "슬롯", Tool::Slot),
+    ("ellipse", "타원", Tool::Ellipse),
+    ("spline", "맞춤점 스플라인", Tool::Spline),
+    ("text", "문자", Tool::Text),
+    ("trim", "자르기", Tool::Trim),
+    ("extend", "연장", Tool::Extend),
+    ("break", "곡선 분할", Tool::Break),
+    ("sketch.offset", "곡선 오프셋", Tool::SketchOffset),
+    ("sketch.fillet", "스케치 필렛", Tool::SketchFillet),
+    ("sketch.chamfer", "스케치 모따기", Tool::SketchChamfer),
+    ("sketch.mirror", "스케치 대칭", Tool::SketchMirror),
+    ("sketch.scale", "스케치 축척", Tool::SketchScale),
+    ("sketch.array", "직선 배열", Tool::SketchArray),
+    ("sketch.circular", "원형 배열", Tool::SketchCircular),
     ("hole", "구멍", Tool::Hole),
     ("move", "이동 · 복사", Tool::Move),
     ("combine", "결합", Tool::Combine),
@@ -36,11 +66,42 @@ impl Tool {
     pub(super) fn drawing(self) -> bool {
         matches!(
             self,
-            Self::Line | Self::Rect | Self::Circle | Self::Point | Self::Polygon | Self::Arc
+            Self::Line
+                | Self::Rect
+                | Self::Circle
+                | Self::Point
+                | Self::Polygon
+                | Self::Arc
+                | Self::CenterRect
+                | Self::RoundedRect
+                | Self::Diameter
+                | Self::Slot
+                | Self::Ellipse
+                | Self::Spline
+                | Self::Text
         )
     }
+    pub(super) fn trims(self) -> bool {
+        matches!(self, Self::Trim | Self::Extend | Self::Break)
+    }
+    pub(super) fn route(self) -> bool {
+        matches!(self, Self::Sweep | Self::Pipe | Self::Path)
+    }
     pub(super) fn sketch(self) -> bool {
-        self.drawing() || matches!(self, Self::Dimension | Self::Shift)
+        self.drawing()
+            || self.trims()
+            || matches!(
+                self,
+                Self::Dimension
+                    | Self::Shift
+                    | Self::SketchOffset
+                    | Self::SketchFillet
+                    | Self::SketchChamfer
+                    | Self::SketchMirror
+                    | Self::SketchScale
+                    | Self::SketchArray
+                    | Self::SketchCircular
+            )
     }
     pub(super) fn boolean(self) -> bool {
         matches!(
@@ -50,6 +111,12 @@ impl Tool {
                 | Self::Cylinder
                 | Self::Extrude
                 | Self::Revolve
+                | Self::Cone
+                | Self::Torus
+                | Self::Coil
+                | Self::Sweep
+                | Self::Loft
+                | Self::Pipe
                 | Self::Combine
         )
     }
@@ -76,6 +143,39 @@ impl Tool {
                 ("y", "중심 Y", "0"),
                 ("z", "바닥 Z", "0"),
             ],
+            Self::Cone => &[
+                ("radius", "밑면 반지름", "15"),
+                ("top_radius", "윗면 반지름", "0"),
+                ("height", "높이", "30"),
+                ("x", "중심 X", "0"),
+                ("y", "중심 Y", "0"),
+                ("z", "바닥 Z", "0"),
+            ],
+            Self::Torus => &[
+                ("major", "중심 반지름", "20"),
+                ("minor", "단면 반지름", "5"),
+                ("x", "중심 X", "0"),
+                ("y", "중심 Y", "0"),
+                ("z", "중심 Z", "0"),
+            ],
+            Self::Coil => &[
+                ("diameter", "지름", "20"),
+                ("pitch", "피치", "6"),
+                ("turns", "회전 수", "4"),
+                ("wire", "선 지름", "2"),
+                ("x", "시작 X", "0"),
+                ("y", "시작 Y", "0"),
+                ("z", "시작 Z", "0"),
+            ],
+            Self::Pipe => &[("diameter", "지름", "4"), ("wall", "벽 두께", "")],
+            Self::Dome => &[("height", "높이", "5")],
+            Self::Thread => &[("thread", "나사 규격", "M6"), ("length", "길이", "")],
+            Self::Offset | Self::Press | Self::SketchOffset | Self::SketchChamfer => {
+                &[("distance", "거리", "2")]
+            }
+            Self::Draft => &[("angle", "구배 각도 °", "3")],
+            Self::Split => &[("offset", "평면 위치", "5")],
+            Self::Path => &[("count", "개수", "4"), ("spacing", "간격", "10")],
             Self::Sphere => &[
                 ("radius", "반지름", "20"),
                 ("x", "중심 X", "0"),
@@ -114,7 +214,7 @@ impl Tool {
                 ("y", "기준 Y", "0"),
                 ("z", "기준 Z", "0"),
             ],
-            Self::Fillet => &[("radius", "반지름", "2")],
+            Self::Fillet | Self::SketchFillet => &[("radius", "반지름", "2")],
             Self::Chamfer => &[("distance", "거리", "1"), ("distance2", "두 번째 거리", "")],
             Self::Shell => &[("thickness", "두께", "2")],
             Self::Array => &[
@@ -139,7 +239,58 @@ impl Tool {
                 ("percentage", "유지 비율 %", "50"),
                 ("triangle_count", "삼각형 개수", ""),
             ],
-            Self::Line | Self::Rect => &[
+            Self::CenterRect => &[
+                ("x", "중심 X", "0"),
+                ("y", "중심 Y", "0"),
+                ("x2", "꼭짓점 X", "20"),
+                ("y2", "꼭짓점 Y", "10"),
+            ],
+            Self::RoundedRect => &[
+                ("x", "시작 X", "0"),
+                ("y", "시작 Y", "0"),
+                ("x2", "끝 X", "60"),
+                ("y2", "끝 Y", "40"),
+                ("radius", "반지름", "5"),
+            ],
+            Self::Slot => &[
+                ("x", "시작 X", "0"),
+                ("y", "시작 Y", "0"),
+                ("x2", "끝 X", "30"),
+                ("y2", "끝 Y", "0"),
+                ("width", "너비", "8"),
+            ],
+            Self::Ellipse => &[
+                ("x", "중심 X", "0"),
+                ("y", "중심 Y", "0"),
+                ("x2", "장축 끝 X", "20"),
+                ("y2", "장축 끝 Y", "0"),
+                ("radius", "단축 반지름", "10"),
+            ],
+            Self::Text => &[
+                ("text", "내용", "ABC"),
+                ("x", "시작 X", "0"),
+                ("y", "시작 Y", "0"),
+                ("height", "높이", "5"),
+                ("angle", "회전 °", "0"),
+            ],
+            Self::SketchScale => &[
+                ("factor", "배율", "1.5"),
+                ("x", "기준 X", "0"),
+                ("y", "기준 Y", "0"),
+            ],
+            Self::SketchCircular => &[
+                ("count", "개수", "6"),
+                ("angle", "각도 °", "360"),
+                ("x", "중심 X", "0"),
+                ("y", "중심 Y", "0"),
+            ],
+            Self::SketchArray => &[
+                ("count", "개수", "3"),
+                ("spacing", "간격", "20"),
+                ("count2", "행 개수", "1"),
+                ("spacing2", "행 간격", "20"),
+            ],
+            Self::Line | Self::Rect | Self::Diameter => &[
                 ("x", "시작 X", "0"),
                 ("y", "시작 Y", "0"),
                 ("x2", "끝 X", "60"),
@@ -184,11 +335,14 @@ impl Solid {
         self.panel = Panel::Model;
         self.fields.clear();
         self.anchors.clear();
+        self.sections.clear();
+        self.guides.clear();
+        self.timeline = Default::default();
         self.copy = false;
         self.direction = "positive";
         self.operation = if tool == Tool::Combine { "join" } else { "new" };
         self.axis = match tool {
-            Tool::Array => "X",
+            Tool::Array | Tool::SketchMirror => "X",
             // Lowercase axes refer to the sketch plane. A world Y axis
             // cannot revolve a profile drawn on XZ or a tilted face.
             Tool::Revolve => "y",
@@ -198,8 +352,19 @@ impl Solid {
         for &(name, _, value) in tool.fields() {
             self.fields.insert(name.into(), value.into());
         }
-        if matches!(tool, Tool::Cylinder | Tool::Hole | Tool::Sphere)
-            && let Some(at) = self.selected.last().and_then(Selection::location)
+        if tool.route()
+            && let Some(sk) = self.model.sketches.iter().rev().find(|sk| {
+                sk.visible
+                    && sk.profiles == 0
+                    && sk.lines.iter().any(|(id, c, _)| !id.is_empty() && !c)
+            })
+        {
+            self.fields.insert("path_id".into(), sk.feature.to_string());
+        }
+        if matches!(
+            tool,
+            Tool::Cylinder | Tool::Hole | Tool::Sphere | Tool::Coil | Tool::Torus | Tool::Cone
+        ) && let Some(at) = self.selected.last().and_then(Selection::location)
         {
             for (key, x) in ["x", "y", "z"].into_iter().zip(at) {
                 self.fields.insert(key.into(), mm(x));
@@ -233,7 +398,7 @@ impl Solid {
         self.fields.get(key).map_or("", |x| x.trim())
     }
 
-    fn number(&self, key: &str) -> Result<f64> {
+    pub(super) fn number(&self, key: &str) -> Result<f64> {
         self.field(key)
             .parse::<f64>()
             .ok()
@@ -241,7 +406,7 @@ impl Solid {
             .context("숫자 값을 확인하세요.")
     }
 
-    fn expr(&self, key: &str) -> Result<Value> {
+    pub(super) fn expr(&self, key: &str) -> Result<Value> {
         let text = self.field(key);
         ensure!(!text.is_empty(), "치수 또는 수식을 입력하세요.");
         if let Ok(value) = text.parse::<f64>() {
@@ -291,8 +456,12 @@ impl Solid {
     }
 
     pub(super) fn profile(&self) -> Option<u64> {
-        self.feature
+        self.field("sweep.profile")
+            .parse::<u64>()
+            .ok()
+            .or(self.feature)
             .and_then(|id| self.model.sketch(id))
+            .filter(|sk| sk.profiles > 0)
             .or_else(|| self.model.sketches.iter().rev().find(|sk| sk.profiles > 0))
             .map(|s| s.feature)
     }
@@ -303,10 +472,122 @@ impl Solid {
             "닫힌 영역이 있는 스케치를 선택하세요."
         );
         self.dismiss_preview();
-        self.selected.clear();
+        if self.tool == Tool::Sweep {
+            self.selected
+                .retain(|s| matches!(s, Selection::Edge { .. }));
+            self.fields.insert("sweep.profile".into(), id.to_string());
+        } else {
+            self.selected.clear();
+        }
         self.feature = Some(id);
         self.fields.remove("profile");
         self.invalidate(false);
+        Ok(())
+    }
+
+    pub(super) fn toggle_section(&mut self, id: u64) -> Result<()> {
+        ensure!(
+            self.tool == Tool::Loft && self.model.sketch(id).is_some_and(|s| s.profiles > 0),
+            "닫힌 스케치를 선택하세요."
+        );
+        self.dismiss_preview();
+        if let Some(i) = self.sections.iter().position(|&v| v == id) {
+            self.sections.remove(i);
+        } else {
+            ensure!(
+                self.sections.len() < 50,
+                "단면은 50개까지 선택할 수 있습니다."
+            );
+            self.sections.push(id);
+        }
+        Ok(())
+    }
+
+    pub(super) fn select_path(&mut self, id: u64) -> Result<()> {
+        ensure!(
+            self.tool.route() && self.model.sketch(id).is_some_and(|sk| sk.visible),
+            "표시된 경로 스케치를 선택하세요."
+        );
+        self.dismiss_preview();
+        self.selected
+            .retain(|s| !matches!(s, Selection::Edge { .. }));
+        self.fields.insert("path_id".into(), id.to_string());
+        self.fields.remove("curves");
+        Ok(())
+    }
+
+    pub(super) fn path_sketch(&self) -> Option<&kernel::Sketch> {
+        self.model
+            .sketch(self.field("path_id").parse().ok()?)
+            .filter(|sk| sk.visible)
+    }
+
+    pub(super) fn curve_ids(sk: &kernel::Sketch) -> Vec<&str> {
+        let mut seen = std::collections::BTreeSet::new();
+        sk.lines
+            .iter()
+            .filter(|(id, c, _)| !*c && !id.is_empty() && seen.insert(id.as_str()))
+            .map(|line| line.0.as_str())
+            .collect()
+    }
+
+    fn chain(&self, sk: &kernel::Sketch, key: &str) -> Result<Value> {
+        let curves = Self::curve_ids(sk);
+        ensure!(!curves.is_empty(), "경로에 일반 곡선이 필요합니다.");
+        let text = self.field(key);
+        if text.is_empty() {
+            return Ok(json!(curves));
+        }
+        let ids: Vec<_> = text.split(',').map(str::trim).collect();
+        ensure!(
+            ids.len() <= curves.len() && ids.iter().all(|id| curves.contains(id)),
+            "표시된 곡선 ID를 경로 순서대로 입력하세요."
+        );
+        Ok(json!(ids))
+    }
+
+    pub(super) fn edge_route(&self) -> bool {
+        matches!(self.tool, Tool::Pipe | Tool::Sweep)
+            && matches!(self.selected.last(), Some(Selection::Edge { .. }))
+    }
+
+    pub(super) fn continuity(&self, end: &str) -> &str {
+        match self.field(end) {
+            v @ ("g1" | "g2" | "g3") => v,
+            _ => "g0",
+        }
+    }
+
+    fn guide_params(&self, params: &mut Value) -> Result<()> {
+        let mut guides = vec![];
+        for id in &self.guides {
+            let sk = self.model.sketch(*id).context("안내 곡선을 확인하세요.")?;
+            guides
+                .push(json!({"sketch":id,"curves":self.chain(sk,&format!("guide.curves:{id}"))?}));
+        }
+        let center =
+            self.tool == Tool::Loft && guides.len() == 1 && self.field("guide.center") == "true";
+        if center {
+            params["centerline"] = guides.remove(0);
+        } else if !guides.is_empty() {
+            if guides.len() <= 2 && self.field("guide.stretch") == "true" {
+                params["rail_fit"] = json!("stretch");
+            }
+            params["rails"] = Value::Array(guides);
+        } else if self.tool == Tool::Sweep {
+            if self.field("sweep.parallel") == "true" {
+                params["orientation"] = json!("parallel");
+            }
+            for key in ["twist", "scale"] {
+                if !self.field(key).is_empty() {
+                    params[key] = self.expr(key)?;
+                }
+            }
+        }
+        if self.tool == Tool::Loft && !center && self.guides.len() <= 2 {
+            params["continuity"] =
+                json!([self.continuity("loft.start"), self.continuity("loft.end")]);
+        }
         Ok(())
     }
 
@@ -328,6 +609,143 @@ impl Solid {
                 params = json!({"length":self.expr("length")?,"width":self.expr("width")?,
                     "height":self.expr("height")?,"corner":xyz()?});
                 "solid.box"
+            }
+            Tool::Torus => {
+                params = json!({"major":self.expr("major")?,"minor":self.expr("minor")?,"center":xyz()?});
+                "solid.torus"
+            }
+            Tool::Coil => {
+                params = json!({"diameter":self.expr("diameter")?,"pitch":self.expr("pitch")?,"revolutions":self.expr("turns")?,
+                    "section_size":self.expr("wire")?,"axis":self.axis,"base":xyz()?});
+                "solid.coil"
+            }
+            Tool::Cone => {
+                params = json!({"radius":self.expr("radius")?,"top_radius":self.expr("top_radius")?,
+                    "height":self.expr("height")?,"base":xyz()?,"axis":self.axis});
+                "solid.cone"
+            }
+            Tool::Sweep | Tool::Pipe | Tool::Path => {
+                if self.edge_route() {
+                    let bodies = self.bodies();
+                    ensure!(bodies.len() == 1, "한 바디의 연결된 모서리를 선택하세요.");
+                    let edges: Vec<_> = self
+                        .selected
+                        .iter()
+                        .filter_map(|s| {
+                            if let Selection::Edge { at, .. } = s {
+                                Some(at)
+                            } else {
+                                None
+                            }
+                        })
+                        .collect();
+                    ensure!(
+                        edges.len() == self.selected.len(),
+                        "모서리만 순서대로 선택하세요."
+                    );
+                    params = json!({"path_body":bodies[0],"path_edges":edges});
+                } else {
+                    let sk = self.path_sketch().context("경로 스케치를 선택하세요.")?;
+                    params = json!({"path_sketch":sk.feature,"path":self.chain(sk,"curves")?});
+                }
+                if op == Tool::Sweep {
+                    if let Some(Selection::Face { body, at, .. }) = self.selected.last() {
+                        params["face"] = json!(at);
+                        params["face_body"] = json!(body);
+                    } else {
+                        let profile = self.profile().context("닫힌 단면을 선택하세요.")?;
+                        ensure!(
+                            Some(profile) != params["path_sketch"].as_u64(),
+                            "단면과 경로에 서로 다른 스케치를 선택하세요."
+                        );
+                        params["sketch"] = json!(profile);
+                    }
+                    self.guide_params(&mut params)?;
+                    "solid.sweep"
+                } else if op == Tool::Pipe {
+                    params["diameter"] = self.expr("diameter")?;
+                    if !self.field("wall").is_empty() {
+                        params["wall"] = self.expr("wall")?;
+                    }
+                    "solid.pipe"
+                } else {
+                    params["bodies"] = json!(self.targets()?);
+                    params["count"] = json!(self.count("count", 2, 1000)?);
+                    params["spacing"] = self.expr("spacing")?;
+                    "solid.pattern.path"
+                }
+            }
+            Tool::Loft => {
+                ensure!(
+                    self.sections.len() >= 2,
+                    "연결할 단면을 두 개 이상 순서대로 선택하세요."
+                );
+                params["sections"] = Value::Array(
+                    self.sections
+                        .iter()
+                        .map(|id| json!({"sketch":id}))
+                        .collect(),
+                );
+                self.guide_params(&mut params)?;
+                "solid.loft"
+            }
+            Tool::Dome | Tool::Press | Tool::Thread => {
+                let [Selection::Face { at, body, .. }] = self.selected.as_slice() else {
+                    bail!("면 한 개를 선택하세요.")
+                };
+                params = json!({"face":at,"body":body});
+                if op == Tool::Dome {
+                    params["height"] = self.expr("height")?;
+                    "solid.dome"
+                } else if op == Tool::Thread {
+                    params["designation"] = json!(self.field("thread"));
+                    params["modeled"] = json!(self.field("modeled") == "true");
+                    if !self.field("length").is_empty() {
+                        params["length"] = self.expr("length")?;
+                    }
+                    "solid.thread"
+                } else {
+                    params["distance"] = self.expr("distance")?;
+                    "solid.press_pull"
+                }
+            }
+            Tool::Offset | Tool::Draft => {
+                let bodies = self.bodies();
+                let faces: Vec<_> = self
+                    .selected
+                    .iter()
+                    .filter_map(|s| {
+                        if let Selection::Face { at, .. } = s {
+                            Some(at)
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
+                ensure!(
+                    bodies.len() == 1 && faces.len() == self.selected.len(),
+                    "한 바디에서 면을 선택하세요."
+                );
+                params = json!({"faces":faces,"body":bodies[0]});
+                if op == Tool::Draft {
+                    params["angle"] = self.expr("angle")?;
+                    params["neutral"] = json!(self.plane);
+                    "solid.draft"
+                } else {
+                    params["distance"] = self.expr("distance")?;
+                    "solid.offset_face"
+                }
+            }
+            Tool::Split => {
+                let targets = self.targets()?;
+                ensure!(targets.len() == 1, "분할할 바디 한 개를 선택하세요.");
+                let normal = match self.plane {
+                    "XZ" => Y,
+                    "YZ" => X,
+                    _ => Z,
+                };
+                params = json!({"body":targets[0],"plane":{"normal":normal,"origin":normal.times(self.number("offset")?)}});
+                "solid.split_body"
             }
             Tool::Cylinder => {
                 params = json!({"radius":self.expr("radius")?,"height":self.expr("height")?,
@@ -561,6 +979,78 @@ impl Solid {
                 params = json!({"points":[xy()?,xy2()?],"infer":true});
                 "sketch.line"
             }
+            Tool::CenterRect => {
+                params = json!({"center":xy()?,"corner":xy2()?});
+                "sketch.rectangle.center"
+            }
+            Tool::RoundedRect => {
+                params = json!({"p0":xy()?,"p1":xy2()?,"radius":self.expr("radius")?});
+                "sketch.rectangle.rounded"
+            }
+            Tool::Diameter => {
+                params = json!({"p0":xy()?,"p1":xy2()?});
+                "sketch.circle.two_point"
+            }
+            Tool::Slot => {
+                params = json!({"p0":xy()?,"p1":xy2()?,"width":self.expr("width")?});
+                "sketch.slot.center_to_center"
+            }
+            Tool::Ellipse => {
+                params = json!({"center":xy()?,"major":xy2()?,"minor_radius":self.expr("radius")?});
+                "sketch.ellipse"
+            }
+            Tool::Text => {
+                ensure!(!self.field("text").is_empty(), "문자를 입력하세요.");
+                params = json!({"text":self.fields["text"],"at":xy()?,"height":self.expr("height")?,"angle":self.expr("angle")?});
+                "sketch.text"
+            }
+            Tool::Spline => {
+                ensure!(self.anchors.len() >= 2, "맞춤점을 두 개 이상 찍으세요.");
+                params = json!({"points":self.anchors});
+                "sketch.spline.fit_point"
+            }
+            Tool::Trim | Tool::Extend | Tool::Break => bail!("편집할 곡선을 클릭하세요."),
+            Tool::SketchOffset => {
+                params = json!({"curves":self.entities()?,"distance":self.expr("distance")?});
+                "sketch.offset"
+            }
+            Tool::SketchFillet | Tool::SketchChamfer => {
+                let entities = self.entities()?;
+                ensure!(
+                    entities.len() == 2,
+                    "모서리를 이루는 선 두 개를 선택하세요."
+                );
+                params = json!({"a":entities[0],"b":entities[1]});
+                if op == Tool::SketchFillet {
+                    params["radius"] = self.expr("radius")?;
+                    "sketch.fillet"
+                } else {
+                    params["distance"] = self.expr("distance")?;
+                    "sketch.chamfer.equal_distance"
+                }
+            }
+            Tool::SketchMirror => {
+                params = json!({"entities":self.entities()?,"line":self.axis.to_ascii_lowercase()});
+                "sketch.mirror"
+            }
+            Tool::SketchScale => {
+                params = json!({"entities":self.entities()?,"base":xy()?,"factor":self.number("factor")?});
+                "sketch.scale"
+            }
+            Tool::SketchArray => {
+                let count = self.count("count", 2, 500)?;
+                let rows = self.count("count2", 1, 500 / count)?;
+                params = json!({"entities":self.entities()?,"count":count,"spacing":self.expr("spacing")?});
+                if rows > 1 {
+                    params["count2"] = json!(rows);
+                    params["spacing2"] = self.expr("spacing2")?;
+                }
+                "sketch.pattern.rectangular"
+            }
+            Tool::SketchCircular => {
+                params = json!({"entities":self.entities()?,"center":xy()?,"angle":self.expr("angle")?,"count":self.count("count",2,500)?});
+                "sketch.pattern.circular"
+            }
             Tool::Rect => {
                 params = json!({"p0":xy()?,"p1":xy2()?});
                 "sketch.rectangle.two_point"
@@ -596,17 +1086,28 @@ impl Solid {
         if op.boolean() {
             params["operation"] = json!(self.operation);
             let name = self.field("body_name");
-            if !name.is_empty() && self.operation == "new" {
+            if self.operation == "new_component" && !self.field("component_name").is_empty() {
+                params["component_name"] = json!(self.field("component_name"));
+            }
+            if !name.is_empty() && matches!(self.operation, "new" | "new_component") {
                 params["body_name"] = json!(name);
             }
         }
-        if op.drawing() {
+        if op.drawing() && op != Tool::Text {
             params["construction"] = json!(self.construction);
         }
         // An array often extends well beyond the framing of its seed.
         // Keep orientation and expose the result without a second action.
-        let show_copies = matches!(op, Tool::Array | Tool::Circular | Tool::Mirror)
-            || (op == Tool::Move && self.copy);
+        let show_copies = matches!(
+            op,
+            Tool::Array
+                | Tool::Circular
+                | Tool::Mirror
+                | Tool::Path
+                | Tool::Loft
+                | Tool::Sweep
+                | Tool::Pipe
+        ) || (op == Tool::Move && self.copy);
         if preview {
             self.preview = Some(self.kernel.preview(id, params)?);
             if self.model.bodies.is_empty() || show_copies {
@@ -648,7 +1149,12 @@ impl Solid {
                 };
                 ("horizontal_vertical", params)
             }
-            "coincident" | "equal" | "parallel" | "perpendicular" | "tangent" => {
+            "symmetry" => {
+                ensure!(items.len() == 3, "두 점과 대칭축을 순서대로 선택하세요.");
+                (kind, json!({"a":items[0],"b":items[1],"line":items[2]}))
+            }
+            "coincident" | "equal" | "parallel" | "perpendicular" | "tangent" | "concentric"
+            | "collinear" | "midpoint" => {
                 ensure!(items.len() == 2, "점이나 곡선 두 개를 선택하세요.");
                 (kind, json!({"a":items[0],"b":items[1]}))
             }
@@ -722,7 +1228,11 @@ impl Solid {
     }
 
     fn make_sketch(&mut self, plane: Value) -> Result<()> {
-        self.change("sketch.create", json!({"plane":plane}))?;
+        let mut params = json!({"plane":plane});
+        if !self.field("plane.offset").is_empty() {
+            params["offset"] = self.expr("plane.offset")?;
+        }
+        self.change("sketch.create", params)?;
         self.feature = self.model.active;
         self.choose(Tool::Rect);
         Ok(())
@@ -776,7 +1286,58 @@ impl Solid {
                 self.choose(Tool::Select);
                 self.invalidate(false);
             }
+            "guide.center" | "guide.stretch" | "sweep.parallel" => {
+                self.dismiss_preview();
+                let on = self.field(action) != "true";
+                self.fields.insert(action.into(), on.to_string());
+            }
+            id if id.starts_with("guide:") && matches!(self.tool, Tool::Sweep | Tool::Loft) => {
+                let id = id[6..].parse::<u64>()?;
+                ensure!(
+                    self.model
+                        .sketch(id)
+                        .is_some_and(|s| s.visible && s.profiles == 0),
+                    "열린 안내 곡선을 선택하세요."
+                );
+                self.dismiss_preview();
+                if let Some(i) = self.guides.iter().position(|&g| g == id) {
+                    self.guides.remove(i);
+                } else {
+                    ensure!(
+                        self.guides.len() < if self.tool == Tool::Sweep { 2 } else { 16 },
+                        "안내 곡선 개수를 확인하세요."
+                    );
+                    self.guides.push(id);
+                }
+            }
+            id if self.tool == Tool::Loft && id.starts_with("loft.") => {
+                let (end, continuity) = id.split_once(':').context("끝 조건을 확인하세요.")?;
+                ensure!(
+                    matches!(end, "loft.start" | "loft.end")
+                        && matches!(continuity, "g0" | "g1" | "g2" | "g3"),
+                    "끝 조건을 확인하세요."
+                );
+                self.dismiss_preview();
+                self.fields.insert(end.into(), continuity.into());
+            }
             "more" => self.show_panel(Panel::More),
+            "assembly" if self.model.active.is_none() => self.show_panel(Panel::Assembly),
+            "motion" if self.model.active.is_none() => {
+                self.show_motion(self.model.studies.last().map(|s| s.0))?
+            }
+            "part.root" if self.model.active.is_none() => self.assembly_action(action)?,
+            id if self.panel == Panel::Motion
+                && (id.starts_with("study.") || id.starts_with("study:")) =>
+            {
+                self.motion_action(id)?
+            }
+            "sketch.more" if self.model.active.is_some() => self.show_panel(Panel::SketchTools),
+            "construction.toggle" if self.model.active.is_some() => {
+                self.change("sketch.construction", json!({"curves":self.entities()?}))?;
+            }
+            "spline.back" if self.tool == Tool::Spline => {
+                self.anchors.pop();
+            }
             "export" => self.show_panel(Panel::Export),
             "tree" => self.show_panel(Panel::Tree),
             "view" => self.show_panel(Panel::View),
@@ -793,6 +1354,22 @@ impl Solid {
                 self.load_parameters()?;
             }
             "inputs" => self.edit_inputs()?,
+            "timeline.here" | "timeline.end" if self.panel == Panel::Tree => {
+                let params = if action == "timeline.here" {
+                    json!({"feature":self.selected_feature()?})
+                } else {
+                    json!({"position":"end"})
+                };
+                self.change("timeline.rollback", params)?;
+                self.fields.clear();
+                self.fit();
+                self.status = if action == "timeline.here" {
+                    "선택한 피처까지 계산했습니다."
+                } else {
+                    "이력 끝까지 계산했습니다."
+                }
+                .into();
+            }
             "measure" => self.inspect()?,
             "center" => self.center_of_mass()?,
             "interference" => self.interference()?,
@@ -807,6 +1384,9 @@ impl Solid {
                 self.make_sketch(json!({"face":at,"body":body,"index":index}))?;
             }
             "finish" => {
+                if self.pending_spline() {
+                    self.apply_drawing()?;
+                }
                 let id = self.model.active;
                 self.change("sketch.finish", json!({}))?;
                 self.feature = id.filter(|&id| self.model.feature(id).is_some());
@@ -900,6 +1480,13 @@ impl Solid {
                 };
                 self.fields.insert(action.to_owned(), new_state.to_string());
             }
+            "zoom.in" | "zoom.out" => {
+                let size = self.camera.size;
+                let factor = if action == "zoom.in" { 1.25 } else { 0.8 };
+                self.camera.zoom([size.w * 0.5, size.h * 0.5], factor);
+                self.fit_pending = false;
+                self.invalidate(false);
+            }
             "fit" => self.fit(),
             "fit.selection" => {
                 let extents = self
@@ -930,6 +1517,14 @@ impl Solid {
                 };
                 self.invalidate(false);
             }
+            "component.new" if self.tool.boolean() && self.tool != Tool::Combine => {
+                self.dismiss_preview();
+                self.operation = if self.operation == "new_component" {
+                    "new"
+                } else {
+                    "new_component"
+                };
+            }
             "new" => self.operation = "new",
             "join" => self.operation = "join",
             "cut" => self.operation = "cut",
@@ -946,8 +1541,20 @@ impl Solid {
             "plane.xz" => self.plane = "XZ",
             "plane.yz" => self.plane = "YZ",
             _ => {
-                if let Some(index) = action.strip_prefix("feature:") {
+                if let Some(name) = action.strip_prefix("param.delete:") {
+                    ensure!(
+                        self.panel == Panel::Params && self.parameters.iter().any(|p| p.0 == name),
+                        "사용자 매개변수를 선택하세요."
+                    );
+                    self.change("parameters.delete", json!({"name":name}))?;
+                    self.fields.remove(&format!("param:{name}"));
+                    self.load_parameters()?;
+                } else if let Some(index) = action.strip_prefix("feature:") {
                     self.select_feature(index.parse()?)?;
+                } else if let Some(index) = action.strip_prefix("section:") {
+                    self.toggle_section(index.parse()?)?;
+                } else if let Some(index) = action.strip_prefix("path:") {
+                    self.select_path(index.parse()?)?;
                 } else if let Some(index) = action.strip_prefix("profile:") {
                     self.select_profile(index.parse()?)?;
                 } else if let Some(kind) = action.strip_prefix("constraint:") {
@@ -960,7 +1567,7 @@ impl Solid {
                         .context("바디를 선택하세요.")?;
                     self.set_selection(
                         Some(Selection::Body(body.name.clone())),
-                        self.tool == Tool::Combine,
+                        self.tool == Tool::Combine || self.panel == Panel::Assembly,
                     );
                 } else if let Some(index) = action.strip_prefix("show:") {
                     let body = self
@@ -972,6 +1579,8 @@ impl Solid {
                         "browser.visibility",
                         json!({"items":[body.name],"visible":!body.visible}),
                     )?;
+                } else if self.panel == Panel::Assembly {
+                    self.assembly_action(action)?;
                 } else {
                     bail!("지원하지 않는 3D 도구입니다.");
                 }

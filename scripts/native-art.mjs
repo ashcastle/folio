@@ -4,7 +4,9 @@ import {icon} from '../src/xp-icons.ts';
 const destination=new URL('../native/art/',import.meta.url);
 await mkdir(destination,{recursive:true});
 for(const name of ['file-new','folder-open','save','printer','search','undo-2','redo-2','markdown','file-text',
-                   'hwp-document','pdf-document','presentation','sheet-document','panel-right-close','bold','italic','table-2','plus','minus']){
+                   'hwp-document','pdf-document','presentation','sheet-document','panel-right-close','bold','italic','table-2','plus','minus',
+                   'underline','align-left','align-center','align-right','rows-3','sort-asc','sort-desc','filter',
+                   'sheet-chart','sheet-picture','wrap-text','x','return-home','check','sparkles']){
   const svg=icon(name);
   if(!svg)throw Error('No artwork for '+name);
   const file=new URL(name+'.svg',destination);

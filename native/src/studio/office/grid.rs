@@ -22,6 +22,7 @@ mod files;
 mod input;
 mod objects;
 mod print_pdf;
+mod ranges;
 #[cfg(test)]
 mod tests;
 
@@ -39,7 +40,6 @@ pub(super) fn open(path: Option<&Path>) -> Result<Box<dyn Editor>> {
     Ok(Box::new(tab))
 }
 
-#[cfg(target_os = "macos")]
 pub(super) fn print(bytes: &[u8]) -> Result<Vec<u8>> {
     let mut tab = Tab::from_bytes("print.xlsx".to_owned(), bytes.to_vec())?;
     tab.ready()?.pdf("all")
@@ -187,6 +187,8 @@ struct Grid {
     warnings: Vec<String>,
     encrypted: bool,
     replaceable: bool,
+    name_filter: String,
+    name_page: usize,
     query: String,
     replace: String,
     headers: bool,
@@ -235,6 +237,8 @@ impl Grid {
             warnings,
             encrypted,
             replaceable,
+            name_filter: String::new(),
+            name_page: 0,
             query: String::new(),
             replace: String::new(),
             headers: true,
@@ -262,6 +266,21 @@ impl Grid {
     }
     fn range(&self) -> RangeRef {
         self.selection().current()
+    }
+    // Stored names use A1 as the origin. defineName takes active-cell coordinates.
+    fn name_reference(&self, formula: &str) -> String {
+        use engine::formula::{adjust, parse_name, print};
+        if let Ok(expr) = parse_name(formula)
+            && adjust::has_relative_refs(&expr)
+        {
+            let at = self.selection().active;
+            return print(&adjust::shift_relative_wrapping(
+                expr,
+                at.row as i64,
+                at.col as i64,
+            ));
+        }
+        formula.to_owned()
     }
     fn raw(&self) -> String {
         if display::formula_hidden(self.book(), self.sheet(), self.cell()) {

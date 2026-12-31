@@ -249,6 +249,81 @@ impl Reply {
                 })
             })
             .collect();
+        // Keep the geometry packet independent of the full assembly graph.
+        // Display values use the same millimetres/degrees as joint.drive.
+        if !s.doc.occurrences.is_empty() {
+            self.head["active_component"] = json!(s.active_component);
+            self.head["occurrences"] = Value::Array(
+                s.doc
+                    .occurrences
+                    .iter()
+                    .map(|o| json!([o.id, o.name, o.grounded, o.component, o.parent]))
+                    .collect(),
+            );
+        }
+        if !s.doc.assembly.studies.is_empty() {
+            self.head["studies"] = Value::Array(
+                s.doc
+                    .assembly
+                    .studies
+                    .iter()
+                    .map(|m| json!([m.id, m.name, m.steps]))
+                    .collect(),
+            );
+        }
+        if !s.doc.assembly.joints.is_empty() {
+            self.head["joints"] = Value::Array(
+                s.doc
+                    .assembly
+                    .joints
+                    .iter()
+                    .map(|j| {
+                        let axes: Vec<_> = j
+                            .kind
+                            .dofs()
+                            .iter()
+                            .enumerate()
+                            .map(|(i, label)| {
+                                let n = j.values.get(i).copied().unwrap_or_default();
+                                json!([
+                                    label,
+                                    if j.kind.is_angle(i) {
+                                        n.to_degrees()
+                                    } else {
+                                        n
+                                    }
+                                ])
+                            })
+                            .collect();
+                        let limits: Vec<_> = j
+                            .limits
+                            .iter()
+                            .enumerate()
+                            .map(|(i, pair)| {
+                                pair.map(|(lo, hi)| {
+                                    let bound = |n: f64, k: usize| {
+                                        j.exprs
+                                            .limits
+                                            .get(i)
+                                            .and_then(|ends| ends[k].clone())
+                                            .unwrap_or_else(|| {
+                                                if j.kind.is_angle(i) {
+                                                    n.to_degrees()
+                                                } else {
+                                                    n
+                                                }
+                                                .to_string()
+                                            })
+                                    };
+                                    [bound(lo, 0), bound(hi, 1)]
+                                })
+                            })
+                            .collect();
+                        json!([j.id, j.name, j.kind, axes, limits])
+                    })
+                    .collect(),
+            );
+        }
         self.head["features"] = Value::Array(features);
         self.head["bodies"] = Value::Array(bodies);
         self.head["sketches"] = Value::Array(sketches);
@@ -370,6 +445,19 @@ fn allowed(id: &str) -> bool {
             | "solid.sphere"
             | "solid.extrude"
             | "solid.revolve"
+            | "solid.cone"
+            | "solid.torus"
+            | "solid.coil"
+            | "solid.sweep"
+            | "solid.loft"
+            | "solid.pipe"
+            | "solid.dome"
+            | "solid.pattern.path"
+            | "solid.draft"
+            | "solid.split_body"
+            | "solid.offset_face"
+            | "solid.press_pull"
+            | "solid.thread"
             | "solid.fillet"
             | "solid.chamfer"
             | "solid.shell"
@@ -388,6 +476,24 @@ fn allowed(id: &str) -> bool {
             | "sketch.finish"
             | "sketch.cancel"
             | "sketch.rectangle.two_point"
+            | "sketch.rectangle.center"
+            | "sketch.rectangle.rounded"
+            | "sketch.circle.two_point"
+            | "sketch.ellipse"
+            | "sketch.slot.center_to_center"
+            | "sketch.spline.fit_point"
+            | "sketch.text"
+            | "sketch.construction"
+            | "sketch.trim"
+            | "sketch.break"
+            | "sketch.extend"
+            | "sketch.offset"
+            | "sketch.fillet"
+            | "sketch.chamfer.equal_distance"
+            | "sketch.mirror"
+            | "sketch.scale"
+            | "sketch.pattern.rectangular"
+            | "sketch.pattern.circular"
             | "sketch.circle.center"
             | "sketch.line"
             | "sketch.arc.three_point"
@@ -401,12 +507,34 @@ fn allowed(id: &str) -> bool {
             | "sketch.constraint.parallel"
             | "sketch.constraint.perpendicular"
             | "sketch.constraint.tangent"
+            | "sketch.constraint.concentric"
+            | "sketch.constraint.collinear"
+            | "sketch.constraint.midpoint"
+            | "sketch.constraint.symmetry"
             | "sketch.move"
             | "sketch.drag"
             | "sketch.copy"
             | "sketch.cut"
             | "sketch.paste"
             | "body.rename"
+            | "component.from_bodies"
+            | "component.create"
+            | "component.activate"
+            | "component.move_bodies"
+            | "occurrence.copy"
+            | "occurrence.reparent"
+            | "joint.limits"
+            | "motion.study"
+            | "motion.play"
+            | "motion.delete"
+            | "occurrence.ground"
+            | "occurrence.move"
+            | "component.capture_position"
+            | "component.revert_position"
+            | "joint.create"
+            | "joint.as_built"
+            | "joint.drive"
+            | "joint.delete"
             | "sketch.delete"
             | "timeline.suppress"
             | "timeline.delete"
@@ -623,6 +751,7 @@ impl Design {
                     | "inspect.center_of_mass"
                     | "timeline.inspect"
                     | "parameters.list"
+                    | "motion.list"
                     | "model.faces"
                     | "model.edges"
             ) {
@@ -636,7 +765,8 @@ impl Design {
             if !allowed(id)
                 || !(id.starts_with("solid.")
                     || id.starts_with("mesh.")
-                    || id == "appearance.assign")
+                    || id == "appearance.assign"
+                    || id == "motion.play")
                 || !q["params"].is_object()
             {
                 return Err("미리 볼 수 없는 명령입니다.".into());
@@ -655,6 +785,20 @@ impl Design {
                 let id = field(q, "command")?;
                 if !allowed(id) || !q["params"].is_object() {
                     return Err("지원하지 않는 3D 편집 명령입니다.".into());
+                }
+                // A transient pose must run on the preview scratch session.
+                if id == "motion.play" && q["params"].get("preview").is_some() {
+                    return Err("모션 미리보기는 별도 요청을 사용하세요.".into());
+                }
+                // SolidCraft can also read a font file. This editor uses only
+                // its built-in face and never accepts paths through a text edit.
+                if id == "sketch.text"
+                    && q["params"].as_object().is_none_or(|p| {
+                        p.keys()
+                            .any(|key| !matches!(key.as_str(), "text" | "at" | "height" | "angle"))
+                    })
+                {
+                    return Err("지원하지 않는 스케치 문자 설정입니다.".into());
                 }
                 (id, q["params"].clone())
             }

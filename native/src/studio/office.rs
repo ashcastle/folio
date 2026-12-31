@@ -42,7 +42,6 @@ fn read(path: &Path) -> Result<Vec<u8>> {
 }
 
 /// The native typesetters need more stack space than a platform task gets.
-#[cfg(target_os = "macos")]
 pub fn print_document(doc: &crate::document::Document) -> Result<Vec<u8>> {
     use crate::document::Kind;
     let kind = doc.kind;

@@ -77,6 +77,54 @@ impl Pdf {
         };
         match id {
             "merge" | "drop" => self.merge(paths),
+            "stamp-import" => {
+                ensure!(self.doc().editable(), "도장을 찍을 수 없는 문서입니다.");
+                let total = self
+                    .stamps
+                    .iter()
+                    .map(|f| f.bytes.len() as u64)
+                    .sum::<u64>();
+                ensure!(
+                    self.stamps.len() < 20
+                        && first.metadata()?.len() <= (32u64 << 20).saturating_sub(total),
+                    "이 탭의 인감은 최대 20개, 합계 32MB입니다."
+                );
+                let (name, bytes) = read(first)?;
+                let (w, h) =
+                    engine::image_dimensions(&bytes).context("인감 이미지 파일을 선택하세요.")?;
+                ensure!(
+                    u64::from(w) * u64::from(h) <= 16_777_216,
+                    "인감 이미지가 너무 큽니다."
+                );
+                let i = self.stamps.len();
+                self.stamps.push(engine::MarkFile {
+                    name,
+                    bytes,
+                    page: 0,
+                });
+                self.action(&format!("seal:{i}"))
+            }
+            "image-replace" => {
+                let (name, bytes) = read(first)?;
+                match self.selected {
+                    Some(Selection::Picture(_, _, false)) => {
+                        self.image_edit(engine::ImageEdit::Replace { name, bytes })
+                    }
+                    Some(Selection::Object(index))
+                        if matches!(self.object(index), Some(AddedContent::Image(_))) =>
+                    {
+                        self.apply(Edit::ReplaceImage {
+                            page: self.page,
+                            index,
+                            name,
+                            bytes,
+                        })?;
+                        self.selected = Some(Selection::Object(index));
+                        Ok(())
+                    }
+                    _ => bail!("교체할 이미지를 선택하세요."),
+                }
+            }
             "image" => {
                 let (name, bytes) = read(first)?;
                 self.apply(Edit::AddImage {
@@ -104,6 +152,7 @@ impl Pdf {
                 }
                 self.close_comparison();
                 self.compare = Some(other);
+                self.panel = controls::Panel::Compare;
                 self.compare_page()
             }
             _ => bail!("가져오기 형식을 확인하세요."),
@@ -216,6 +265,19 @@ impl Pdf {
                     self.session
                         .export_data(self.id, engine::DataFormat::Xfdf, true, true)?,
                 )?;
+            }
+            "image-save" => {
+                self.doc().check_copying()?;
+                let Some(Selection::Picture(index, _, false)) = self.selected else {
+                    bail!("저장할 이미지를 선택하세요.")
+                };
+                let (w, h, rgba) = self
+                    .doc()
+                    .page_image_rgba(self.page, index)
+                    .map_err(anyhow::Error::msg)?;
+                image::RgbaImage::from_raw(w, h, rgba)
+                    .context("이미지 변환 오류")?
+                    .save_with_format(path, ImageFormat::Png)?;
             }
             "png" | "jpg" => {
                 self.doc().check_copying()?;

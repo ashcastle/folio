@@ -27,6 +27,7 @@ impl Tool {
             Self::Hand => "쪽을 드래그해 이동하세요.",
             Self::Text => "쪽을 눌러 위치를 정하고 오른쪽에서 입력하세요.",
             Self::Edit => "원문의 줄이나 추가한 개체를 선택하세요.",
+            Self::Stamp => "쪽을 누르거나 드래그해 도장을 찍으세요. Esc로 선택 도구로 돌아갑니다.",
             Self::Note => "메모를 붙일 위치를 누르세요.",
             Self::Highlight | Self::Underline | Self::Strike => {
                 "표시할 글자 또는 영역을 드래그하세요."
@@ -44,6 +45,8 @@ pub(super) enum Panel {
     #[default]
     Edit,
     Pages,
+    Compare,
+    Stamps,
     Comments,
     Forms,
     Export,
@@ -53,6 +56,8 @@ const PANELS: &[(Panel, &str, &str)] = &[
     (Panel::Pages, "pages", "쪽 관리"),
     (Panel::Comments, "comments", "주석"),
     (Panel::Forms, "forms", "양식"),
+    (Panel::Stamps, "stamps", "인감·도장"),
+    (Panel::Compare, "compare-panel", "비교"),
     (Panel::Export, "output", "파일"),
 ];
 impl Panel {
@@ -70,10 +75,39 @@ fn short(s: &str) -> String {
     out
 }
 
+fn nearby(current: usize, count: usize) -> Range<usize> {
+    let start = current.saturating_sub(2).min(count.saturating_sub(5));
+    start..(start + 5).min(count)
+}
+
 impl Pdf {
     fn active_controls(&self, out: &mut Vec<C>) {
         let Some(sel) = &self.selected else { return };
+        if self.doc().allows_copying()
+            && (matches!(sel, Selection::Picture(..))
+                || matches!(sel,Selection::Object(i) if matches!(self.object(*i),Some(AddedContent::Image(_)))))
+        {
+            out.push(C::button("image-copy", "이미지 복사"));
+        }
         match sel {
+            Selection::Picture(_, _, true) => out.extend([
+                C::section("선택한 그래픽 그룹"),
+                C::button("image-ungroup", "그룹 해제"),
+            ]),
+            Selection::Picture(_, [left, top, right, bottom], false) => {
+                out.extend([
+                    C::section("선택한 이미지"),
+                    C::field("object-width", "폭", format!("{:.1}", right - left)),
+                    C::field("object-height", "높이", format!("{:.1}", bottom - top)),
+                    C::button("image-turn", "오른쪽으로 90° 회전"),
+                    C::button("image-flip", "좌우 반전"),
+                    C::files("image-replace", "이미지 교체", false),
+                    C::button("delete", "이미지 삭제"),
+                ]);
+                if self.doc().allows_copying() {
+                    out.push(C::export("image-save", "선택한 이미지 PNG", "png"));
+                }
+            }
             Selection::Text(r) => {
                 if !r.is_empty() && self.doc().allows_copying() {
                     out.push(C::button("clipboard.copy", "선택한 텍스트 복사"));
@@ -166,6 +200,7 @@ impl Pdf {
                     out.push(C::field("object-width", "폭", format!("{:.1}", c - a)));
                     if matches!(item, AddedContent::Image(_)) {
                         out.push(C::field("object-height", "높이", format!("{:.1}", d - b)));
+                        out.push(C::files("image-replace", "이미지 교체", false));
                     }
                     out.push(C::button("delete", "개체 삭제"));
                 }
@@ -173,25 +208,65 @@ impl Pdf {
         }
     }
     pub(super) fn controls(&self) -> (Vec<C>, Vec<C>) {
-        let mut bar = vec![
+        let mut bar = vec![];
+        for &(panel, id, label) in PANELS {
+            if (panel == Panel::Compare && !self.doc().allows_copying())
+                || (panel == Panel::Stamps && !self.doc().editable())
+            {
+                continue;
+            }
+            bar.push(C::panel(id, label, self.panel == panel));
+        }
+        bar.push(C::Separator);
+        for &(tool, id, label) in &TOOLS[..4] {
+            bar.push(C::choice(id, label, self.tool == tool));
+        }
+        if self.doc().editable() {
+            bar.push(C::files("image", "사진 넣기", false));
+        }
+        for &(tool, id, label) in &TOOLS[4..9] {
+            bar.push(C::choice(id, label, self.tool == tool));
+        }
+        let mut out = vec![];
+        self.active_controls(&mut out);
+        if out
+            .iter()
+            .any(|c| matches!(c, C::Button { id, .. } if id == "delete"))
+        {
+            bar.push(C::button("delete", "삭제"));
+        }
+        if self.tool == Tool::Ink {
+            for (color, name) in [(0x171717, "검정"), (0xC62C35, "빨강"), (0x245DC1, "파랑")]
+            {
+                bar.push(C::choice(
+                    format!("pen-color:#{color:06X}"),
+                    name,
+                    self.color == color,
+                ));
+            }
+            for width in [1, 3, 6] {
+                bar.push(C::choice(
+                    format!("pen-width:{width}"),
+                    format!("{width}pt"),
+                    self.weight == f64::from(width),
+                ));
+            }
+        }
+        bar.extend([
+            C::Separator,
             C::button("prev", "이전"),
             C::button("next", "다음"),
             C::button("zoom-", "−"),
             C::choice("fit", "한 쪽", self.zoom == Zoom::Page),
             C::choice("width", "폭 맞춤", self.zoom == Zoom::Width),
+            C::button("zoom-reset", "100%"),
             C::button("zoom+", "+"),
+            C::button("rotate-page", "현재 쪽 회전"),
             C::button("find", "찾기"),
-            C::Separator,
-        ];
-        for &(tool, id, label) in TOOLS.iter().take(9) {
-            bar.push(C::choice(id, label, self.tool == tool));
+        ]);
+        if self.picture.is_some() {
+            out.push(C::button("image-paste", "이 쪽에 이미지 붙여넣기"));
         }
-        bar.push(C::Separator);
-        for &(p, id, label) in PANELS {
-            bar.push(C::choice(id, label, self.panel == p))
-        }
-        let mut out = vec![];
-        self.active_controls(&mut out);
         out.extend([
             C::section(format!("{}쪽 중", self.count())),
             C::field("page", "현재 쪽", self.page + 1),
@@ -217,6 +292,14 @@ impl Pdf {
                 C::choice("whole", "단어 단위", self.search.whole),
                 C::button("clear-search", "검색 해제"),
             ]);
+            for i in nearby(self.search.current.unwrap_or(0), self.search.hits.len()) {
+                let page = self.search.hits[i].0 + 1;
+                out.push(C::choice(
+                    format!("match:{i}"),
+                    format!("결과 {} · {page}쪽", i + 1),
+                    self.search.current == Some(i),
+                ));
+            }
             if self.search.skipped > 0 {
                 out.push(C::note(format!(
                     "검색할 수 없는 쪽 {}개",
@@ -236,9 +319,25 @@ impl Pdf {
                 for &(tool, id, label) in &TOOLS[9..12] {
                     out.push(C::choice(id, label, self.tool == tool))
                 }
-                out.push(C::files("image", "이미지 추가", false));
+                out.push(C::button("select-all", "현재 쪽 텍스트 전체 선택"));
                 out.push(C::button("prepare", "그룹 내 글 편집 준비"));
                 if self.tool == Tool::Edit {
+                    let images = self.doc().page_images(self.page);
+                    if !images.is_empty() {
+                        out.push(C::section("원본 이미지와 그룹"));
+                    }
+                    for (i, img) in images.iter().enumerate().take(100) {
+                        let kind = if img.is_form {
+                            "그룹"
+                        } else {
+                            "원본 이미지"
+                        };
+                        out.push(C::choice(
+                            format!("picture:{i}"),
+                            format!("{kind} {}", i + 1),
+                            matches!(self.selected,Some(Selection::Picture(j,..)) if j==i),
+                        ));
+                    }
                     for (i, item) in self.objects().enumerate().take(100) {
                         out.push(C::button(
                             format!("object:{i}"),
@@ -251,8 +350,15 @@ impl Pdf {
                 }
             }
             Panel::Pages => {
+                out.push(C::section("쪽 이동"));
+                for i in nearby(self.page, self.count()) {
+                    out.push(C::choice(
+                        format!("go:{i}"),
+                        format!("{}쪽", i + 1),
+                        self.page == i,
+                    ));
+                }
                 out.extend([
-                    C::section("쪽 이동"),
                     C::button("first", "처음으로"),
                     C::button("last", "끝으로"),
                     C::button("move-prev", "한 쪽 앞으로"),
@@ -343,6 +449,50 @@ impl Pdf {
                     out.push(C::button(format!("form:{i}"), short(&f.name)))
                 }
             }
+            Panel::Stamps => {
+                out.extend([
+                    C::section("이 탭의 인감"),
+                    C::files("stamp-import","인감 이미지 불러오기",false),
+                    C::note("사진이나 도장을 선택한 뒤 쪽을 누르거나 드래그하세요. 탭을 닫으면 찍지 않은 인감은 남지 않습니다."),
+                ]);
+                for (i, file) in self.stamps.iter().enumerate() {
+                    out.push(C::choice(
+                        format!("seal:{i}"),
+                        short(&file.name),
+                        self.tool == Tool::Stamp && self.stamp == Stamp::Custom(i),
+                    ));
+                }
+                if matches!(self.stamp, Stamp::Custom(_)) {
+                    out.push(C::button("seal-remove", "선택한 인감을 목록에서 삭제"));
+                }
+                out.push(C::section("업무용 도장"));
+                for (i, stamp) in engine::StampKind::ALL
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(_, stamp)| stamp.group() != engine::StampGroup::Dynamic)
+                {
+                    out.push(C::choice(
+                        format!("stamp:{i}"),
+                        stamp.label(),
+                        self.tool == Tool::Stamp && self.stamp == Stamp::Stock(stamp),
+                    ));
+                }
+            }
+            Panel::Compare => {
+                if self.doc().allows_copying() {
+                    out.extend([
+                        C::section("두 판본 비교"),
+                        C::files("compare", "다른 PDF와 비교", false),
+                    ]);
+                    if self.compare.is_some() {
+                        out.extend([
+                            C::button("compare-page", "현재 쪽 비교"),
+                            C::export("report", "글 차이 보고서", "pdf"),
+                            C::button("compare-close", "비교 종료"),
+                        ]);
+                    }
+                }
+            }
             Panel::Export => {
                 let doc = self.doc();
                 out.push(C::section("내보내기"));
@@ -354,15 +504,7 @@ impl Pdf {
                         C::export("jpg", "현재 쪽 JPEG", "jpg"),
                         C::export("txt", "전체 텍스트", "txt"),
                         C::export("xfdf", "주석 및 양식 데이터", "xfdf"),
-                        C::files("compare", "다른 PDF와 비교", false),
                     ]);
-                    if self.compare.is_some() {
-                        out.extend([
-                            C::button("compare-page", "현재 쪽 비교"),
-                            C::export("report", "글 차이 보고서", "pdf"),
-                            C::button("compare-close", "비교 종료"),
-                        ]);
-                    }
                 }
                 if doc.editable() && !doc.is_signed() {
                     out.push(C::export("reduced", "크기 줄인 PDF", "pdf"));

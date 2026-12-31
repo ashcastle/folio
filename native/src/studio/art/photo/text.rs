@@ -265,6 +265,7 @@ impl Photo {
         next.add(layer)?;
         self.commit(next, size)?;
         self.tool = Tool::Move;
+        self.inspector.0.clear();
         self.mask = false;
         self.drag = None;
         Ok(())

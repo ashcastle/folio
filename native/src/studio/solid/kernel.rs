@@ -37,6 +37,35 @@ pub(super) struct Model {
     pub bodies: Vec<Body>,
     pub sketches: Vec<Sketch>,
     pub clouds: Vec<Cloud>,
+    #[serde(default)]
+    pub occurrences: Vec<Occurrence>,
+    #[serde(default)]
+    pub active_component: u64,
+    #[serde(default)]
+    pub studies: Vec<(u64, String, u32)>,
+    #[serde(default)]
+    pub joints: Vec<Joint>,
+}
+
+#[derive(Deserialize)]
+pub(super) struct Occurrence {
+    pub id: u64,
+    pub name: String,
+    pub grounded: bool,
+    #[serde(default)]
+    pub component: u64,
+    #[serde(default)]
+    pub parent: u64,
+}
+
+#[derive(Deserialize)]
+pub(super) struct Joint {
+    pub id: u64,
+    pub name: String,
+    pub kind: String,
+    pub axes: Vec<(String, f64)>,
+    #[serde(default)]
+    pub limits: Vec<Option<[String; 2]>>,
 }
 
 #[derive(Deserialize)]

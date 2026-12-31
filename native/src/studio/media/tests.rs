@@ -314,6 +314,24 @@ fn import_legacy_keyframe_paths_caption_timecodes_and_unicode() -> Result<()> {
     fs::write(&path, serde_json::to_vec(&ani)?)?;
     let mut m = Media::new(Tool::Ani, Some(&path))?;
     assert_eq!(m.preview(128, 72)?.get_pixel(36, 23).0, [255, 0, 0, 255]);
+    let mut fly = ani;
+    let frames = fly["document"]["timeline"]["layers"][0]["keyframes"]
+        .as_array_mut()
+        .unwrap();
+    let mut next = frames[0].clone();
+    next["start"] = serde_json::json!(24);
+    next["elements"][0]["transform"]["m"][4] = serde_json::json!(80);
+    frames[0]["tween"] = serde_json::json!({"easing":"Linear"});
+    frames[0]["label"] = serde_json::json!("도입");
+    frames.push(next);
+    fs::write(&path, serde_json::to_vec(&fly)?)?;
+    let mut tween = Media::new(Tool::Ani, Some(&path))?;
+    assert_eq!(tween.doc().markers[0].name, "도입");
+    tween.seek(0.5);
+    assert_eq!(
+        tween.preview(128, 72)?.get_pixel(70, 23).0,
+        [255, 0, 0, 255]
+    );
     let path = tmp.path().join("subtitles.srt");
     fs::write(&path, "1\r\n00:00:00,050 --> 00:00:00,625\r\n화면 편집\r\n")?;
     let mut m = Media::new(Tool::Film, Some(&path))?;
@@ -430,13 +448,20 @@ fn xfl_shape_effect_key_and_soundcraft_bundle_become_native_clips() -> Result<()
     zip.start_file("파일.scraft", options)?;
     let clip = json!({"name":"sample","content":{"Audio":{"source":10,"offset":0}},"start":0,"length":12000});
     zip.write_all(&serde_json::to_vec(&json!({"format_version":1,"sample_rate":48000,
-        "sources":[{"id":10,"path":"Audio Files/a.wav"}],"tracks":[{"playlists":[{"clips":[clip]}]}]}))?)?;
+        "sources":[{"id":10,"path":"Audio Files/a.wav"}],
+        "markers":[{"name":"구간","kind":"Selection","start":1200,"end":4800}],
+        "tracks":[{"name":"효과음","mixer":{"volume_db":-6,"pan":[-1.0]},"playlists":[{"clips":[clip]}]}]}))?)?;
     zip.start_file("Audio Files/a.wav", options)?;
     zip.write_all(&fs::read(wav)?)?;
     zip.finish()?;
-    let m = Media::new(Tool::Sound, Some(&session))?;
+    let mut m = Media::new(Tool::Sound, Some(&session))?;
+    assert_eq!(m.doc().track(0).name, "효과음");
+    assert_eq!(m.doc().track(0).pan, -100.);
+    assert_eq!(m.doc().clips[0].gain, 0.);
+    action(&mut m, "next-marker")?;
+    assert_eq!(m.range, Some([0.025, 0.1]));
     let sample = audio::Mixer::new(&m.session).sample(121. / 48_000.);
-    assert!((sample[0] - 0.125).abs() < 1e-4);
+    assert!((sample[0] - 0.125 * audio::gain(-6.)).abs() < 1e-4);
     Ok(())
 }
 
@@ -810,5 +835,480 @@ fn film_detached_audio_matches_mix_and_identical_video_dissolve_stays_opaque() -
     let frame = m.renderer.frame(&m.session, halfway, 128, 72, false)?;
     let reference = m.renderer.frame(&m.session, 0., 128, 72, false)?;
     assert!(frame.get_pixel(64, 36)[0].abs_diff(reference.get_pixel(64, 36)[0]) <= 3);
+    Ok(())
+}
+
+#[test]
+fn web_animations_keep_frame_alpha_timing_and_non_latin_markers() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut m = tiny(Tool::Ani)?;
+    action(&mut m, "transparent")?;
+    action(&mut m, "rect")?;
+    set(&mut m, "length", "0.25")?;
+    set(&mut m, "alpha", "50")?;
+    set(&mut m, "x", "25")?;
+    action(&mut m, "marker")?;
+    set(&mut m, "marker-name", "열기")?;
+    m.seek(2. / 12.);
+    action(&mut m, "split")?;
+    set(&mut m, "x", "75")?;
+    let expected = (0..3)
+        .map(|i| m.renderer.frame(&m.session, i as f64 / 12., 128, 72, true))
+        .collect::<Result<Vec<_>>>()?;
+    for format in ["apng", "webp"] {
+        let path = tmp.path().join(format!("shot.{format}"));
+        m.write(&path, format)?;
+        let reader = BufReader::new(fs::File::open(&path)?);
+        let frames = if format == "apng" {
+            image::codecs::png::PngDecoder::new(reader)?
+                .apng()?
+                .into_frames()
+        } else {
+            image::codecs::webp::WebPDecoder::new(reader)?.into_frames()
+        }
+        .collect_frames()?;
+        assert_eq!(frames.len(), 3);
+        let mut total = 0.;
+        for (decoded, reference) in frames.iter().zip(&expected) {
+            let (n, d) = decoded.delay().numer_denom_ms();
+            total += n as f64 / d as f64;
+            assert_eq!(decoded.buffer(), reference);
+        }
+        assert!((total - 250.).abs() < 0.01);
+        let reopened = Media::new(Tool::Ani, Some(&path))?;
+        assert!((reopened.doc().duration() - 0.25).abs() < EPS);
+    }
+    let path = tmp.path().join("shot.json");
+    m.write(&path, "lottie")?;
+    let data: serde_json::Value = serde_json::from_slice(&fs::read(path)?)?;
+    assert_eq!(data["op"], 3);
+    assert_eq!(data["markers"][0]["cm"], "열기");
+    assert_eq!(data["layers"][0]["op"], 2);
+    assert_eq!(data["layers"][1]["refId"], data["assets"][1]["id"]);
+    let uri = data["assets"][1]["p"].as_str().unwrap();
+    let png =
+        gridcraft_engine::io::base64_decode(uri.strip_prefix("data:image/png;base64,").unwrap())
+            .unwrap();
+    assert_eq!(image::load_from_memory(&png)?.into_rgba8(), expected[2]);
+    action(&mut m, "title")?;
+    set(&mut m, "text", "그림 & <텍스트>")?;
+    let path = tmp.path().join("frame.svg");
+    m.write(&path, "svg")?;
+    let xml = fs::read_to_string(path)?;
+    let doc = roxmltree::Document::parse(&xml)?;
+    let path = doc
+        .descendants()
+        .find(|n| n.has_tag_name("path"))
+        .context("SVG shape")?;
+    assert!(path.attribute("d").is_some_and(|d| d.starts_with('M')));
+    assert!(doc.descendants().any(|n| n.has_tag_name("image")));
+    Ok(())
+}
+
+#[test]
+fn track_mixer_follows_lane_across_edits_save_and_import() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("transients.wav");
+    impulse(&path)?;
+    let mut m = tiny(Tool::Sound)?;
+    m.import(vec![path])?;
+    action(&mut m, "duplicate")?;
+    set(&mut m, "track-name", "첫 트랙")?;
+    set(&mut m, "track-gain", "-6")?;
+    set(&mut m, "track-pan", "-100")?;
+    let sample = |m: &Media, i: u64| audio::Mixer::new(&m.session).sample(i as f64 / 48_000.);
+    for i in [0, 12000] {
+        assert!((sample(&m, i + 121)[0] - 0.125 * audio::gain(-6.)).abs() < 1e-4);
+        assert_eq!(sample(&m, i + 2316)[1], 0.);
+    }
+    assert!(set(&mut m, "track-pan", "101").is_err());
+    action(&mut m, "up")?;
+    assert!((sample(&m, 14316)[1] + 0.25).abs() < 1e-4);
+    action(&mut m, "track-solo")?;
+    assert_eq!(sample(&m, 121)[0], 0.);
+    action(&mut m, "track-mute")?;
+    assert!(audio::Mixer::new(&m.session).silent());
+    m.event(Event::Undo)?;
+    let save = tmp.path().join("mix.ofaudio");
+    m.write(&save, "")?;
+    let mut reopen = Media::new(Tool::Sound, Some(&save))?;
+    assert_eq!(reopen.doc().track(0).name, "첫 트랙");
+    assert_eq!(sample(&reopen, 14316), sample(&m, 14316));
+    reopen.import(vec![save])?;
+    assert_eq!(reopen.doc().track(2).name, "첫 트랙");
+    assert_eq!(sample(&reopen, 38316), sample(&m, 14316));
+    Ok(())
+}
+
+#[test]
+fn stored_range_moves_markers_and_preserves_composite_timing() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut m = tiny(Tool::Film)?;
+    action(&mut m, "rect")?;
+    action(&mut m, "enter")?;
+    action(&mut m, "ellipse")?;
+    set(&mut m, "color", "ff0000")?;
+    set(&mut m, "fade-in", "2")?;
+    set(&mut m, "range-end", "1")?;
+    m.seek(2.);
+    action(&mut m, "range-in")?;
+    assert_eq!(m.range, Some([2., 3.]));
+    m.seek(0.5);
+    action(&mut m, "range-out")?;
+    assert_eq!(m.range, Some([0., 0.5]));
+    set(&mut m, "range-start", "0.5")?;
+    set(&mut m, "range-end", "1.5")?;
+    action(&mut m, "marker")?;
+    set(&mut m, "marker-name", "전환")?;
+    action(&mut m, "clear-range")?;
+    m.seek(2.);
+    action(&mut m, "marker")?;
+    let save = tmp.path().join("edit.ofvideo");
+    m.write(&save, "")?;
+    let mut m = Media::new(Tool::Film, Some(&save))?;
+    action(&mut m, "next-marker")?;
+    assert_eq!(m.range, Some([0.5, 1.5]));
+    let frame = |m: &mut Media, t| m.renderer.frame(&m.session, t, 128, 72, false);
+    let before = frame(&mut m, 1.5)?;
+    let start = frame(&mut m, 0.5)?;
+    action(&mut m, "range-delete")?;
+    assert_eq!(m.doc().clips.len(), 4);
+    assert_eq!(m.doc().markers[0].at, 1.);
+    assert_eq!(frame(&mut m, 0.5)?, before);
+    m.event(Event::Undo)?;
+    action(&mut m, "home")?;
+    action(&mut m, "next-marker")?;
+    let mp4 = tmp.path().join("selection.mp4");
+    m.write(&mp4, "range-mp4")?;
+    let video = Media::new(Tool::Film, Some(&mp4))?;
+    assert!((video.doc().duration() - 1.).abs() < EPS);
+    action(&mut m, "range-keep")?;
+    assert_eq!(m.doc().duration(), 1.);
+    assert_eq!(m.doc().markers[0].at, 0.);
+    assert_eq!(frame(&mut m, 0.)?, start);
+    action(&mut m, "remove-marker")?;
+    assert!(m.doc().markers.is_empty());
+    Ok(())
+}
+
+#[test]
+fn podcast_lanes_are_selectable_and_downmix_before_pan() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let source = tmp.path().join("mic.wav");
+    impulse(&source)?;
+    let mut m = tiny(Tool::Sound)?;
+    action(&mut m, "podcast")?;
+    assert_eq!(m.doc().tracks.len(), 3);
+    assert!(m.doc().track(0).mono && m.doc().track(1).mono && !m.doc().track(2).mono);
+    m.event(Event::Undo)?;
+    assert!(m.doc().tracks.is_empty());
+    m.event(Event::Redo)?;
+    m.import(vec![source.clone()])?;
+    let mut mix = audio::Mixer::new(&m.session);
+    let [l, r] = mix.sample(121. / 48_000.);
+    assert!((l - 0.0625).abs() < 1e-4 && l == r);
+    m.view(size())?;
+    click(&mut m, [20., 473.], [20., 473.])?;
+    assert_eq!(m.session.layer(), Some(1));
+    set(&mut m, "track-name", "두 번째 마이크")?;
+    m.import(vec![source])?;
+    assert_eq!(m.doc().clips[1].layer, 1);
+    assert_eq!(m.doc().clips[1].start, 0.);
+    assert_eq!(m.doc().duration(), 0.25);
+    set(&mut m, "track-pan", "100")?;
+    let [l, r] = audio::Mixer::new(&m.session).sample(121. / 48_000.);
+    assert!((l - 0.0625).abs() < 1e-4 && (r - 0.125).abs() < 1e-4);
+    let path = tmp.path().join("show.ofaudio");
+    m.write(&path, "")?;
+    let reopened = Media::new(Tool::Sound, Some(&path))?;
+    assert_eq!(reopened.doc().track(1).name, "두 번째 마이크");
+    assert!(reopened.doc().track(1).mono && !reopened.doc().track(2).mono);
+    Ok(())
+}
+
+#[test]
+fn animated_and_composited_titles_are_editable_in_one_history_step() -> Result<()> {
+    let mut a = tiny(Tool::Ani)?;
+    action(&mut a, "fly-title")?;
+    assert_eq!(a.take_focus().as_deref(), Some("text"));
+    set(&mut a, "text", "반가워요")?;
+    set(&mut a, "frame-count", "16")?;
+    set(&mut a, "frame", "1")?;
+    let first = a.preview(128, 72)?;
+    set(&mut a, "frame", "16")?;
+    assert_ne!(first, a.preview(128, 72)?);
+    assert_eq!(a.doc().clips[0].keys.len(), 2);
+    assert!((a.doc().duration() - 16. / 12.).abs() < EPS);
+    let mut e = tiny(Tool::Effect)?;
+    action(&mut e, "title-card")?;
+    assert_eq!(e.doc().clips.len(), 2);
+    assert_eq!(e.doc().clips[0].color, 0x173762);
+    e.seek(0.5);
+    action(&mut e, "split-all")?;
+    assert_eq!(e.doc().clips.len(), 4);
+    assert_eq!(e.doc().clips.iter().filter(|c| c.start == 0.5).count(), 2);
+    e.event(Event::Undo)?;
+    assert_eq!(e.doc().clips.len(), 2);
+    e.event(Event::Undo)?;
+    assert!(e.doc().clips.is_empty());
+    Ok(())
+}
+
+#[test]
+fn camera_pan_zoom_inverse_and_topmost_camera_follow_the_playhead() -> Result<()> {
+    let mut m = tiny(Tool::Effect)?;
+    action(&mut m, "rect")?;
+    set(&mut m, "x", "25")?;
+    action(&mut m, "camera")?;
+    set(&mut m, "x", "25")?;
+    set(&mut m, "angle", "30")?;
+    set(&mut m, "w", "150")?;
+    action(&mut m, "push-in")?;
+    let pose = m.doc().clips[0].pose;
+    let a = m.doc().camera(0., false);
+    let point = a.project(pose);
+    assert_eq!((point.x, point.y), (50., 50.));
+    assert!((point.w - 33.).abs() < 0.01);
+    let mut moved = pose;
+    moved.x = 40.;
+    moved.y = 70.;
+    let p = a.project(moved);
+    let [u, v] = a.world([p.x / 100., p.y / 100.]);
+    assert!((u - 0.4).abs() < 1e-5 && (v - 0.7).abs() < 1e-5);
+    assert!(m.doc().camera(2., false).zoom > a.zoom);
+    assert_eq!(m.preview(128, 72)?.get_pixel(64, 36)[0], 0x91);
+    action(&mut m, "camera")?;
+    assert_eq!(m.doc().camera(0., false).zoom, 1.);
+    action(&mut m, "mute")?;
+    assert_eq!(m.doc().camera(0., false).zoom, 1.5);
+    m.event(Event::Undo)?;
+    assert_eq!(m.doc().camera(0., false).zoom, 1.);
+    Ok(())
+}
+
+#[test]
+fn keyed_lights_and_partial_adjustments_composite_in_order_and_roundtrip() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut m = tiny(Tool::Effect)?;
+    action(&mut m, "transparent")?;
+    action(&mut m, "rect")?;
+    set(&mut m, "w", "80")?;
+    set(&mut m, "h", "80")?;
+    set(&mut m, "color", "#c00000")?;
+    action(&mut m, "adjustment")?;
+    set(&mut m, "w", "50")?;
+    set(&mut m, "x", "25")?;
+    let image = m.preview(128, 72)?;
+    let p = image.get_pixel(32, 36);
+    assert_eq!(p[0], p[1]);
+    assert_eq!(image.get_pixel(96, 36).0, [192, 0, 0, 255]);
+    action(&mut m, "light")?;
+    set(&mut m, "x", "25")?;
+    action(&mut m, "key")?;
+    let left = m.preview(128, 72)?;
+    assert!(left.get_pixel(32, 36)[1] > p[1]);
+    assert_eq!(left.get_pixel(0, 0)[3], 0);
+    m.seek(1.);
+    set(&mut m, "x", "75")?;
+    let right = m.preview(128, 72)?;
+    assert_eq!(right.get_pixel(32, 36), p);
+    assert!(right.get_pixel(96, 36)[1] > 0);
+    assert!(
+        m.write(&tmp.path().join("no.json"), "vector-lottie")
+            .is_err()
+    );
+    let path = tmp.path().join("lighting.ofmotion");
+    m.write(&path, "")?;
+    let mut n = Media::new(Tool::Effect, Some(&path))?;
+    n.seek(1.);
+    assert_eq!(right, n.preview(128, 72)?);
+    Ok(())
+}
+
+#[test]
+fn lottie_keeps_shape_layers_beziers_korean_outlines_and_camera_motion() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut m = tiny(Tool::Ani)?;
+    action(&mut m, "ellipse")?;
+    action(&mut m, "title")?;
+    set(&mut m, "text", "그림")?;
+    action(&mut m, "rise")?;
+    action(&mut m, "camera")?;
+    action(&mut m, "push-in")?;
+    action(&mut m, "marker")?;
+    set(&mut m, "marker-name", "시작")?;
+    let path = tmp.path().join("shapes.json");
+    m.write(&path, "vector-lottie")?;
+    let v: serde_json::Value = serde_json::from_slice(&fs::read(path)?)?;
+    assert!(v["assets"].as_array().unwrap().is_empty());
+    assert_eq!(v["markers"][0]["cm"], "시작");
+    let layers = v["layers"].as_array().unwrap();
+    assert_eq!(layers.len(), 3);
+    assert_eq!(layers[2]["ty"], 1);
+    assert!(layers[0]["shapes"].as_array().unwrap().len() > 2);
+    assert_eq!(layers[0]["ks"]["o"]["a"], 1);
+    assert_eq!(layers[0]["ks"]["o"]["k"][0]["s"][0], 0.);
+    assert_eq!(layers[1]["ks"]["s"]["a"], 1);
+    let path = &layers[1]["shapes"][0]["ks"]["k"];
+    assert_eq!(path["c"], true);
+    assert_eq!(
+        path["v"].as_array().unwrap().len(),
+        path["o"].as_array().unwrap().len()
+    );
+    assert!(
+        path["o"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v[0].as_f64().unwrap().abs() > 0.1)
+    );
+    Ok(())
+}
+
+#[test]
+fn stereo_and_echo_are_seekable_and_survive_a_cut_and_reopen() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("snap.wav");
+    impulse(&path)?;
+    let mut m = tiny(Tool::Sound)?;
+    m.event(Event::Files("drop".into(), vec![path]))?;
+    set(&mut m, "echo-level", "50")?;
+    set(&mut m, "echo-delay", "20")?;
+    set(&mut m, "echo-count", "2")?;
+    action(&mut m, "audio-invert")?;
+    action(&mut m, "audio-swap")?;
+    let first = 121. / 48000.;
+    let mut mixer = audio::Mixer::new(&m.session);
+    for (delay, v) in [(0.04, -0.03125), (0., -0.125), (0.02, -0.0625), (0.06, 0.)] {
+        let [l, r] = mixer.sample(first + delay);
+        assert!(l.abs() < 1e-5 && (r - v).abs() < 1e-5);
+    }
+    m.seek(0.01);
+    action(&mut m, "split")?;
+    let project = tmp.path().join("echo.ofaudio");
+    m.write(&project, "")?;
+    let m = Media::new(Tool::Sound, Some(&project))?;
+    let [_, r] = audio::Mixer::new(&m.session).sample(first + 0.02);
+    assert!((r + 0.0625).abs() < 1e-5);
+    Ok(())
+}
+
+#[test]
+fn panel_buttons_prioritize_the_chosen_group_and_retain_other_commands() -> Result<()> {
+    let mut m = tiny(Tool::Effect)?;
+    for (id, label) in [
+        ("stage-panel", "장면과 효과"),
+        ("timeline-panel", "재생 헤드"),
+        ("output", "내보내기"),
+        ("library-panel", "미디어 보관함"),
+    ] {
+        action(&mut m, id)?;
+        let view = m.view(size())?;
+        assert!(matches!(view.side.first(),Some(Control::Section(name)) if name==label));
+        assert!(
+            view.side
+                .iter()
+                .any(|c| matches!(c,Control::Button{id,..} if id=="camera"))
+        );
+    }
+    assert_eq!(m.revision(), 0);
+    assert!(
+        m.toolbar()
+            .iter()
+            .any(|c| matches!(c, Control::Button {id,..} if id=="solid-layer"))
+    );
+    action(&mut m, "solid-layer")?;
+    set(&mut m, "color", "#1A4BA5")?;
+    let solid = m.preview(128, 72)?;
+    for (x, y) in [(2, 2), (64, 36), (125, 69)] {
+        assert_eq!(solid.get_pixel(x, y).0, [0x1A, 0x4B, 0xA5, 255]);
+    }
+    action(&mut m, "camera")?;
+    assert!(
+        matches!(m.view(size())?.side.first(),Some(Control::Section(name)) if name=="선택한 클립")
+    );
+    Ok(())
+}
+
+#[test]
+fn film_track_gap_respects_sync_lock_and_preserves_other_lanes_on_save() -> Result<()> {
+    let mut m = tiny(Tool::Film)?;
+    action(&mut m, "rect")?;
+    set(&mut m, "time", "5")?;
+    action(&mut m, "ellipse")?;
+    action(&mut m, "track-add")?;
+    set(&mut m, "time", "4")?;
+    action(&mut m, "title")?;
+    assert_eq!(m.session.clip().unwrap().layer, 1);
+    action(&mut m, "track-add")?;
+    set(&mut m, "time", "6")?;
+    action(&mut m, "rect")?;
+    assert_eq!(m.session.clip().unwrap().layer, 2);
+    m.session.selected = None;
+    m.session.lane = Some(0);
+    set(&mut m, "time", "4")?;
+    let before = m.revision();
+    let bar = m.toolbar();
+    for name in [
+        "prev-edit",
+        "next-edit",
+        "snap",
+        "close-gap",
+        "split-all",
+        "range-in",
+        "range-out",
+    ] {
+        assert!(
+            bar.iter()
+                .any(|c| matches!(c, Control::Button {id,..} if id==name))
+        );
+    }
+    assert!(action(&mut m, "close-gap").is_err());
+    assert_eq!(m.revision(), before);
+    m.session.lane = Some(1);
+    action(&mut m, "sync-lock")?;
+    m.session.lane = Some(0);
+    action(&mut m, "close-gap")?;
+    let starts = |m: &Media| m.doc().clips.iter().map(|c| c.start).collect::<Vec<_>>();
+    assert_eq!(starts(&m), [0., 3., 4., 4.]);
+    assert_eq!(m.time, 3.);
+    m.event(Event::Undo)?;
+    assert_eq!(starts(&m), [0., 5., 4., 6.]);
+    m.event(Event::Redo)?;
+    action(&mut m, "next-edit")?;
+    assert_eq!(m.time, 4.);
+    action(&mut m, "prev-edit")?;
+    assert_eq!(m.time, 3.);
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("trim.ofvideo");
+    m.write(&path, "")?;
+    let restored = Media::new(Tool::Film, Some(&path))?;
+    assert!(restored.doc().track(1).sync_unlocked);
+    assert!(!restored.doc().track(2).sync_unlocked);
+    assert_eq!(starts(&restored), starts(&m));
+    Ok(())
+}
+
+#[test]
+fn sound_transport_skips_five_seconds_and_stops_at_both_ends() -> Result<()> {
+    let mut m = tiny(Tool::Sound)?;
+    action(&mut m, "silence")?;
+    set(&mut m, "length", "8")?;
+    let revision = m.revision();
+    for (id, time) in [
+        ("forward", 5.),
+        ("forward", 8.),
+        ("rewind", 3.),
+        ("rewind", 0.),
+    ] {
+        assert!(
+            m.toolbar()
+                .iter()
+                .any(|c| matches!(c, Control::Button {id:name,..} if name==id))
+        );
+        action(&mut m, id)?;
+        assert!((m.time - time).abs() < EPS);
+    }
+    assert_eq!(m.revision(), revision);
     Ok(())
 }

@@ -191,10 +191,10 @@ REQUIRED = {
     "public/studio/runtime-notices.txt",
     *FIXTURES,
 }
-# The reviewed source tree is 79.6 MiB, including RHWP sources (27.6 MiB),
-# Studio sources, assets and notices (26.6 MiB) and PDF fonts (9.5 MiB).
-# Reserve about 4 MiB for changes before requiring another size review.
-MAX_SIZE = 84 * MIB
+# The native toolbar and editor review added Rust sources, tests and the
+# original toolbar SVGs. Keep the same accounting for every shipped byte.
+# A 1 MiB increase from the previous limit covers these reviewed additions.
+MAX_SIZE = 85 * MIB
 # Only the generated archive manifest and the pinned RHWP binary have
 # separate budgets. Their unused space cannot be spent on other files.
 MAX_MANIFEST_SIZE = 2 * MIB

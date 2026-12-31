@@ -20,7 +20,7 @@ pub(super) struct Card {
 }
 
 impl Card {
-    fn new(model: &Model, node: &Node) -> Self {
+    pub(super) fn new(model: &Model, node: &Node) -> Self {
         let (inputs, outputs) = eval::ports(&model.package, model.graph(), node);
         let count = inputs.len().max(outputs.len());
         let height = HEIGHT.max(HEADER + count as f32 * 22. + 8.);
@@ -82,14 +82,19 @@ impl Layout {
             self.fit = false;
             let mut lo = [f32::INFINITY; 2];
             let mut hi = [f32::NEG_INFINITY; 2];
-            for card in &self.cards {
+            for r in self
+                .cards
+                .iter()
+                .map(|card| card.rect)
+                .chain(arrange::annotations(model.graph()).map(|a| a.rect(model.graph())))
+            {
                 for i in 0..2 {
-                    lo[i] = lo[i].min(card.rect[i]);
-                    hi[i] = hi[i].max(card.rect[i] + card.rect[i + 2]);
+                    lo[i] = lo[i].min(r[i]);
+                    hi[i] = hi[i].max(r[i] + r[i + 2]);
                 }
             }
             self.viewport = Viewport::default();
-            if !self.cards.is_empty() {
+            if lo[0].is_finite() {
                 let z = ((graph[2] - 62.) / (hi[0] - lo[0]))
                     .min((graph[3] - 86.) / (hi[1] - lo[1]))
                     .clamp(0.05, 1.2);
@@ -111,6 +116,16 @@ impl Layout {
         }
     }
 
+    pub(super) fn screen(&self, [x, y, w, h]: Rect) -> Rect {
+        let z = self.viewport.zoom;
+        [
+            self.graph[0] + self.graph[2] * 0.5 + self.viewport.pan[0] + x * z,
+            self.graph[1] + self.graph[3] * 0.5 + self.viewport.pan[1] + y * z,
+            w * z,
+            h * z,
+        ]
+    }
+
     fn socket_at(&self, [x, y]: Point, input: bool) -> Option<(NodeId, String)> {
         self.cards.iter().rev().find_map(|c| {
             let ports = if input { &c.inputs } else { &c.outputs };
@@ -120,6 +135,10 @@ impl Layout {
             Some((c.id, port.key.clone()))
         })
     }
+}
+
+fn marquee([x, y]: Point, [u, v]: Point) -> Rect {
+    [x.min(u), y.min(v), (u - x).abs(), (v - y).abs()]
 }
 
 fn wire(scene: &mut Scene, [x, y]: Point, [u, v]: Point, c: Color) {
@@ -141,13 +160,24 @@ fn wire(scene: &mut Scene, [x, y]: Point, [u, v]: Point, c: Color) {
 }
 
 impl Material {
-    fn finish_wire(&mut self, to: NodeId, input: &str) -> Result<()> {
-        let Some((from, output)) = self.pending.take() else {
+    pub(super) fn finish_wire(&mut self, to: NodeId, input: &str) -> Result<()> {
+        let Some(Wire {
+            from,
+            output,
+            detach,
+        }) = self.pending.take()
+        else {
             return Ok(());
         };
         let mut next = self.model().clone();
+        if let Some((id, key)) = detach {
+            if id == to && key == input {
+                return Ok(());
+            }
+            next.graph_mut().disconnect(id, &key);
+        }
         next.link(from, &output, to, input)?;
-        next.selected = Some(to);
+        next.choose([to]);
         self.commit(next, false)
     }
 
@@ -175,12 +205,20 @@ impl Material {
                         return self.finish_wire(to, &key);
                     }
                     if let Some(c) = self.model().graph().input_of(to, &key) {
-                        self.pending = Some((c.from, c.from_port.clone()));
+                        self.pending = Some(Wire {
+                            from: c.from,
+                            output: c.from_port.clone(),
+                            detach: Some((to, key)),
+                        });
                         self.drag = Some(Drag::Wire);
                     }
                 } else if let Some((from, key)) = self.layout.socket_at(p.at, false) {
                     self.select(from)?;
-                    self.pending = Some((from, key));
+                    self.pending = Some(Wire {
+                        from,
+                        output: key,
+                        detach: None,
+                    });
                     self.drag = Some(Drag::Wire);
                 } else if p.button == Button::Left
                     && let Some(card) = self
@@ -191,14 +229,48 @@ impl Material {
                         .find(|c| inside(p.at, c.rect))
                 {
                     let id = card.id;
-                    self.select(id)?;
+                    if p.shift || p.ctrl {
+                        return self.journal.state.toggle(id);
+                    }
+                    if self.model().chosen(id) {
+                        let mut ids = self.model().selection();
+                        ids.insert(0, id);
+                        self.journal.state.choose(ids);
+                    } else {
+                        self.select(id)?;
+                    }
+                    let original = self.model().origin()?;
+                    if p.alt {
+                        let fit = self.layout.fit;
+                        self.action("duplicate")?;
+                        self.layout.fit = fit;
+                        self.journal.state.translate(original)?;
+                    }
                     if p.clicks >= 2 {
                         self.focus = Some("label".into());
                     }
-                    self.drag = Some(Drag::Node {
-                        id,
+                    self.drag = Some(Drag::Item {
                         start: p.at,
-                        original: self.model().node()?.pos,
+                        original,
+                        moved: p.alt,
+                    });
+                } else if p.shift && p.button == Button::Left {
+                    self.drag = Some(Drag::Marquee(p.at));
+                } else if p.button == Button::Left
+                    && let Some(item) = {
+                        let g = self.model().graph();
+                        arrange::annotations(g)
+                            .rev()
+                            .find(|a| inside(p.at, self.layout.screen(a.rect(g))))
+                    }
+                {
+                    self.journal.state.annotate(item);
+                    if p.clicks >= 2 {
+                        self.focus = Some("item-text".into());
+                    }
+                    self.drag = Some(Drag::Item {
+                        start: p.at,
+                        original: self.model().origin()?,
                         moved: false,
                     });
                 } else {
@@ -212,8 +284,18 @@ impl Material {
                     self.drag = None;
                 }
                 match drag {
-                    Drag::Node {
-                        id,
+                    Drag::Marquee(start) if p.phase == Phase::Up => {
+                        let [x, y, w, h] = marquee(start, p.at);
+                        let mut ids = self.model().selection();
+                        for card in &self.layout.cards {
+                            let [l, t, cw, ch] = card.rect;
+                            if l < x + w && l + cw > x && t < y + h && t + ch > y {
+                                ids.push(card.id);
+                            }
+                        }
+                        self.journal.state.choose(ids);
+                    }
+                    Drag::Item {
                         start,
                         original,
                         moved,
@@ -221,31 +303,47 @@ impl Material {
                         let dx = p.at[0] - start[0];
                         let dy = p.at[1] - start[1];
                         if !moved && dx.hypot(dy) < 2. {
+                            if p.phase == Phase::Up
+                                && let Some(id) = self.model().selected
+                            {
+                                self.select(id)?;
+                            }
                             return Ok(());
                         }
                         let zoom = self.layout.viewport.zoom;
                         let next = [original[0] + dx / zoom, original[1] + dy / zoom];
-                        ensure!(
-                            next.iter().all(|v| v.is_finite() && v.abs() < 1e7),
-                            "노드를 작업 영역 안으로 이동하세요."
-                        );
-                        if self.model().graph().node(id)?.pos == next {
+                        if self.model().origin()? == next {
                             return Ok(());
                         }
-                        if !moved {
-                            self.journal.begin(0);
+                        // Resolve frame membership at the start of the gesture. A
+                        // frame crossing another node must not pick it up mid-drag.
+                        let mut edit = if moved
+                            && matches!(self.model().annotation, Some(Annotation::Frame(_)))
+                        {
+                            self.journal
+                                .past
+                                .back()
+                                .context("이동 기록이 없습니다.")?
+                                .state
+                                .clone()
+                        } else {
+                            self.model().clone()
+                        };
+                        edit.translate(next)?;
+                        edit.validate()?;
+                        if moved {
+                            self.journal.state = edit;
+                            self.journal.touch();
+                        } else {
+                            self.journal.commit(edit, 0);
                             if p.phase == Phase::Move {
-                                self.drag = Some(Drag::Node {
-                                    id,
+                                self.drag = Some(Drag::Item {
                                     start,
                                     original,
                                     moved: true,
                                 });
                             }
-                        } else {
-                            self.journal.touch();
                         }
-                        self.journal.state.graph_mut().node_mut(id)?.pos = next;
                     }
                     Drag::Wire if p.phase == Phase::Up && !pane => {
                         if let Some((to, key)) = self.layout.socket_at(p.at, true) {
@@ -280,6 +378,60 @@ impl Material {
             scene.line([left, y], [left + w, y], 1., 0x20232a);
             y += step;
         }
+        for item in arrange::annotations(graph) {
+            let r @ [x, y, width, height] = layout.screen(item.rect(graph));
+            if x + width < left || x > size.w || y + height < 0. || y > size.h {
+                continue;
+            }
+            let (text, color) = match item {
+                Annotation::Frame(i) => {
+                    let f = &graph.frames[i];
+                    let [r, g, b, a] = f.color;
+                    let color =
+                        packed([r, g, b].map(|v| (linear_to_srgb(v.max(0.)) * 255.).round() as u8));
+                    scene.tint([x, y, width, height], color, a.clamp(0., 1.));
+                    (
+                        if f.title_visible {
+                            f.title.as_str()
+                        } else {
+                            ""
+                        },
+                        color,
+                    )
+                }
+                Annotation::Comment(i) => {
+                    scene.rect(r, 0x574928);
+                    (graph.comments[i].text.as_str(), 0xe4bc69)
+                }
+            };
+            scene.outline(
+                r,
+                1.5,
+                if model.annotation == Some(item) {
+                    ACCENT
+                } else {
+                    color
+                },
+            );
+            let font = (14. * zoom).clamp(10., 16.);
+            let cols = ((width - 12.) / font).floor() as usize;
+            if cols > 0 {
+                let mut text = text.chars().take(1024).peekable();
+                let mut row = y + 5.;
+                while row + font <= y + height && text.peek().is_some() {
+                    let line = text
+                        .by_ref()
+                        .take(cols)
+                        .take_while(|c| *c != '\n')
+                        .collect::<String>();
+                    scene.text([x + 6., row], line, font, INK);
+                    row += font + 3.;
+                    if matches!(item, Annotation::Frame(_)) {
+                        break;
+                    }
+                }
+            }
+        }
         let cards = layout
             .cards
             .iter()
@@ -295,7 +447,11 @@ impl Material {
                 wire(scene, from, to, if highlight { ACCENT } else { 0x8c9dad });
             }
         }
-        if let Some((id, key)) = &self.pending
+        if let Some(Wire {
+            from: id,
+            output: key,
+            ..
+        }) = &self.pending
             && let Some(start) = cards.get(id).and_then(|a| a.socket(key, false))
         {
             wire(scene, start, self.cursor, 0xffc869);
@@ -305,7 +461,7 @@ impl Material {
             if x + w < left - 12. || x > size.w + 12. || y + height < 0. || y > size.h {
                 continue;
             }
-            let chosen = Some(node.id) == model.selected;
+            let chosen = model.chosen(node.id);
             let accent = if render.errors.contains_key(&node.id) {
                 0xaf4651
             } else if node.disabled {
@@ -364,6 +520,11 @@ impl Material {
             }
         }
 
+        if let Some(Drag::Marquee(start)) = self.drag {
+            let r = marquee(start, self.cursor);
+            scene.tint(r, ACCENT, 0.1);
+            scene.outline(r, 1., ACCENT);
+        }
         scene.rect(layout.pane, 0x20242b);
         scene.line([left, 0.], [left, h], 1., 0x444d55);
         let panel = [10., 38., (left - 20.).max(1.), (h - 80.).max(1.)];

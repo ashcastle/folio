@@ -337,6 +337,12 @@ impl Deck {
         Ok(())
     }
     pub(super) fn frame(&mut self, size: Size) -> Result<View> {
+        if self.playback.as_ref().is_some_and(|p| {
+            p.advance
+                .is_some_and(|due| p.clock.elapsed().as_secs_f64() >= due)
+        }) {
+            self.navigate(true)?;
+        }
         let st = self.session.doc()?;
         let index = st.selection.slide;
         let target = st.selection.target;

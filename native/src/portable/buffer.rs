@@ -1,6 +1,6 @@
 //! Text offsets in the editor are UTF-8 byte indices. Platform input methods
 //! communicate in UTF-16. Convert only at the boundary, including during IME.
-use crate::document::Document;
+use crate::document::{Document, Kind, MAX_BYTES};
 use std::{collections::VecDeque, ops::Range, sync::Arc};
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -43,8 +43,17 @@ impl Selection {
 
 struct Snapshot {
     index: usize,
-    text: Arc<str>,
+    fields: Vec<(usize, Arc<str>)>,
     selection: Selection,
+}
+
+impl Snapshot {
+    fn bytes(&self) -> usize {
+        self.fields
+            .iter()
+            .map(|(_, text)| text.len() + std::mem::size_of::<(usize, Arc<str>)>())
+            .sum()
+    }
 }
 
 #[derive(Default)]
@@ -55,17 +64,17 @@ struct Stack {
 
 impl Stack {
     fn push(&mut self, state: Snapshot) {
-        self.bytes += state.text.len();
+        self.bytes += state.bytes();
         self.entries.push_back(state);
         while self.entries.len() > 256 || self.entries.len() > 1 && self.bytes > 16 * 1024 * 1024 {
             if let Some(first) = self.entries.pop_front() {
-                self.bytes -= first.text.len();
+                self.bytes -= first.bytes();
             }
         }
     }
     fn pop(&mut self) -> Option<Snapshot> {
         let state = self.entries.pop_back()?;
-        self.bytes -= state.text.len();
+        self.bytes -= state.bytes();
         Some(state)
     }
 }
@@ -139,8 +148,29 @@ impl Buffer {
     }
 
     pub fn find(&mut self, needle: &str, forward: bool) -> bool {
-        if needle.is_empty() {
+        let Some((index, anchor)) = self.locate(needle, forward) else {
             return false;
+        };
+        self.select_field(index);
+        self.selection = Selection {
+            anchor,
+            head: anchor + needle.len(),
+        };
+        true
+    }
+
+    fn formula(&self, value: &str) -> bool {
+        matches!(self.doc.kind, Kind::Sheet | Kind::Csv | Kind::Tsv)
+            && value.trim_start().starts_with('=')
+    }
+    fn searchable(&self, index: usize) -> bool {
+        let field = &self.doc.fields[index];
+        !field.read_only && !self.formula(&field.value)
+    }
+
+    fn locate(&self, needle: &str, forward: bool) -> Option<(usize, usize)> {
+        if needle.is_empty() {
+            return None;
         }
         let selected = self.selection.range();
         let count = self.doc.fields.len();
@@ -152,6 +182,9 @@ impl Buffer {
             } else {
                 (self.index + count - step) % count
             };
+            if !self.searchable(index) {
+                continue;
+            }
             let value = &self.doc.fields[index].value;
             let position = if forward {
                 let start = if step == 0 { selected.end } else { 0 };
@@ -165,16 +198,97 @@ impl Buffer {
                 value[..end].rfind(needle)
             };
             if let Some(anchor) = position {
-                self.select_field(index);
-                self.selection = Selection {
-                    anchor,
-                    head: anchor + needle.len(),
-                };
-                return true;
+                return Some((index, anchor));
             }
         }
-        false
+        None
     }
+
+    pub fn replace_matches(
+        &mut self,
+        needle: &str,
+        replacement: &str,
+        all: bool,
+    ) -> anyhow::Result<usize> {
+        if needle.is_empty() {
+            return Ok(0);
+        }
+        let selected = self.selection.range();
+        let (first, start) = if all {
+            (0, 0)
+        } else if self.searchable(self.index) && &self.text()[selected.clone()] == needle {
+            (self.index, selected.start)
+        } else if let Some(hit) = self.locate(needle, true) {
+            hit
+        } else {
+            return Ok(0);
+        };
+        anyhow::ensure!(replacement.len() <= MAX_BYTES, "바꿀 내용이 너무 큽니다.");
+        let normalized;
+        let replacement = if replacement.contains('\r') {
+            normalized = replacement.replace("\r\n", "\n").replace('\r', "\n");
+            normalized.as_str()
+        } else {
+            replacement
+        };
+        let mut remaining = MAX_BYTES;
+        let mut edits = Vec::new();
+        let mut total = 0;
+        let mut caret = None;
+        // Stage bounded output before changing the document or either history stack.
+        let end = if all {
+            self.doc.fields.len()
+        } else {
+            first + 1
+        };
+        for index in first..end {
+            if !self.searchable(index) {
+                continue;
+            }
+            let old = &self.doc.fields[index].value;
+            let mut hits = old[start..].match_indices(needle);
+            let Some((at, _)) = hits.next() else { continue };
+            let count = if all { 1 + hits.count() } else { 1 };
+            let base = old.len() - count * needle.len();
+            anyhow::ensure!(
+                base <= remaining && replacement.len() <= (remaining - base) / count,
+                "바꿀 내용이 너무 큽니다."
+            );
+            let size = base + count * replacement.len();
+            remaining -= size;
+            anyhow::ensure!(
+                !matches!(self.doc.kind, Kind::Text | Kind::Markdown) || size <= 8 * 1024 * 1024,
+                "텍스트는 8MB까지 편집할 수 있습니다."
+            );
+            let mut value = String::with_capacity(size);
+            let mut cursor = 0;
+            for (offset, _) in old[start..].match_indices(needle).take(count) {
+                value.push_str(&old[cursor..start + offset]);
+                value.push_str(replacement);
+                cursor = start + offset + needle.len();
+            }
+            value.push_str(&old[cursor..]);
+            anyhow::ensure!(!self.formula(&value), "바꾸기로 수식을 만들 수 없습니다.");
+            caret.get_or_insert((index, start + at + replacement.len()));
+            total += count;
+            if value != old.as_ref() {
+                edits.push((index, value));
+            }
+        }
+        if !edits.is_empty() {
+            self.undo.push(self.snapshot(edits.iter().map(|(i, _)| *i)));
+            self.redo = Stack::default();
+            for (index, value) in edits {
+                self.doc.update(index, value);
+            }
+        }
+        if let Some((index, end)) = caret {
+            self.select_field(index);
+            self.selection.collapse(end);
+        }
+        Ok(total)
+    }
+
     pub fn delete(&mut self, forward: bool) {
         if self.locked() {
             return;
@@ -185,15 +299,20 @@ impl Buffer {
         }
         self.replace(None, "", false, None);
     }
-    fn snapshot(&self, index: usize) -> Snapshot {
+    pub fn can_undo(&self) -> bool {
+        !self.undo.entries.is_empty()
+    }
+    pub fn can_redo(&self) -> bool {
+        !self.redo.entries.is_empty()
+    }
+    fn snapshot(&self, indices: impl IntoIterator<Item = usize>) -> Snapshot {
         Snapshot {
-            index,
-            text: self.doc.fields[index].value.clone(),
-            selection: if self.index == index {
-                self.selection
-            } else {
-                Selection::default()
-            },
+            index: self.index,
+            fields: indices
+                .into_iter()
+                .map(|i| (i, self.doc.fields[i].value.clone()))
+                .collect(),
+            selection: self.selection,
         }
     }
     pub fn replace(
@@ -215,7 +334,7 @@ impl Buffer {
         // All intermediate syllables in one composition share a single undo.
         if self.text()[range.clone()] != text {
             if self.marked.is_none() {
-                self.undo.push(self.snapshot(self.index));
+                self.undo.push(self.snapshot([self.index]));
             }
             self.redo = Stack::default();
             // Allocate the final length once, including a growing selection.
@@ -243,14 +362,16 @@ impl Buffer {
             self.undo.pop()
         };
         if let Some(state) = state {
-            let before = self.snapshot(state.index);
+            let before = self.snapshot(state.fields.iter().map(|(i, _)| *i));
             if redo {
                 self.undo.push(before)
             } else {
                 self.redo.push(before)
             }
             self.select_field(state.index);
-            self.doc.update(self.index, state.text.to_string());
+            for (index, text) in state.fields {
+                self.doc.update(index, text.to_string());
+            }
             self.selection = state.selection;
         }
     }
@@ -269,7 +390,7 @@ impl Buffer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::document::Kind;
+
     use anyhow::Result;
 
     #[test]
@@ -330,6 +451,44 @@ mod tests {
         assert_eq!(buf.index, 0);
         assert_eq!(buf.text(), "처음");
         assert!(!buf.doc.dirty());
+        Ok(())
+    }
+
+    #[test]
+    fn unicode_batch_is_atomic_and_skips_protected_cells() -> Result<()> {
+        let mut b = Buffer::new(Document::blank(Kind::Sheet, 1)?);
+        for (i, text) in ["😀한한", "=한", "한", "한끝"].into_iter().enumerate() {
+            b.doc.update(i, text.into());
+        }
+        b.doc.fields[2].read_only = true;
+        b.select_field(1);
+        assert!(b.find("한", true));
+        assert_eq!(b.index, 3);
+        assert!(b.replace_matches("한", "=", true).is_err());
+        assert_eq!(b.doc.fields[0].value.as_ref(), "😀한한");
+        assert!(!b.can_undo());
+        assert_eq!(b.replace_matches("한", "👋$&", true)?, 3);
+        assert_eq!(b.text(), "😀👋$&👋$&");
+        assert_eq!(b.doc.fields[1].value.as_ref(), "=한");
+        assert_eq!(b.doc.fields[2].value.as_ref(), "한");
+        b.history(false);
+        assert_eq!(b.index, 3);
+        assert_eq!(&b.text()[b.selection.range()], "한");
+        assert!(!b.can_undo() && b.can_redo());
+        b.history(true);
+        assert_eq!(b.doc.fields[3].value.as_ref(), "👋$&끝");
+        Ok(())
+    }
+    #[test]
+    fn replacement_bounds_and_selection() -> Result<()> {
+        let mut b = Buffer::new(Document::blank(Kind::Text, 1)?);
+        b.doc.update(0, "한".repeat(10000));
+        assert!(b.replace_matches("한", &"x".repeat(10000), true).is_err());
+        assert!(!b.can_undo());
+        assert!(b.find("한", true));
+        assert_eq!(b.replace_matches("한", "😀", false)?, 1);
+        assert!(b.text().starts_with("😀한"));
+        assert_eq!(b.selection.head, 4);
         Ok(())
     }
 }

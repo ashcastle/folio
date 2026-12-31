@@ -383,7 +383,12 @@ fn yuv(img: &RgbaImage) -> [Vec<u8>; 3] {
     [luma, u, v]
 }
 
-pub(super) fn write(s: &Session, renderer: &mut paint::Renderer, path: &Path) -> Result<()> {
+pub(super) fn write(
+    s: &Session,
+    renderer: &mut paint::Renderer,
+    path: &Path,
+    [start, end]: [f64; 2],
+) -> Result<()> {
     use craft_audio::aac;
     let doc = &s.doc;
     let (w, h) = (doc.width, doc.height);
@@ -391,7 +396,7 @@ pub(super) fn write(s: &Session, renderer: &mut paint::Renderer, path: &Path) ->
         w % 2 == 0 && h % 2 == 0,
         "MP4의 가로와 세로는 짝수여야 합니다."
     );
-    let frames = (doc.duration() * doc.fps as f64 - EPS).ceil().max(1.) as u64;
+    let frames = ((end - start) * doc.fps as f64 - EPS).ceil().max(1.) as u64;
     let mut cfg = h264::EncoderConfig::new(w, h, doc.fps, 1);
     cfg.format = h264::PacketFormat::LengthPrefixed;
     cfg.preset = h264::Preset::Speed;
@@ -429,9 +434,11 @@ pub(super) fn write(s: &Session, renderer: &mut paint::Renderer, path: &Path) ->
             is_sync: p.keyframe,
         }
     }
-    let mut sample = 0;
+    let first = (start * doc.rate as f64).round() as u64;
+    let last = (end * doc.rate as f64).round() as u64;
+    let mut sample = first;
     for frame in 0..frames {
-        let img = renderer.frame(s, frame as f64 / doc.fps as f64, w, h, false)?;
+        let img = renderer.frame(s, start + frame as f64 / doc.fps as f64, w, h, false)?;
         let [y, u, v] = yuv(&img);
         let picture = h264::YuvFrame {
             y: &y,
@@ -444,8 +451,13 @@ pub(super) fn write(s: &Session, renderer: &mut paint::Renderer, path: &Path) ->
             mux.write_sample(video, video_packet(&p))?;
         }
         if let Some((id, encoder)) = &mut audio {
-            let to = ((frame + 1) * doc.rate as u64).div_ceil(doc.fps as u64);
-            let channels = mixer.block(doc.rate, sample..to);
+            let to = first + ((frame + 1) * doc.rate as u64).div_ceil(doc.fps as u64);
+            // A stored range may end between video frames. Pad its last AAC
+            // block with silence instead of including audio beyond the Out.
+            let mut channels = mixer.block(doc.rate, sample..to.min(last));
+            for channel in &mut channels {
+                channel.resize((to - sample) as usize, 0.);
+            }
             sample = to;
             let mut packets = encoder.encode(&[&channels[0], &channels[1]]);
             if frame + 1 == frames {

@@ -168,10 +168,19 @@ pub(super) fn ani(s: &mut Session, root: &Value) -> Result<()> {
         let mut duration = 0f64;
         for (layer_id, layer) in list(&timeline["layers"]).iter().rev().enumerate() {
             ensure!(layer_id < MAX_LAYERS as usize, "레이어가 너무 많습니다.");
+            let mut tween: Option<(usize, Ease)> = None;
             for frame in list(&layer["keyframes"]) {
+                let first = s.doc.clips.len();
                 let local = n(&frame["start"], 0.) / fps;
                 let span = n(&frame["duration"], 1.) / fps;
                 duration = duration.max(local + span);
+                if let Some(label) = frame["label"].as_str().filter(|s| !s.is_empty()) {
+                    s.doc.markers.push(Marker {
+                        at: offset + local,
+                        length: 0.,
+                        name: label.into(),
+                    });
+                }
                 for elem in list(&frame["elements"]) {
                     has_elements = true;
                     let kind = &elem["kind"];
@@ -218,6 +227,35 @@ pub(super) fn ani(s: &mut Session, root: &Value) -> Result<()> {
                         continue;
                     }
                     add(s, c)?;
+                }
+                // A classic tween moves matching artwork between contiguous
+                // keys. Leave different drawings as independent exposures.
+                let count = s.doc.clips.len() - first;
+                let complete = count == list(&frame["elements"]).len();
+                if let Some((start, ease)) = tween.take()
+                    && complete
+                    && first - start == count
+                {
+                    let (before, next) = s.doc.clips.split_at_mut(first);
+                    for (a, b) in before[start..].iter_mut().zip(next) {
+                        if a.source == b.source
+                            && (a.end() - b.start).abs() <= EPS
+                            && a.pose != b.pose
+                        {
+                            a.ease = ease;
+                            a.set_pose(a.start, a.pose, true);
+                            a.set_pose(a.end(), b.pose, true);
+                        }
+                    }
+                }
+                let motion = &frame["tween"];
+                if complete && !motion.is_null() && motion["kind"] != "Shape" {
+                    let ease = if motion["easing"] == "Linear" || motion["easing"].is_null() {
+                        Ease::Linear
+                    } else {
+                        Ease::Smooth
+                    };
+                    tween = Some((first, ease));
                 }
             }
         }

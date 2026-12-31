@@ -3,6 +3,10 @@
 //! as text layout, selections and rendering.
 mod canvas;
 mod controls;
+mod find;
+mod objects;
+#[cfg(test)]
+mod tests;
 
 use super::*;
 use deckcraft_engine::{
@@ -20,7 +24,6 @@ fn fonts() {
         }
     });
 }
-#[cfg(target_os = "macos")]
 pub(super) fn print(bytes: &[u8]) -> Result<Vec<u8>> {
     fonts();
     let doc = file::open_presentation("print.pptx", bytes)?;
@@ -47,13 +50,59 @@ struct Deck {
     caret: Option<Rect>,
     clipboard: Option<String>,
     focus: Option<String>,
+    search: find::Search,
+    series: usize,
 }
 
 struct Playback {
+    order: Vec<usize>,
+    position: usize,
+    looping: bool,
+    presenter: bool,
+    started: Instant,
+    rehearsal: Option<std::collections::BTreeMap<usize, f64>>,
+    advance: Option<f64>,
     clock: Instant,
     timeline: deckcraft_anim::Timeline,
     transition: f64,
     playing: bool,
+}
+
+impl Playback {
+    fn following(&self) -> Option<usize> {
+        let next = self.position + 1;
+        if next < self.order.len() {
+            Some(next)
+        } else {
+            self.looping.then_some(0)
+        }
+    }
+
+    fn record(&mut self) {
+        if let Some(times) = &mut self.rehearsal {
+            *times.entry(self.order[self.position]).or_default() +=
+                self.clock.elapsed().as_secs_f64();
+        }
+    }
+
+    fn configure(&mut self, doc: &Presentation, previous: Option<usize>) {
+        let transition = doc.slides[self.order[self.position]].transition.as_ref();
+        // render_transition always composites the physical predecessor.
+        let adjacent = self.order[self.position].checked_sub(1) == previous;
+        self.transition = transition
+            .filter(|t| adjacent && t.kind != "none")
+            .map_or(0., |t| f64::from(t.duration_ms) / 1000.);
+        self.advance = transition
+            .filter(|_| {
+                self.rehearsal.is_none() && doc.show.use_timings && self.following().is_some()
+            })
+            .and_then(|t| t.advance_after_ms)
+            .map(|ms| {
+                self.transition + self.timeline.total_duration() + f64::from(ms.max(100)) / 1000.
+            });
+        self.clock = Instant::now();
+        self.playing = true;
+    }
 }
 
 impl Deck {
@@ -100,6 +149,8 @@ impl Deck {
             caret: None,
             clipboard: None,
             focus: None,
+            search: Default::default(),
+            series: 0,
         })
     }
     fn sync(&mut self) {
@@ -107,6 +158,16 @@ impl Deck {
             return;
         };
         let current = Arc::downgrade(&st.doc);
+        // External edits may invalidate both show order and rehearsal indices.
+        if self.playback.as_ref().is_some_and(|show| {
+            st.selection.slide != show.order[show.position]
+                || !self
+                    .snapshots
+                    .iter()
+                    .any(|(doc, id)| *id == self.revision && doc.ptr_eq(&current))
+        }) {
+            self.playback = None;
+        }
         if let Some((_, id)) = self
             .snapshots
             .iter()
@@ -128,51 +189,95 @@ impl Deck {
         Ok(result?)
     }
 
-    fn play(&mut self) -> Result<()> {
-        let state = self.session.doc()?;
+    fn play(&mut self, mode: &str) -> Result<()> {
+        let st = self.session.doc()?;
         ensure!(
-            state.selection.target == Target::Slides,
+            st.selection.target == Target::Slides,
             "마스터 편집을 먼저 닫으세요."
         );
-        let index = state.selection.slide;
-        let slide = state.current_slide().context("슬라이드를 추가하세요.")?;
-        let transition = slide
-            .transition
-            .as_ref()
-            .filter(|e| e.kind != "none")
-            .map_or(0., |e| f64::from(e.duration_ms) / 1000.);
-        let timeline = deckcraft_anim::ShowState::timeline(&state.doc, index);
-        self.playback = Some(Playback {
-            clock: Instant::now(),
-            timeline,
-            transition,
+        let order = deckcraft_anim::show_order(&st.doc);
+        ensure!(!order.is_empty(), "발표 범위와 숨김 설정을 확인하세요.");
+        let current = st.selection.slide;
+        let position = if matches!(mode, "show" | "show.current" | "show.presenter") {
+            order
+                .iter()
+                .position(|&i| i == current)
+                .or_else(|| {
+                    if st.doc.show.custom_show.is_some() {
+                        None
+                    } else {
+                        order.iter().position(|&i| i > current)
+                    }
+                })
+                .unwrap_or(0)
+        } else {
+            0
+        };
+        let rehearse = mode == "show.rehearse";
+        let now = Instant::now();
+        let mut show = Playback {
+            presenter: rehearse || mode == "show.presenter",
+            looping: !rehearse && deckcraft_anim::looping(&st.doc),
+            started: now,
+            clock: now,
+            position,
+            rehearsal: rehearse.then(Default::default),
+            timeline: deckcraft_anim::ShowState::timeline(&st.doc, order[position]),
+            order,
+            transition: 0.,
             playing: true,
-        });
+            advance: None,
+        };
+        show.configure(&st.doc, None);
+        self.run("slide.go", json!({"index":show.order[position]}))?;
+        self.playback = Some(show);
         Ok(())
     }
-    fn navigate(&mut self, next: bool) -> Result<()> {
-        let showing = self.playback.is_some();
-        let state = self.session.doc()?;
-        let mut index = state.selection.slide;
-        loop {
-            let Some(i) = index
-                .checked_add_signed(if next { 1 } else { -1 })
-                .filter(|&i| i < state.doc.slides.len())
-            else {
-                if next {
-                    self.playback = None;
-                }
-                return Ok(());
-            };
-            index = i;
-            if !showing || !state.doc.slides[index].hidden {
-                break;
+
+    fn finish_show(&mut self) -> Result<()> {
+        if let Some(mut show) = self.playback.take() {
+            show.record();
+            for (index, seconds) in show.rehearsal.into_iter().flatten() {
+                let after = (seconds * 1000.).round().max(1.) as u64;
+                self.run("transition.timing", json!({"index":index,"after":after}))?;
             }
         }
-        self.run("slide.go", json!({"index":index}))?;
-        if showing {
-            self.play()?;
-        }
+        Ok(())
+    }
+
+    fn navigate(&mut self, next: bool) -> Result<()> {
+        let st = self.session.doc()?;
+        let Some(show) = &mut self.playback else {
+            if let Some(index) = st
+                .selection
+                .slide
+                .checked_add_signed(if next { 1 } else { -1 })
+                .filter(|&i| i < st.doc.slides.len())
+            {
+                self.run("slide.go", json!({"index":index}))?;
+            }
+            return Ok(());
+        };
+        let position = if next {
+            let Some(pos) = show.following() else {
+                return self.finish_show();
+            };
+            pos
+        } else if show.position > 0 {
+            show.position - 1
+        } else if show.looping {
+            show.order.len() - 1
+        } else {
+            return Ok(());
+        };
+        let index = show.order[position];
+        self.session.execute("slide.go", &json!({"index":index}))?;
+        show.record();
+        let previous = show.order[show.position];
+        show.position = position;
+        let doc = &self.session.doc()?.doc;
+        show.timeline = deckcraft_anim::ShowState::timeline(doc, index);
+        show.configure(doc, Some(previous));
         Ok(())
     }
 
@@ -180,20 +285,35 @@ impl Deck {
         let name = key.key.as_str();
         if self.playback.is_some() {
             return match name {
-                "escape" | "f5" => {
-                    self.playback = None;
-                    Ok(())
-                }
+                "escape" | "f5" => self.finish_show(),
                 "enter" | "space" | "right" | "down" | "pagedown" => self.navigate(true),
                 "left" | "up" | "pageup" | "backspace" => self.navigate(false),
                 _ => Ok(()),
             };
         }
         if name == "f5" {
-            return self.play();
+            return self.play(if key.shift {
+                "show.current"
+            } else {
+                "show.start"
+            });
+        }
+        if name == "enter"
+            && key.alt
+            && !key.ctrl
+            && !key.shift
+            && self.session.doc()?.selection.text.is_none()
+        {
+            return self.play("show.presenter");
+        }
+        if name == "enter" && key.ctrl && !key.alt && self.session.doc()?.selection.text.is_none() {
+            return self.play(if key.shift { "show.start" } else { "show" });
         }
         if key.ctrl && name == "m" {
             return self.action("slide.new");
+        }
+        if key.ctrl && name == "f" {
+            return self.action("find");
         }
         if key.ctrl
             && !matches!(
@@ -229,8 +349,13 @@ impl Deck {
 
     fn action(&mut self, id: &str) -> Result<()> {
         match id {
-            "show" => return self.play(),
-            "stop" => {
+            "show.fromStart" => return self.play("show.start"),
+            "show.fromCurrent" => return self.play("show"),
+            "show" | "show.start" | "show.current" | "show.presenter" | "show.rehearse" => {
+                return self.play(id);
+            }
+            "stop" => return self.finish_show(),
+            "show.cancel" => {
                 self.playback = None;
                 return Ok(());
             }
@@ -238,6 +363,13 @@ impl Deck {
             _ => {}
         }
         self.playback = None;
+        match id {
+            "find" | "find-close" | "next-match" | "prev-match" | "replace-all" => {
+                return self.find_action(id);
+            }
+            id if id.starts_with("chart.") => return self.chart_action(id),
+            _ => {}
+        }
         let st = self.session.doc()?;
         let index = st.selection.slide;
         let n = st.doc.slides.len();
@@ -269,6 +401,48 @@ impl Deck {
             "redo" => ("edit.redo", empty),
             "text" => ("insert.textBox", json!({"text":"텍스트"})),
             "rect" | "ellipse" => ("shape.insert", json!({"preset":id})),
+            "shape:roundRect" | "shape:triangle" | "shape:diamond" | "shape:hexagon"
+            | "shape:cloud" => ("shape.insert", json!({"preset":&id[6..]})),
+            "shape.noFill" => ("shape.fill", json!({"none":true})),
+            "shape.noLine" => ("shape.line", json!({"none":true})),
+            "picture.gray" => {
+                let selected = st.selected_shapes();
+                let Some(deckcraft_model::ShapeKind::Picture { fill }) =
+                    selected.first().map(|sh| &sh.kind)
+                else {
+                    bail!("그림을 먼저 선택하세요.")
+                };
+                (
+                    "picture.adjust",
+                    json!({"grayscale":!fill.adjust.grayscale}),
+                )
+            }
+            edge if edge.starts_with("align:") => ("arrange.align", json!({"edge":&edge[6..]})),
+            "distribute:horizontal" | "distribute:vertical" => {
+                ("arrange.distribute", json!({"dir":&id[11..]}))
+            }
+            "anchor:top" | "anchor:middle" | "anchor:bottom" => {
+                ("format.anchor", json!({"anchor":&id[7..]}))
+            }
+            "design.slideSize:standard" | "design.slideSize:widescreen" => (
+                "design.slideSize",
+                json!({"preset":&id[17..],"scale":"ensureFit"}),
+            ),
+            "portrait" | "landscape" => {
+                let size = st.doc.slide_size;
+                (
+                    "design.slideSize",
+                    json!({"w":size.width,"h":size.height,"orientation":id,"scale":"ensureFit"}),
+                )
+            }
+            "table.insertColumnRight" => (id, json!({"keepWidth":true})),
+            "table.insertRowBelow"
+            | "table.deleteColumn"
+            | "table.deleteRow"
+            | "table.merge"
+            | "table.split"
+            | "table.distributeRows"
+            | "table.distributeColumns" => (id, empty),
             "table" => ("insert.table", json!({"rows":3,"cols":3})),
             "chart" => (
                 "insert.chart",
@@ -278,6 +452,17 @@ impl Deck {
                 "slide.move",
                 json!({"from":index,"to":if id=="up"{index.saturating_sub(1)}else{(index+1).min(n.saturating_sub(1))}}),
             ),
+            "visible.prev" | "visible.next" => {
+                let visible = |&i: &usize| !st.doc.slides[i].hidden;
+                let target = if id == "visible.prev" {
+                    (0..index).rev().find(visible)
+                } else {
+                    (index + 1..n).find(visible)
+                };
+                let Some(i) = target else { return Ok(()) };
+                ("slide.go", json!({"index":i}))
+            }
+            "show.timings" => ("show.setup", json!({"useTimings":!st.doc.show.use_timings})),
             "slide.new" => ("slide.new", json!({"layout":"titleAndContent"})),
             "blank" => ("slide.new", json!({"layout":"blank"})),
             "master" => {
@@ -287,7 +472,24 @@ impl Deck {
                     ("view.closeMaster", empty)
                 }
             }
-            "slide.duplicate"
+            "slide.first"
+            | "slide.last"
+            | "picture.reset"
+            | "arrange.rotateLeft"
+            | "arrange.rotateRight"
+            | "arrange.flipHorizontal"
+            | "arrange.flipVertical"
+            | "arrange.bringForward"
+            | "arrange.sendBackward"
+            | "format.strikethrough"
+            | "format.superscript"
+            | "format.subscript"
+            | "format.justify"
+            | "format.indent"
+            | "format.outdent"
+            | "format.clear"
+            | "format.highlight"
+            | "slide.duplicate"
             | "slide.delete"
             | "slide.hide"
             | "slide.reset"
@@ -306,7 +508,6 @@ impl Deck {
             | "arrange.sendToBack"
             | "arrange.group"
             | "arrange.ungroup"
-            | "animation.clear"
             | "transition.applyAll"
             | "master.insertLayout"
             | "master.deleteLayout" => (id, empty),
@@ -324,13 +525,37 @@ impl Deck {
                 "transition.set",
                 json!({"kind":&other[11..],"duration":600}),
             ),
-            other if other.starts_with("animation:") => (
-                "animation.add",
-                json!({"effect":&other[10..],"duration":650}),
-            ),
+            "animation.clear" => {
+                // The engine's animation.clear removes the entire slide's effects.
+                ensure!(
+                    st.selection.target == Target::Slides
+                        && st.current_slide().is_some_and(|s| s
+                            .animations
+                            .iter()
+                            .any(|a| st.selection.shapes.contains(&a.shape))),
+                    "효과가 적용된 개체를 선택하세요."
+                );
+                ("animation.remove", empty)
+            }
+            other if other.starts_with("animation:") => {
+                let effect = &other[10..];
+                ensure!(
+                    controls::EFFECTS.iter().any(|e| e.0 == effect),
+                    "지원하지 않는 애니메이션입니다."
+                );
+                ensure!(
+                    st.selection.target == Target::Slides && !st.selected_shapes().is_empty(),
+                    "슬라이드에서 개체를 선택하세요."
+                );
+                ("animation.add", json!({"effect":effect,"duration":650}))
+            }
             _ => return Ok(()),
         };
         self.run(cmd, params)?;
+        if id == "chart" {
+            self.series = 0;
+            self.focus = Some("chart.title".into());
+        }
         if id == "text" {
             self.run("text.edit", json!({}))?;
             self.run("text.selectAll", json!({}))?;
@@ -340,6 +565,21 @@ impl Deck {
 
     fn set(&mut self, id: &str, value: String) -> Result<()> {
         let (cmd, args) = match id {
+            "query" => {
+                self.search.query = value;
+                self.search.index = None;
+                self.search.status.clear();
+                return if self.search.query.is_empty() {
+                    Ok(())
+                } else {
+                    self.find_action("next-match")
+                };
+            }
+            "replacement" => {
+                self.search.replacement = value;
+                return Ok(());
+            }
+            id if id.starts_with("chart.") => return self.chart_field(id, value),
             "input" => {
                 if !value.is_empty() {
                     self.session.type_text(&value)?;
@@ -350,7 +590,80 @@ impl Deck {
                 "slide.go",
                 json!({"index":value.parse::<usize>()?.saturating_sub(1)}),
             ),
-            "notes" => ("slide.notes", json!({"text":value})),
+            "slide.move" => {
+                let to = value.trim().parse::<usize>()?;
+                let st = self.session.doc()?;
+                ensure!(
+                    (1..=st.doc.slides.len()).contains(&to),
+                    "슬라이드 번호를 확인하세요."
+                );
+                ("slide.move", json!({"from":st.selection.slide,"to":to-1}))
+            }
+            "deck.outline" => {
+                ensure!(!value.trim().is_empty(), "개요를 입력하세요.");
+                let st = self.session.doc()?;
+                let index = (st.selection.slide + 1).min(st.doc.slides.len());
+                self.run("slide.fromOutline", json!({"text":value,"markdown":true}))?;
+                ("slide.go", json!({"index":index}))
+            }
+            "design.headerFooter" => (
+                "design.headerFooter",
+                json!({"all":true,"slideNumber":true,"footer":!value.is_empty(),"footerText":value,"hideOnTitle":true}),
+            ),
+            "transition.after" => {
+                let after = if value.trim().is_empty() {
+                    None
+                } else {
+                    Some(value.trim().parse::<u32>()?)
+                };
+                ensure!(
+                    after.is_none_or(|ms| ms <= 86_400_000),
+                    "하루 이내로 입력하세요."
+                );
+                ("transition.timing", json!({"after":after}))
+            }
+            "transition.timing" => {
+                let duration = value.trim().parse::<u32>()?;
+                ensure!(duration <= 59000, "전환 시간은 59초 이하여야 합니다.");
+                ("transition.timing", json!({"duration":duration}))
+            }
+            "highlight" => ("format.highlight", json!({"color":value})),
+            "line" => ("shape.line", json!({"color":value})),
+            "format.lineSpacing" | "lineWidth" => {
+                let number = value.trim().parse::<f64>()?;
+                ensure!(number.is_finite() && number > 0., "양수를 입력하세요.");
+                if id == "lineWidth" {
+                    ("shape.line", json!({"width":number}))
+                } else {
+                    ("format.lineSpacing", json!({"lines":number}))
+                }
+            }
+            "brightness" | "contrast" | "transparency" => {
+                let percent = value.trim().parse::<f64>()?;
+                let min = if id == "transparency" { 0. } else { -100. };
+                ensure!((min..=100.).contains(&percent), "백분율을 확인하세요.");
+                ("picture.adjust", json!({(id):percent/100.}))
+            }
+            "picture.crop" => {
+                let parts = value
+                    .split_whitespace()
+                    .map(str::parse::<f64>)
+                    .collect::<std::result::Result<Vec<_>, _>>()?;
+                let [left, top, right, bottom] = parts.as_slice() else {
+                    bail!("왼쪽 위 오른쪽 아래 순으로 백분율 네 개를 입력하세요.")
+                };
+                ensure!(
+                    parts.iter().all(|p| (0.0..=95.).contains(p))
+                        && left + right < 100.
+                        && top + bottom < 100.,
+                    "그림의 일부가 남아야 합니다."
+                );
+                (
+                    "picture.crop",
+                    json!({"left":left/100.,"top":top/100.,"right":right/100.,"bottom":bottom/100.}),
+                )
+            }
+            "notes" | "slide.notes" => ("slide.notes", json!({"text":value})),
             "text" => ("text.set", json!({"text":value})),
             "theme" => ("design.theme", json!({"name":value})),
             "font" => ("format.font", json!({"name":value})),
@@ -389,10 +702,40 @@ impl Deck {
             Event::Files(kind, files) => {
                 for path in files {
                     let data = read(&path)?;
-                    let cmd = if kind == "theme" {
-                        "design.browseTheme"
-                    } else {
-                        "insert.picture"
+                    let cmd = match kind.as_str() {
+                        "deck.outline" | "slide.notes" => {
+                            self.set(
+                                &kind,
+                                std::str::from_utf8(&data)?
+                                    .trim_start_matches('\u{feff}')
+                                    .to_owned(),
+                            )?;
+                            continue;
+                        }
+                        "theme" => "design.browseTheme",
+                        "picture.change" => {
+                            // Unlike insert.picture, picture.change accepts arbitrary media.
+                            let mime = cmd::insert::content_type(file_name(&path)?, &data);
+                            ensure!(
+                                mime.starts_with("image/")
+                                    && (mime == "image/svg+xml"
+                                        || deckcraft_render::decode_image(&data).is_some()),
+                                "그림을 읽을 수 없습니다."
+                            );
+                            ensure!(
+                                self.session
+                                    .doc()?
+                                    .selected_shapes()
+                                    .iter()
+                                    .any(|s| matches!(
+                                        s.kind,
+                                        deckcraft_model::ShapeKind::Picture { .. }
+                                    )),
+                                "그림을 먼저 선택하세요."
+                            );
+                            "picture.change"
+                        }
+                        _ => "insert.picture",
                     };
                     self.run(cmd,json!({"name":file_name(&path)?,"data":gridcraft_engine::io::base64_encode(&data)}))?;
                 }

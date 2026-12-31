@@ -213,7 +213,11 @@ impl Asset {
             for frame in frames {
                 let frame = frame?;
                 let (n, d) = frame.delay().numer_denom_ms();
-                elapsed += (n as f64 / d.max(1) as f64 / 1000.).max(0.01);
+                elapsed += if n == 0 {
+                    0.01
+                } else {
+                    n as f64 / d.max(1) as f64 / 1000.
+                };
                 let buf = frame.into_buffer();
                 ensure!(
                     buf.dimensions() == (w, h) && pictures.len() < 65_536,
@@ -311,6 +315,7 @@ impl Session {
     pub(super) fn validate(&self) -> Result<()> {
         let d = &self.doc;
         dimensions(d.width, d.height)?;
+        d.validate_arrangement()?;
         ensure!(
             (1..=120).contains(&d.fps)
                 && matches!(d.rate, 44_100 | 48_000)
@@ -346,6 +351,13 @@ impl Session {
                     && (0.0..=MAX_TIME).contains(&c.lead)
                     && (0.0..=MAX_TIME).contains(&c.tail),
                 "볼륨, 패닝 또는 페이드 범위를 확인하세요."
+            );
+            ensure!(
+                (0.0..=200.).contains(&c.fx.width)
+                    && (0.0..=100.).contains(&c.fx.echo)
+                    && (1.0..=3000.).contains(&c.fx.delay_ms)
+                    && (1..=8).contains(&c.fx.repeat),
+                "스테레오 폭, 에코 크기, 간격 또는 반복 횟수를 확인하세요."
             );
             ensure!(
                 c.color <= 0xffffff

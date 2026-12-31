@@ -116,7 +116,18 @@ impl Media {
             });
         }
         self.edit(|m| {
-            let mut at = m.doc().duration().max(m.time);
+            let lane = if (m.sound() && !m.doc().tracks.is_empty()) || m.session.lane.is_some() {
+                m.session.layer()
+            } else {
+                None
+            };
+            let mut at = m
+                .doc()
+                .clips
+                .iter()
+                .filter(|c| lane.is_none_or(|l| l == c.layer))
+                .map(Clip::end)
+                .fold(m.time, f64::max);
             let first = m.session.doc.clips.len();
             for path in paths {
                 let ext = project::extension(&path);
@@ -125,17 +136,44 @@ impl Media {
                     continue;
                 }
                 if ext == m.extension() || legacy::recognizes(&ext) {
+                    at = at.max(m.doc().duration());
                     let (mut other, message) = project::open(m.doc().tool, &path)?;
                     if !message.is_empty() {
                         m.message = message;
                     }
                     let base = m.session.assets.len();
-                    if m.doc().clips.is_empty() && m.doc() == &Document::new(m.doc().tool) {
+                    // A project with its own mixer must not change the mix of the
+                    // existing material or inherit another track's mute state.
+                    let mut base_layer = 0;
+                    if m.doc() == &Document::new(m.doc().tool) {
                         let mut doc = other.doc.clone();
                         doc.clips.clear();
+                        doc.markers.clear();
                         m.session.doc = doc;
+                    } else if !other.doc.tracks.is_empty() || !m.doc().tracks.is_empty() {
+                        base_layer = m
+                            .doc()
+                            .clips
+                            .iter()
+                            .map(|c| c.layer)
+                            .chain(m.doc().tracks.keys().copied())
+                            .max()
+                            .map_or(0, |v| v + 1);
+                        m.session.doc.tracks.extend(
+                            other
+                                .doc
+                                .tracks
+                                .into_iter()
+                                .map(|(i, t)| (base_layer + i, t)),
+                        );
                     }
+                    for mut marker in other.doc.markers {
+                        marker.at += at;
+                        m.session.doc.markers.push(marker);
+                    }
+                    m.session.doc.sort_markers();
                     for c in &mut other.doc.clips {
+                        c.layer += base_layer;
                         if let Source::Media(i) = &mut c.source {
                             *i += base;
                         }
@@ -162,6 +200,7 @@ impl Media {
                     continue;
                 }
                 let mut clip = m.session.media_clip(id, at)?;
+                clip.layer = lane.unwrap_or(0);
                 if frames
                     || (m.doc().tool == Tool::Ani && m.cel && m.session.assets[id].length.is_none())
                 {
@@ -194,14 +233,23 @@ impl Media {
             self.doc().clips.len() < MAX_CLIPS,
             "클립 수가 너무 많습니다."
         );
-        let highest = self
+        let overlapping = self
             .doc()
             .clips
             .iter()
             .filter(|c| c.end() > clip.start + EPS && c.start < clip.end() - EPS)
-            .map(|c| c.layer)
-            .max();
-        clip.layer = highest.map_or(0, |l| (l + 1).min(MAX_LAYERS - 1));
+            .map(|c| c.layer);
+        // A selected empty film lane is a destination for artwork, not an
+        // instruction to split or shift any of the existing footage.
+        clip.layer = if self.doc().tool == Tool::Film
+            && self.session.selected.is_none()
+            && let Some(lane) = self.session.lane
+            && !overlapping.clone().any(|layer| layer == lane)
+        {
+            lane
+        } else {
+            overlapping.max().map_or(0, |l| (l + 1).min(MAX_LAYERS - 1))
+        };
         self.session.selected = Some(self.doc().clips.len());
         self.session.doc.clips.push(clip);
         self.range = None;
@@ -211,8 +259,8 @@ impl Media {
     /// Insert audio into the chosen track. Split at the insertion point and
     /// move the following material, retaining original media offsets and fades.
     pub(super) fn insert_on_track(&mut self, mut clip: Clip) -> Result<()> {
-        if let Some(current) = self.session.clip() {
-            clip.layer = current.layer;
+        if let Some(layer) = self.session.layer() {
+            clip.layer = layer;
         }
         let at = clip.start;
         let mut tracks = Vec::with_capacity(self.doc().clips.len() + 2);
@@ -327,6 +375,22 @@ impl Media {
                     0xffffff
                 };
             }
+            Source::Camera | Source::Light | Source::Adjustment => {
+                let rest = self.doc().duration() - clip.start;
+                if rest > EPS {
+                    clip.length = rest;
+                }
+                match clip.source {
+                    Source::Light => {
+                        clip.pose.w = 60.;
+                        clip.pose.h = 90.;
+                        clip.pose.alpha = 65.;
+                        clip.color = 0xffde99;
+                    }
+                    Source::Adjustment => clip.saturation = 0.,
+                    _ => {}
+                }
+            }
             Source::Shape(_) => {
                 clip.pose.w = 22.;
                 clip.pose.h = (22. * self.doc().width as f32 / self.doc().height as f32).min(90.);
@@ -340,24 +404,57 @@ impl Media {
         let clip = self.new_clip(source, name);
         self.insert(clip)
     }
-    fn split(&mut self) -> Result<()> {
+    fn split(&mut self, all: bool) -> Result<()> {
         let time = self.doc().snap(self.time);
-        let i = self.session.selected.context("분할할 클립을 선택하세요.")?;
-        let c = &self.doc().clips[i];
-        ensure!(
-            time > c.start + EPS && time < c.end() - EPS,
-            "클립 안에 재생 헤드를 놓으세요."
-        );
-        let source = c.asset(&self.session).and_then(|a| a.length);
-        let mut right = c.clone();
-        let mut left = c.clone();
-        left.trim(c.start, time, source);
-        right.trim(time, c.end(), source);
-        let clips = &mut self.session.doc.clips;
-        clips[i] = left;
-        clips.insert(i + 1, right);
-        self.session.selected = Some(i + 1);
+        let selected = self.session.selected;
+        let mut next = None;
+        let mut clips = Vec::with_capacity(self.doc().clips.len() + 1);
+        for (i, c) in self.doc().clips.iter().enumerate() {
+            if (all || Some(i) == selected) && time > c.start + EPS && time < c.end() - EPS {
+                let source = c.asset(&self.session).and_then(|a| a.length);
+                let (mut left, mut right) = (c.clone(), c.clone());
+                left.trim(c.start, time, source);
+                right.trim(time, c.end(), source);
+                clips.push(left);
+                if next.is_none() || Some(i) == selected {
+                    next = Some(clips.len());
+                }
+                clips.push(right);
+            } else {
+                clips.push(c.clone());
+            }
+        }
+        ensure!(next.is_some(), "분할할 클립 안에 재생 헤드를 놓으세요.");
+        self.session.doc.clips = clips;
+        self.session.selected = next;
         self.range = None;
+        self.reveal_selected();
+        Ok(())
+    }
+    fn title_preset(&mut self, fly: bool) -> Result<()> {
+        self.pen = false;
+        let length = if fly { 36. * self.doc().frame() } else { 3. };
+        if !fly {
+            let mut bg = Clip::new(Source::Shape(Shape::Box), "배경", self.time, length);
+            bg.color = 0x173762;
+            self.insert(bg)?;
+        }
+        let mut title = self.new_clip(Source::Title("새로운 시작".into()), "새로운 시작");
+        title.length = length;
+        if fly {
+            title.color = 0x2459c4;
+            let mut start = title.pose;
+            start.alpha = 0.;
+            start.y += 80. * 100. / self.doc().height.max(8) as f32;
+            let at = title.start + 23. * self.doc().frame();
+            title.set_pose(title.start, start, true);
+            title.set_pose(at, title.pose, true);
+            title.ease = Ease::Smooth;
+            self.time = at;
+        }
+        self.insert(title)?;
+        self.focus = Some("text".into());
+        self.follow();
         Ok(())
     }
     fn trim_to(&mut self, action: &str) -> Result<()> {
@@ -475,7 +572,7 @@ impl Media {
                 c.pose = pose;
                 c.keys.clear();
             }
-            "enter" | "exit" | "spin" | "zoom-in" => {
+            "enter" | "rise" | "exit" | "spin" | "zoom-in" | "push-in" => {
                 ensure!(
                     c.length > frame + EPS,
                     "모션을 적용하려면 최소 두 프레임이 필요합니다."
@@ -489,10 +586,19 @@ impl Media {
                         other.alpha = 0.;
                         (0., span, other, pose)
                     }
+                    "rise" => {
+                        other.y += 12.;
+                        other.alpha = 0.;
+                        (0., span, other, pose)
+                    }
                     "exit" => {
                         other.x = 100. + pose.w / 2.;
                         other.alpha = 0.;
                         (last - span, last, pose, other)
+                    }
+                    "push-in" => {
+                        other.w = (pose.w * 1.25).min(2000.);
+                        (0., last, pose, other)
                     }
                     "zoom-in" => {
                         other.w = (pose.w * 0.1).max(0.01);
@@ -514,6 +620,10 @@ impl Media {
         Ok(())
     }
     pub(super) fn action(&mut self, id: &str) -> Result<()> {
+        if let Some(panel) = controls::Panel::by_id(id) {
+            self.panel = panel;
+            return Ok(());
+        }
         match id {
             "play" => return self.play(),
             "loop" => {
@@ -532,6 +642,13 @@ impl Media {
                 self.seek(self.doc().duration());
                 self.follow();
             }
+            "rewind" | "forward" => {
+                let by = if id == "rewind" { -5. } else { 5. };
+                self.seek((self.time + by).clamp(0., self.doc().duration()));
+                self.follow();
+            }
+            "prev-edit" | "next-edit" => self.navigate_edit(id == "prev-edit"),
+            "snap" => self.snapping = !self.snapping,
             "prev" | "next" => {
                 let step = if self.sound() {
                     0.01
@@ -545,6 +662,11 @@ impl Media {
             "zoom+" | "zoom-" => self.magnify(if id == "zoom+" { 0.5 } else { 2. }, self.time),
             "pen" => {
                 self.pen = !self.pen;
+                self.panel = if self.pen {
+                    controls::Panel::Stage
+                } else {
+                    controls::Panel::Clip
+                };
                 self.stop();
             }
             "cel" => self.cel = !self.cel,
@@ -554,6 +676,9 @@ impl Media {
                 self.stop();
                 self.range = None
             }
+            "prev-marker" | "next-marker" => self.navigate_marker(id == "prev-marker"),
+            "range-in" | "range-out" => self.range_boundary(id == "range-out", self.time)?,
+
             "prev-key" | "next-key" => {
                 let c = self.session.clip().context("클립을 선택하세요.")?;
                 let mut keys = c
@@ -571,21 +696,72 @@ impl Media {
                     self.follow();
                 }
             }
-            _ => return self.edit(|m| m.command(id)),
+            _ => {
+                self.edit(|m| m.command(id))?;
+                match id {
+                    "title" | "camera" | "light" | "adjustment" | "solid-layer" | "rect"
+                    | "ellipse" | "triangle" | "star" | "fly-title" | "title-card" | "key" => {
+                        self.panel = controls::Panel::Clip
+                    }
+                    "marker" => self.panel = controls::Panel::Timeline,
+                    "track-add" | "podcast" => self.panel = controls::Panel::Mixer,
+                    _ => {}
+                }
+            }
         }
         Ok(())
     }
     fn command(&mut self, id: &str) -> Result<()> {
         if let Some(id) = id.strip_prefix("asset-") {
             let clip = self.session.media_clip(id.parse()?, self.time)?;
+            if self.sound() && self.session.lane.is_some() {
+                return self.insert_on_track(clip);
+            }
             return self.insert(clip);
         }
         match id {
+            "track-add" if matches!(self.doc().tool, Tool::Sound | Tool::Film) => {
+                self.add_tracks(false)?
+            }
+            "podcast" if self.sound() => self.add_tracks(true)?,
+            "sync-lock" => {
+                let t = self.session.selected_track()?;
+                t.sync_unlocked = !t.sync_unlocked;
+            }
+            "close-gap" => self.close_gap()?,
+            "track-mono" => {
+                let t = self.session.selected_track()?;
+                t.mono = !t.mono;
+            }
+            "marker" | "remove-marker" => self.mark(id == "remove-marker")?,
+            "range-keep" | "range-delete" => self.ripple_range(id == "range-keep")?,
+            "track-mute" | "track-solo" => {
+                let t = self.session.selected_track()?;
+                if id == "track-mute" {
+                    t.muted = !t.muted;
+                } else {
+                    t.solo = !t.solo;
+                }
+            }
             "remove-unused" => self.session.remove_unused(),
             "title" => {
                 self.add(Source::Title("제목".into()), "제목")?;
                 self.focus = Some("text".into());
             }
+            "camera" => self.add(Source::Camera, "카메라")?,
+            "solid-layer" => {
+                self.pen = false;
+                let mut clip = self.new_clip(Source::Shape(Shape::Box), "단색 레이어");
+                clip.pose.w = 100.;
+                clip.pose.h = 100.;
+                let remaining = self.doc().duration() - clip.start;
+                if remaining > EPS {
+                    clip.length = remaining;
+                }
+                self.insert(clip)?;
+            }
+            "light" => self.add(Source::Light, "조명")?,
+            "adjustment" => self.add(Source::Adjustment, "색상 조정")?,
             "ellipse" => self.add(Source::Shape(Shape::Ellipse), "원")?,
             "rect" => self.add(Source::Shape(Shape::Box), "사각형")?,
             "star" => self.add(Source::Shape(Shape::Star), "별")?,
@@ -622,10 +798,23 @@ impl Media {
                     c.length = length;
                 }
                 self.time = c.start;
+                // A duplicate or a new cel continues on the same track, including
+                // its gain, balance and visibility, unless that lane is occupied.
+                let lane = c.layer;
+                let available = !self.doc().clips.iter().any(|other| {
+                    other.layer == lane
+                        && other.end() > c.start + EPS
+                        && other.start < c.end() - EPS
+                });
                 self.insert(c)?;
+                if available {
+                    self.session.clip_mut()?.layer = lane;
+                    self.reveal_selected();
+                }
                 self.follow();
             }
-            "split" => self.split()?,
+            "split" | "split-all" => self.split(id == "split-all")?,
+            "title-card" | "fly-title" if !self.sound() => self.title_preset(id == "fly-title")?,
             "trim" | "in" | "out" => self.trim_to(id)?,
             "cut-range" => self.cut_range()?,
             "crossfade" => self.crossfade()?,
@@ -648,6 +837,14 @@ impl Media {
                 }
                 self.reveal_selected();
             }
+            "audio-invert" | "audio-swap" | "audio-reset" => {
+                let fx = &mut self.session.clip_mut()?.fx;
+                match id {
+                    "audio-invert" => fx.invert = !fx.invert,
+                    "audio-swap" => fx.swap = !fx.swap,
+                    _ => *fx = Default::default(),
+                }
+            }
             "normalize" => {
                 let c = self.session.clip().context("오디오 클립을 선택하세요.")?;
                 let audio = c
@@ -669,6 +866,15 @@ impl Media {
                 self.seek(number(text)?);
                 self.follow();
             }
+            "frame" if !self.sound() => {
+                let index = text
+                    .parse::<u32>()?
+                    .checked_sub(1)
+                    .context("프레임 번호는 1부터 시작합니다.")?;
+                self.seek(f64::from(index) * self.doc().frame());
+                self.follow();
+            }
+            "range-start" | "range-end" => self.range_boundary(id == "range-end", number(text)?)?,
             "pen-color" => self.pen_color = hex(text)?,
             "pen-width" => {
                 let v = number(text)?;
@@ -682,6 +888,31 @@ impl Media {
     fn set_field(&mut self, id: &str, text: &str) -> Result<()> {
         let n = || number(text);
         match id {
+            "frame-count" if !self.sound() => {
+                let length = f64::from(text.parse::<u32>()?) * self.doc().frame();
+                let source = self
+                    .session
+                    .clip()
+                    .and_then(|c| c.asset(&self.session))
+                    .and_then(|a| a.length);
+                let c = self.session.clip_mut()?;
+                if source.is_none() {
+                    for key in &mut c.keys {
+                        key.at *= length / c.length;
+                    }
+                    c.length = length;
+                } else {
+                    c.trim(c.start, c.start + length, source);
+                }
+                c.tail = 0.;
+            }
+            "marker-name" => {
+                let i = self.marker_index().context("마커 위치로 이동하세요.")?;
+                self.session.doc.markers[i].name = text.into();
+            }
+            "track-name" => self.session.selected_track()?.name = text.into(),
+            "track-gain" => self.session.selected_track()?.gain = n()? as f32,
+            "track-pan" => self.session.selected_track()?.pan = n()? as f32,
             "width" => self.session.doc.width = text.parse()?,
             "height" => self.session.doc.height = text.parse()?,
             "fps" => self.session.doc.fps = text.parse()?,
@@ -720,6 +951,10 @@ impl Media {
                             .context("트랙은 1부터 시작합니다.")?
                     }
                     "speed" => c.speed(n()? / 100.)?,
+                    "stereo-width" => c.fx.width = n()? as f32,
+                    "echo-level" => c.fx.echo = n()? as f32,
+                    "echo-delay" => c.fx.delay_ms = n()?,
+                    "echo-count" => c.fx.repeat = text.parse()?,
                     "gain" => c.gain = n()? as f32,
                     "pan" => c.pan = n()? as f32,
                     "fade-in" => {
@@ -780,10 +1015,14 @@ impl Media {
             "backspace" | "delete" if self.range.is_some() => "cut-range",
             "backspace" | "delete" => "delete",
             "d" if k.ctrl => "duplicate",
+            "s" if !k.ctrl && k.shift => "split-all",
             "s" if !k.ctrl => "split",
             "k" if !k.ctrl && !self.sound() => "key",
+            "i" if !k.ctrl && k.shift => "range-in",
+            "o" if !k.ctrl && k.shift => "range-out",
             "i" if !k.ctrl => "in",
             "o" if !k.ctrl => "out",
+            "m" if !k.ctrl && k.shift => "marker",
             "m" if !k.ctrl => "mute",
             "escape" => {
                 self.stop();

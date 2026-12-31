@@ -56,7 +56,7 @@ impl Texture {
             ts: index,
             mesh_name: "Mesh",
             composite: &surface.composite,
-            baked: model.source.file.baked.get(&index).unwrap_or(&blank),
+            baked: model.baked.get(&index).unwrap_or(&blank),
             coverage: &coverage,
             seams: None,
         };
@@ -114,6 +114,17 @@ impl Texture {
         let model = &self.journal.state;
         let mesh = &model.source.mesh;
         let name = &model.project.name;
+        // A standalone OBJ contains the geometry, normals and UVs. It has
+        // no material sidecars, so it need not render any texture maps.
+        if format == "obj" {
+            let bytes = formats::obj_bytes(mesh, name)?;
+            ensure!(
+                bytes.len() <= archive::LIMIT,
+                "3D 모델이 512MB를 초과합니다."
+            );
+            fs::write(path, bytes)?;
+            return Ok(());
+        }
         let mut options = if format == "glb" {
             formats::glb_export_options()
         } else {
@@ -168,6 +179,32 @@ mod tests {
     use super::super::super::check::*;
     use super::*;
     use tempfile::tempdir;
+    #[test]
+    fn obj_button_exports_a_standalone_mesh_with_uvs() -> Result<()> {
+        let dir = tempdir()?;
+        let mut doc = Texture::open(None)?;
+        doc.event(field("resolution", "128"))?;
+        doc.event(action("mesh.cube"))?;
+        let view = doc.view(SIZE)?;
+        assert!(
+            view.side
+                .iter()
+                .any(|c| matches!(c,Control::Export{id, ext, ..} if id=="obj" && ext=="obj"))
+        );
+        let path = dir.path().join("mesh.obj");
+        let revision = doc.revision();
+        doc.write(&path, "obj")?;
+        assert_eq!(revision, doc.revision());
+        let obj = fs::read_to_string(&path)?;
+        for prefix in ["v ", "vt ", "vn ", "f "] {
+            assert!(obj.lines().any(|row| row.starts_with(prefix)), "{prefix}");
+        }
+        assert!(!obj.contains("mtllib "));
+        assert_eq!(fs::read_dir(dir.path())?.count(), 1);
+        let mut reopened = Texture::open(Some(&path))?;
+        reopened.view(SIZE)?;
+        Ok(())
+    }
     #[test]
     fn exported_models_embed_their_textures_and_height_png_keeps_16_bits() -> Result<()> {
         let dir = tempdir()?;

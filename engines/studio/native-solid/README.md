@@ -234,6 +234,14 @@ It hashes the remaining bodies and all other state fields as usual.
 Reconstructing a sparse feature history starts with the known mappings
 and applies the saved entries last, so explicit names keep precedence.
 
+Adjacent timeline snapshots also share the [ordered list of feature
+outputs](feature-bodies.patch). Each page holds up to 64 feature IDs and
+their immutable lists of body names. A change copies the page directory
+and detaches only the affected page. Appending to a full page starts
+another one. Saved projects still store entries in feature ID order,
+without page boundaries. Inserting out of order, deleting an entry or
+editing an earlier step leaves older snapshots unchanged.
+
 When reopening a complete saved history, the worker admits states to
 the private undo cache before registering the display meshes they hold.
 Only states that survive the byte and entry limits need mesh accounting.

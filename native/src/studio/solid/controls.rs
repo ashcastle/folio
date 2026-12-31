@@ -9,6 +9,16 @@ fn tool_name(kind: &str) -> &str {
         "Box" => "직육면체",
         "Cylinder" => "원기둥",
         "Sphere" => "구",
+        "Torus" => "도넛",
+        "Cone" => "원뿔",
+        "Coil" => "코일",
+        "Sweep" => "스윕",
+        "Loft" => "로프트",
+        "Pipe" => "파이프",
+        "Dome" => "돔",
+        "Thread" => "나사산",
+        "Draft" => "구배",
+        "SplitBody" => "바디 분할",
         "Extrude" => "돌출",
         "Revolve" => "회전 돌출",
         "Hole" => "구멍",
@@ -54,68 +64,248 @@ impl Solid {
             .iter()
             .find(|t| t.0 == id)
             .expect("registered modeling tool");
-        C::choice(id, label, self.tool == tool && self.panel == Panel::Model)
+        let active = self.tool == tool && self.panel == Panel::Model;
+        if tool == Tool::Select || (tool.drawing() && tool != Tool::Text) || tool.trims() {
+            C::choice(id, label, active)
+        } else {
+            C::panel(id, label, active)
+        }
     }
 
-    pub(super) fn toolbar(&self) -> Vec<C> {
-        if self.tool != Tool::Select && !self.tool.sketch() {
+    pub(super) fn toolbar(&self, side: &[C]) -> Vec<C> {
+        // Keep context-specific commands next to their live selections. Use
+        // the same availability, labels and toggle state as the inspector.
+        if matches!(
+            self.panel,
+            Panel::Assembly | Panel::Constraints | Panel::View
+        ) {
+            let mut bar = vec![C::panel(
+                "select",
+                if self.model.active.is_some() {
+                    "스케치로 돌아가기"
+                } else {
+                    "모델로 돌아가기"
+                },
+                false,
+            )];
+            match self.panel {
+                Panel::Assembly => {
+                    bar.push(C::files("insert", "부품 불러오기", false));
+                    for &group in &[
+                        &[
+                            "part.create",
+                            "components",
+                            "part.root",
+                            "part.activate",
+                            "part.nest",
+                            "part.unnest",
+                            "part.transfer",
+                        ][..],
+                        &[
+                            "part.ground",
+                            "part.move",
+                            "part.copy",
+                            "joint",
+                            "joint.built",
+                        ][..],
+                        &[
+                            "joint.drive",
+                            "position.capture",
+                            "position.revert",
+                            "motion",
+                        ][..],
+                    ] {
+                        let len = bar.len();
+                        for &key in group {
+                            if key == "components" && self.bodies().is_empty() {
+                                continue;
+                            }
+                            if let Some(c) = side
+                                .iter()
+                                .find(|c| matches!(c,C::Button{id,..} if id==key))
+                            {
+                                if bar.len() == len {
+                                    bar.push(C::Separator);
+                                }
+                                bar.push(c.clone());
+                            }
+                        }
+                    }
+                    self.view_buttons(&mut bar);
+                }
+                Panel::Constraints => {
+                    bar.extend([self.button("dimension"), C::Separator]);
+                    bar.extend(
+                        side.iter()
+                            .filter(
+                                |c| matches!(c,C::Button{id,..} if id.starts_with("constraint:")),
+                            )
+                            .cloned(),
+                    );
+                    bar.extend([
+                        C::Separator,
+                        C::button("align", "스케치 정면"),
+                        C::button("finish", "스케치 완료"),
+                    ]);
+                }
+                Panel::View => {
+                    self.view_buttons(&mut bar);
+                    bar.extend(side.iter().filter(|c|matches!(c,C::Button{id,..} if matches!(id.as_str(),"left"|"back"|"bottom"|"align"))).cloned());
+                    bar.push(C::Separator);
+                    bar.extend(side.iter().filter(|c|matches!(c,C::Button{id,..} if matches!(id.as_str(),"edges"|"smooth"|"wire"))).cloned());
+                }
+                _ => unreachable!(),
+            }
+            return bar;
+        }
+        if self.panel == Panel::Motion {
+            if self.study().is_none() {
+                return vec![
+                    C::panel("assembly", "조립", false),
+                    C::button("study.save", "키프레임 저장"),
+                    C::button("cancel", "닫기"),
+                ];
+            }
             return vec![
+                C::panel("assembly", "조립", false),
+                C::button("study.first", "처음"),
+                C::button("study.prev", "이전"),
+                C::choice(
+                    "study.play",
+                    if self.timeline.running {
+                        "일시정지"
+                    } else {
+                        "재생"
+                    },
+                    self.timeline.running,
+                ),
+                C::button("study.next", "다음"),
+                C::button("study.last", "끝"),
+                C::button("study.apply", "현재 위치 적용"),
+                C::button("fit", "맞춤"),
+                C::button("cancel", "닫기"),
+            ];
+        }
+        if self.tool != Tool::Select && !self.tool.sketch() {
+            let mut bar = vec![
                 C::choice("preview", "미리보기", self.preview.is_some()),
                 C::button("apply", "적용"),
                 C::button("cancel", "취소"),
-                C::Separator,
-                C::button("fit", "맞춤"),
-                C::button("home", "등각 보기"),
-                C::button("top", "위"),
-                C::button("front", "앞"),
-                C::button("right", "오른쪽"),
             ];
+            self.view_buttons(&mut bar);
+            return bar;
         }
         let mut bar = vec![self.button("select")];
         if self.model.active.is_some() {
             bar.extend(
                 [
-                    "line",
-                    "rect",
-                    "circle",
-                    "arc",
-                    "polygon",
-                    "point",
+                    "line", "rect", "circle", "arc", "ellipse", "slot", "spline", "polygon",
+                    "point", "text",
+                ]
+                .map(|t| self.button(t)),
+            );
+            bar.push(C::Separator);
+            bar.extend(
+                [
                     "dimension",
+                    "trim",
+                    "extend",
+                    "sketch.offset",
+                    "sketch.fillet",
+                    "sketch.mirror",
+                    "sketch.array",
+                    "sketch.circular",
                     "shift",
                 ]
                 .map(|t| self.button(t)),
             );
             bar.extend([
-                C::choice("constraints", "구속", self.panel == Panel::Constraints),
+                C::panel(
+                    "sketch.more",
+                    "스케치 도구",
+                    self.panel == Panel::SketchTools,
+                ),
+                C::panel("constraints", "구속", self.panel == Panel::Constraints),
+                C::choice("construction", "보조선", self.construction),
                 C::choice("snap", "스냅", self.snap),
-                C::button("align", "정면"),
+                C::button("align", "스케치 정면"),
                 C::button("finish", "스케치 완료"),
             ]);
         } else {
-            bar.push(C::choice("sketch", "스케치", self.panel == Panel::Plane));
+            bar.push(C::panel("sketch", "스케치", self.panel == Panel::Plane));
+            if matches!(self.selected.last(), Some(Selection::Face { .. })) {
+                bar.push(C::button("sketch.face", "이 면에 스케치"));
+            } else {
+                bar.push(C::button("sketch.xy", "XY 스케치"));
+            }
+            bar.push(C::Separator);
             bar.extend(
-                ["box", "cylinder", "extrude", "hole", "fillet", "move"].map(|t| self.button(t)),
+                [
+                    "box", "cylinder", "sphere", "extrude", "revolve", "sweep", "loft", "hole",
+                ]
+                .map(|t| self.button(t)),
+            );
+            bar.push(C::Separator);
+            bar.extend(
+                [
+                    "fillet", "chamfer", "shell", "press", "combine", "move", "mirror", "array",
+                    "circular",
+                ]
+                .map(|t| self.button(t)),
             );
             bar.extend([
-                C::choice("more", "추가 도구", self.panel == Panel::More),
-                C::choice("measure", "측정", self.panel == Panel::Measure),
-                C::choice("tree", "이력", self.panel == Panel::Tree),
+                C::panel("more", "모델 도구", self.panel == Panel::More),
+                C::Separator,
+                C::panel("assembly", "조립", self.panel == Panel::Assembly),
+            ]);
+            if !self.model.studies.is_empty()
+                || self.model.joints.iter().any(|j| !j.axes.is_empty())
+            {
+                bar.push(C::panel("motion", "모션 스터디", false));
+            }
+            bar.extend([
+                C::panel("measure", "측정", self.panel == Panel::Measure),
+                C::panel("params", "매개변수", self.panel == Panel::Params),
+                C::panel("tree", "이력", self.panel == Panel::Tree),
             ]);
         }
-        bar.extend([
-            C::Separator,
-            C::button("fit", "맞춤"),
-            C::choice("view", "보기", self.panel == Panel::View),
-        ]);
+        self.view_buttons(&mut bar);
+        bar.push(C::panel("view", "보기", self.panel == Panel::View));
         if self.model.active.is_none() {
-            bar.push(C::choice("export", "내보내기", self.panel == Panel::Export));
+            bar.push(C::panel("export", "내보내기", self.panel == Panel::Export));
         }
         bar
     }
 
+    fn view_buttons(&self, bar: &mut Vec<C>) {
+        bar.extend([
+            C::Separator,
+            C::button("zoom.out", "축소"),
+            C::button("fit", "전체 맞춤"),
+            C::button("zoom.in", "확대"),
+            C::button("home", "등각 보기"),
+            C::button("top", "위에서"),
+            C::button("front", "앞에서"),
+            C::button("right", "오른쪽에서"),
+            C::choice("grid", "격자", self.grid),
+        ]);
+    }
+
     pub(super) fn controls(&self) -> Vec<C> {
         let mut side = Vec::new();
+        if self.model.active_component != 0 && self.panel == Panel::Model {
+            if let Some(part) = self
+                .model
+                .occurrences
+                .iter()
+                .find(|o| o.component == self.model.active_component)
+            {
+                side.push(C::section(format!("부품 편집 · {}", part.name)));
+            }
+            if self.tool == Tool::Select && self.model.active.is_none() {
+                side.push(C::button("part.root", "최상위 설계 편집"));
+            }
+        }
         if self.tool != Tool::Select {
             self.tool_controls(&mut side);
             return side;
@@ -125,11 +315,13 @@ impl Solid {
                 side.push(C::section("스케치 편집"));
                 if !self.selected.is_empty() {
                     self.selection(&mut side);
+                    side.push(C::button("construction.toggle", "일반선 · 보조선 전환"));
                     side.push(C::button("delete", "선택 삭제"));
                 } else {
                     side.push(C::note("선을 클릭하거나 Shift로 여러 항목을 선택하세요."));
                 }
                 side.extend([
+                    C::button("sketch.more", "그리기 · 편집 · 배열"),
                     self.button("dimension"),
                     C::button("constraints", "구속조건"),
                     self.button("shift"),
@@ -149,7 +341,10 @@ impl Solid {
                         side.push(C::note("작업할 평면을 선택하세요."));
                         self.plane_controls(&mut side);
                         side.push(C::section("입체 만들기"));
-                        side.extend(["box", "cylinder", "sphere"].map(|id| self.button(id)));
+                        side.extend(
+                            ["box", "cylinder", "sphere", "cone", "torus", "coil"]
+                                .map(|id| self.button(id)),
+                        );
                     } else {
                         side.push(C::section("모델"));
                         side.push(C::note(format!(
@@ -173,7 +368,12 @@ impl Solid {
                     }
                     if matches!(self.selected.last(), Some(Selection::Face { .. })) {
                         side.push(C::button("sketch.face", "이 면에 스케치"));
-                        side.extend([self.button("extrude"), self.button("hole")]);
+                        side.extend(
+                            [
+                                "extrude", "hole", "press", "offset", "draft", "dome", "thread",
+                            ]
+                            .map(|id| self.button(id)),
+                        );
                     }
                     if matches!(self.selected.last(), Some(Selection::Edge { .. })) {
                         side.extend([self.button("fillet"), self.button("chamfer")]);
@@ -214,6 +414,8 @@ impl Solid {
                 }
                 side.extend([
                     C::section("설계 관리"),
+                    C::button("more", "만들기 · 수정 · 복제"),
+                    C::button("assembly", "조립 · 조인트"),
                     C::files("insert", "부품 불러오기", false),
                     C::button("params", "사용자 매개변수"),
                     C::button("tree", "피처 이력"),
@@ -229,14 +431,67 @@ impl Solid {
                     side.push(C::note("모델의 평면을 클릭해도 됩니다."));
                 }
             }
+            Panel::Assembly => self.assembly_controls(&mut side),
+            Panel::Motion => self.motion_controls(&mut side),
+            Panel::SketchTools => {
+                for (title, tools) in [
+                    (
+                        "그리기",
+                        &[
+                            "rect.center",
+                            "rect.rounded",
+                            "circle.two",
+                            "ellipse",
+                            "slot",
+                            "spline",
+                            "text",
+                        ][..],
+                    ),
+                    (
+                        "편집",
+                        &[
+                            "trim",
+                            "extend",
+                            "break",
+                            "sketch.offset",
+                            "sketch.fillet",
+                            "sketch.chamfer",
+                            "shift",
+                            "sketch.scale",
+                        ][..],
+                    ),
+                    (
+                        "복제",
+                        &["sketch.mirror", "sketch.array", "sketch.circular"][..],
+                    ),
+                ] {
+                    side.push(C::section(title));
+                    side.extend(tools.iter().map(|t| self.button(t)));
+                }
+                if !self.selected.is_empty() {
+                    side.push(C::button("construction.toggle", "일반선 · 보조선 전환"));
+                }
+            }
             Panel::More => {
                 for (title, tools) in [
-                    ("만들기", &["sphere", "revolve"][..]),
+                    (
+                        "만들기",
+                        &[
+                            "extrude", "revolve", "sweep", "loft", "pipe", "coil", "dome", "thread",
+                        ][..],
+                    ),
+                    (
+                        "기본 입체",
+                        &["box", "cylinder", "sphere", "cone", "torus"][..],
+                    ),
                     (
                         "수정",
-                        &["chamfer", "shell", "combine", "scale", "paint"][..],
+                        &[
+                            "fillet", "chamfer", "press", "offset", "draft", "split", "shell",
+                            "combine", "scale", "paint",
+                        ][..],
                     ),
-                    ("복제", &["mirror", "array", "circular"][..]),
+                    ("복제", &["mirror", "array", "circular", "path"][..]),
                 ] {
                     side.push(C::section(title));
                     side.extend(tools.iter().map(|t| self.button(t)));
@@ -322,6 +577,10 @@ impl Solid {
                             format!("{name} {unit}"),
                             self.fields.get(&key).unwrap_or(value),
                         ));
+                        side.push(C::button(
+                            format!("param.delete:{name}"),
+                            format!("{name} 삭제"),
+                        ));
                     }
                     side.push(C::button("inputs", "변경 적용"));
                 }
@@ -342,6 +601,10 @@ impl Solid {
                     ("perpendicular", "직각"),
                     ("tangent", "접선"),
                     ("equal", "동일"),
+                    ("collinear", "공선"),
+                    ("concentric", "동심"),
+                    ("midpoint", "중점"),
+                    ("symmetry", "대칭 · 두 점과 축"),
                 ] {
                     side.push(C::button(format!("constraint:{id}"), label));
                 }
@@ -467,7 +730,12 @@ impl Solid {
                         "스케치 표시"
                     },
                 ));
-                side.push(self.button("extrude"));
+                side.extend([
+                    self.button("extrude"),
+                    self.button("revolve"),
+                    self.button("sweep"),
+                    self.button("loft"),
+                ]);
             }
             if !f.inputs.is_empty() {
                 side.push(C::section("치수와 수식"));
@@ -489,11 +757,14 @@ impl Solid {
                     "피처 끄기"
                 },
             ));
+            side.push(C::button("timeline.here", "이 피처까지 계산"));
             side.push(C::button("delete", "피처 삭제"));
         }
         side.push(C::section("피처 이력"));
         if self.model.features.is_empty() {
             side.push(C::note("아직 피처가 없습니다."));
+        } else {
+            side.push(C::button("timeline.end", "이력 끝까지 계산"));
         }
         for (i, f) in self.model.features.iter().enumerate().rev() {
             let prefix = if f.error.is_some() {
@@ -512,6 +783,11 @@ impl Solid {
     }
 
     fn plane_controls(&self, side: &mut Vec<C>) {
+        side.push(C::field(
+            "plane.offset",
+            "평면 오프셋",
+            self.field("plane.offset"),
+        ));
         for (id, label) in [
             ("sketch.xy", "XY · 위"),
             ("sketch.xz", "XZ · 앞"),
@@ -526,11 +802,40 @@ impl Solid {
         side.push(C::section(tool.name()));
         if matches!(
             tool,
-            Tool::Move | Tool::Extrude | Tool::Box | Tool::Sphere | Tool::Cylinder
+            Tool::Move
+                | Tool::Extrude
+                | Tool::Box
+                | Tool::Sphere
+                | Tool::Cylinder
+                | Tool::Cone
+                | Tool::Torus
+                | Tool::Press
+                | Tool::Offset
+                | Tool::Dome
         ) {
             side.push(C::note("화살표를 드래그하거나 값을 입력하세요."));
         }
-        if tool.drawing() {
+        if tool.trims() {
+            side.push(C::note(match tool {
+                Tool::Trim => "교차점 사이에서 지울 부분을 클릭하세요.",
+                Tool::Break => "곡선을 나눌 위치를 클릭하세요.",
+                _ => "늘릴 쪽의 곡선을 클릭하세요.",
+            }));
+            side.push(C::button("cancel", "편집 완료"));
+            return;
+        }
+        if tool == Tool::Text {
+            side.push(C::note(
+                "문자를 입력하고 기준점을 클릭하세요. 내장 글꼴을 사용합니다.",
+            ));
+        } else if tool == Tool::Spline {
+            side.push(C::note(format!(
+                "맞춤점 {}개 · Enter로 완료",
+                self.anchors.len()
+            )));
+            side.push(C::button("spline.back", "마지막 점 취소"));
+            side.push(C::choice("construction", "보조선", self.construction));
+        } else if tool.drawing() {
             side.push(C::note(if tool == Tool::Arc {
                 "시작점, 통과점, 끝점을 지정하세요."
             } else if tool == Tool::Point {
@@ -539,6 +844,203 @@ impl Solid {
                 "두 점을 지정하거나 수치를 입력하세요."
             }));
             side.push(C::choice("construction", "보조선", self.construction));
+        }
+        if tool == Tool::Loft {
+            side.push(C::note(
+                "단면을 순서대로 선택하세요. 다시 누르면 제외합니다.",
+            ));
+            for sk in self.model.sketches.iter().filter(|sk| sk.profiles > 0) {
+                let name = self
+                    .model
+                    .feature(sk.feature)
+                    .map(feature_label)
+                    .unwrap_or_default();
+                let order = self.sections.iter().position(|&v| v == sk.feature);
+                let label = if let Some(i) = order {
+                    format!("{} · {name}", i + 1)
+                } else {
+                    name
+                };
+                side.push(C::choice(
+                    format!("section:{}", sk.feature),
+                    label,
+                    order.is_some(),
+                ));
+            }
+            if self
+                .model
+                .sketches
+                .iter()
+                .filter(|sk| sk.profiles > 0)
+                .count()
+                < 2
+            {
+                side.push(C::note(
+                    "서로 다른 평면에 닫힌 스케치를 두 개 이상 만드세요.",
+                ));
+            }
+        }
+        if tool.route() {
+            side.push(C::section("경로 스케치"));
+            if tool != Tool::Path {
+                side.push(C::note(
+                    "바디 모서리도 Shift로 순서대로 선택할 수 있습니다.",
+                ));
+            }
+            let route = self.path_sketch();
+            for sk in self
+                .model
+                .sketches
+                .iter()
+                .filter(|sk| sk.visible && !sk.lines.is_empty())
+            {
+                let name = self
+                    .model
+                    .feature(sk.feature)
+                    .map(feature_label)
+                    .unwrap_or_default();
+                side.push(C::choice(
+                    format!("path:{}", sk.feature),
+                    name,
+                    !self.edge_route() && route.is_some_and(|s| s.feature == sk.feature),
+                ));
+            }
+            if self.edge_route() {
+                side.push(C::note(format!("선택 모서리 {}개", self.selected.len())));
+            } else if let Some(sk) = route {
+                let curves = Self::curve_ids(sk);
+                side.push(C::note(format!("전체 경로 · {}", curves.join(", "))));
+                if curves.len() > 1 {
+                    side.push(C::field("curves", "곡선 순서", self.field("curves")));
+                }
+            } else {
+                side.push(C::note(
+                    "경로를 그린 뒤 선택하세요. 숨긴 스케치는 이력에서 표시할 수 있습니다.",
+                ));
+            }
+        }
+        if tool == Tool::Sweep {
+            side.push(C::section("단면 스케치"));
+            let profile = if matches!(self.selected.last(), Some(Selection::Face { .. })) {
+                side.push(C::note("선택한 평면"));
+                None
+            } else {
+                self.profile()
+            };
+            for sk in self.model.sketches.iter().filter(|sk| sk.profiles > 0) {
+                let name = self
+                    .model
+                    .feature(sk.feature)
+                    .map(feature_label)
+                    .unwrap_or_default();
+                side.push(C::choice(
+                    format!("profile:{}", sk.feature),
+                    name,
+                    profile == Some(sk.feature),
+                ));
+            }
+            if profile.is_none() && !matches!(self.selected.last(), Some(Selection::Face { .. })) {
+                side.push(C::note("닫힌 단면 스케치를 만들거나 평면을 선택하세요."));
+            }
+        }
+        if matches!(tool, Tool::Sweep | Tool::Loft) {
+            let mut title = true;
+            for sk in self
+                .model
+                .sketches
+                .iter()
+                .filter(|s| s.visible && s.profiles == 0 && !s.lines.is_empty())
+            {
+                if title {
+                    side.push(C::section("안내 곡선 · 선택 사항"));
+                    title = false;
+                }
+                let name = self
+                    .model
+                    .feature(sk.feature)
+                    .map(feature_label)
+                    .unwrap_or_default();
+                let active = self.guides.contains(&sk.feature);
+                side.push(C::choice(format!("guide:{}", sk.feature), name, active));
+                if active {
+                    let key = format!("guide.curves:{}", sk.feature);
+                    let ids = Self::curve_ids(sk);
+                    if ids.len() > 1 {
+                        side.push(C::note(ids.join(", ")));
+                        side.push(C::field(&key, "곡선 순서", self.field(&key)));
+                    }
+                }
+            }
+            let center = tool == Tool::Loft && self.guides.len() == 1;
+            if center {
+                side.push(C::choice(
+                    "guide.center",
+                    "중심선으로 사용",
+                    self.field("guide.center") == "true",
+                ));
+            }
+            if self.guides.len() <= 2 && !(center && self.field("guide.center") == "true") {
+                if !self.guides.is_empty() {
+                    side.push(C::choice(
+                        "guide.stretch",
+                        "안내 방향으로만 늘이기",
+                        self.field("guide.stretch") == "true",
+                    ));
+                }
+                if tool == Tool::Loft {
+                    for (end, label) in [("loft.start", "시작 단면"), ("loft.end", "끝 단면")]
+                    {
+                        side.push(C::section(label));
+                        for (c, name) in [
+                            ("g0", "G0 · 위치"),
+                            ("g1", "G1 · 접선"),
+                            ("g2", "G2 · 곡률"),
+                            ("g3", "G3 · 곡률 변화"),
+                        ] {
+                            side.push(C::choice(
+                                format!("{end}:{c}"),
+                                name,
+                                self.continuity(end) == c,
+                            ));
+                        }
+                    }
+                }
+            }
+            if tool == Tool::Sweep && self.guides.is_empty() {
+                side.extend([
+                    C::choice(
+                        "sweep.parallel",
+                        "단면 방향 유지",
+                        self.field("sweep.parallel") == "true",
+                    ),
+                    C::field("twist", "비틀림 °", self.field("twist")),
+                    C::field("scale", "끝 배율", self.field("scale")),
+                ]);
+            }
+        }
+        if matches!(tool, Tool::SketchFillet | Tool::SketchChamfer) {
+            side.push(C::note("모서리의 두 선을 Shift로 함께 선택하세요."));
+        } else if tool.sketch() && !tool.drawing() {
+            side.push(C::note(
+                "스케치에서 항목을 클릭하세요. Shift로 여러 항목을 선택합니다.",
+            ));
+        }
+        if tool == Tool::Thread {
+            side.push(C::note(
+                "원통형 면을 선택하세요. 길이를 비우면 전체에 적용합니다.",
+            ));
+            side.push(C::choice(
+                "modeled",
+                "나사산을 실제 형상으로 만들기",
+                self.field("modeled") == "true",
+            ));
+        }
+        if matches!(tool, Tool::Press | Tool::Dome | Tool::Draft | Tool::Offset) {
+            side.push(C::note(if matches!(tool, Tool::Draft | Tool::Offset) {
+                "같은 바디의 면을 Shift로 함께 선택하세요."
+            } else {
+                "작업할 면 한 개를 선택하세요."
+            }));
         }
         if matches!(tool, Tool::Extrude | Tool::Revolve) {
             let face = matches!(self.selected.last(), Some(Selection::Face { .. }));
@@ -664,7 +1166,13 @@ impl Solid {
         }
         if matches!(
             tool,
-            Tool::Move | Tool::Cylinder | Tool::Revolve | Tool::Array | Tool::Circular
+            Tool::Move
+                | Tool::Cylinder
+                | Tool::Revolve
+                | Tool::Array
+                | Tool::Circular
+                | Tool::Cone
+                | Tool::Coil
         ) {
             side.push(C::section("축"));
             if tool == Tool::Revolve {
@@ -678,7 +1186,16 @@ impl Solid {
                     .map(|(id, axis)| C::choice(id, axis, self.axis == axis)),
             );
         }
-        if tool == Tool::Mirror {
+        if tool == Tool::SketchMirror {
+            side.extend([
+                C::choice("axis.x", "X축", self.axis == "X"),
+                C::choice("axis.y", "Y축", self.axis == "Y"),
+            ]);
+        }
+        if matches!(tool, Tool::Mirror | Tool::Split | Tool::Draft) {
+            if tool == Tool::Draft {
+                side.push(C::section("중립 평면"));
+            }
             for (id, plane) in [("plane.xy", "XY"), ("plane.xz", "XZ"), ("plane.yz", "YZ")] {
                 side.push(C::choice(id, plane, self.plane == plane));
             }
@@ -693,7 +1210,21 @@ impl Solid {
             }
         }
         if tool.boolean() {
-            if tool != Tool::Combine && self.operation == "new" {
+            if tool != Tool::Combine {
+                side.push(C::choice(
+                    "component.new",
+                    "새 부품으로 만들기",
+                    self.operation == "new_component",
+                ));
+            }
+            if self.operation == "new_component" {
+                side.push(C::field(
+                    "component_name",
+                    "부품 이름",
+                    self.field("component_name"),
+                ));
+            }
+            if tool != Tool::Combine && matches!(self.operation, "new" | "new_component") {
                 side.push(C::field("body_name", "바디 이름", self.field("body_name")));
             }
             if !self.model.bodies.is_empty() {
@@ -726,6 +1257,8 @@ impl Solid {
                 | Tool::Mirror
                 | Tool::Array
                 | Tool::Circular
+                | Tool::Path
+                | Tool::Split
                 | Tool::MeshConvert
                 | Tool::MeshReduce
         ) {
@@ -734,6 +1267,12 @@ impl Solid {
     }
 
     pub(super) fn message(&self) -> String {
+        if self.panel == Panel::Motion {
+            if self.study().is_none() {
+                return "새 모션 스터디 · 움직일 조인트의 키프레임을 입력하고 저장하세요.".into();
+            }
+            return "모션 스터디 · 아래 시간 막대를 드래그해 미리보기 · Space 재생 · 방향키로 한 프레임 이동".into();
+        }
         if self.preview.is_some() {
             return "미리보기 · 적용을 누르면 설계에 반영됩니다.".into();
         }

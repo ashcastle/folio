@@ -2,13 +2,19 @@
 //! and undo history for the whole lifetime of a tab.
 mod buffer;
 mod chooser;
+pub(crate) mod icons;
+mod menubar;
 mod menus;
+mod printing;
 #[cfg(feature = "visual-tests")]
 pub(crate) mod qa;
 mod studio;
+mod toolbar;
+mod writing;
 use crate::studio::{
     self as engines,
     api::Event,
+    exchange::CopyTo,
     worker::{Request, Save, Source},
 };
 pub(crate) use menus::install;
@@ -47,6 +53,12 @@ struct Tab {
     _subscription: Subscription,
 }
 impl Tab {
+    fn icon(&self, cx: &gpui::App) -> gpui::Img {
+        match &self.content {
+            Content::Document(editor, _) => icons::file(editor.read(cx).buffer.doc.kind),
+            Content::Studio(pane) => icons::studio(pane.read(cx).id, 18.),
+        }
+    }
     fn editor(&self) -> Option<&Entity<Editor>> {
         if let Content::Document(e, _) = &self.content {
             Some(e)
@@ -82,6 +94,9 @@ impl Tab {
     fn pending(&self, cx: &gpui::App) -> bool {
         self.pane().is_some_and(|p| p.read(cx).pending())
     }
+    fn export_warning(&self, cx: &gpui::App) -> Option<&'static str> {
+        self.pane().and_then(|p| p.read(cx).export_warning)
+    }
     fn clear(self, cx: &mut gpui::App) {
         match self.content {
             Content::Document(_, mut draft) => draft.clear(),
@@ -96,10 +111,14 @@ pub struct Portable {
     history: History,
     focus: FocusHandle,
     chooser: Option<chooser::Chooser>,
+    menu: Option<menubar::Popup>,
+    print_view: Option<printing::Preview>,
+    writing: Option<writing::Panel>,
     waiting: Option<After>,
     project_save: Option<(After, bool)>,
     strip: ScrollHandle,
     query: Option<Entity<Editor>>,
+    replacement: Option<Entity<Editor>>,
     status: String,
     number: usize,
     busy: bool,
@@ -114,6 +133,7 @@ enum After {
     Close,
     Quit,
     FullEditor,
+    SimpleEditor,
 }
 
 enum SaveOutcome {
@@ -122,22 +142,39 @@ enum SaveOutcome {
     Cancelled,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MarkdownView {
+    Read,
+    Edit,
+    Split,
+}
+
 #[derive(Clone, Copy)]
 enum Command {
     Home,
     Open,
+    SimpleOpen,
+    Recent,
+    Print,
+    PrintPreview,
+    Clipboard(&'static str),
     Tab(usize),
     Close(usize),
     New(Kind),
+    NewTool(&'static str),
+    SendTo(CopyTo),
     Save(bool),
     Quit,
     History(bool),
     FullEditor,
+    SimpleEditor,
     Pdf,
     Find,
     FindNext(bool),
+    Replace(bool),
     HideFind,
     Preview,
+    Markdown(MarkdownView),
     Format(&'static str),
     Zoom(i8),
 }
@@ -164,10 +201,14 @@ impl Portable {
             history: History::load(),
             focus,
             chooser: None,
+            menu: None,
+            print_view: None,
+            writing: None,
             waiting: None,
             project_save: None,
             strip: ScrollHandle::new(),
             query: None,
+            replacement: None,
             status: String::new(),
             number: 1,
             busy: false,
@@ -225,8 +266,11 @@ impl Portable {
             });
         }
         self.chooser = None;
+        self.menu = None;
+        self.writing = None;
         self.active = index.filter(|i| *i < self.tabs.len());
         self.query = None;
+        self.replacement = None;
         self.status.clear();
         if let Some(i) = self.active {
             self.strip.scroll_to_item(i);
@@ -246,6 +290,13 @@ impl Portable {
 
     fn issue(&mut self, error: anyhow::Error, w: &mut Window, cx: &mut Context<Self>) {
         self.status = error.to_string();
+        // Visual checks run in a hidden window, including negative paths.
+        #[cfg(feature = "visual-tests")]
+        if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--native-check")) {
+            eprintln!("Folio GPUI error: {error:#}");
+            cx.notify();
+            return;
+        }
         drop(w.prompt(
             PromptLevel::Warning,
             "작업을 마치지 못했습니다.",
@@ -265,11 +316,22 @@ impl Portable {
     }
 
     fn add(&mut self, doc: Document, w: &mut Window, cx: &mut Context<Self>) -> Result<()> {
+        self.add_document(doc, false, w, cx)
+    }
+
+    fn add_document(
+        &mut self,
+        doc: Document,
+        replace: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
         if let Some(path) = doc.source_path() {
-            if self.select_open_file(path, w, cx) {
+            if !replace && self.select_open_file(path, w, cx) {
                 return Ok(());
             }
-            if doc.fields.is_empty()
+            if !replace
+                && doc.fields.is_empty()
                 && let Some(id) = engines::for_path(path)
             {
                 return self.mount(id, Source::File(path.to_owned()), false, w, cx);
@@ -288,12 +350,11 @@ impl Portable {
                 }
                 this.refresh(w, cx);
             });
-        self.tabs.push(Tab {
+        let tab = Tab {
             content: Content::Document(editor, recovery::Draft::new(cx)),
             _subscription: subscription,
-        });
-        self.number += 1;
-        self.switch(Some(self.tabs.len() - 1), w, cx);
+        };
+        self.show_tab(tab, replace, w, cx);
         #[cfg(target_os = "macos")]
         if let Some(details) = warnings {
             drop(w.prompt(
@@ -331,6 +392,11 @@ impl Portable {
             content: Content::Studio(pane),
             _subscription: subscription,
         };
+        self.show_tab(tab, replace, w, cx);
+        Ok(())
+    }
+
+    fn show_tab(&mut self, tab: Tab, replace: bool, w: &mut Window, cx: &mut Context<Self>) {
         let index = if let Some(i) = self.active.filter(|_| replace) {
             std::mem::replace(&mut self.tabs[i], tab).clear(cx);
             i
@@ -340,7 +406,6 @@ impl Portable {
         };
         self.number += 1;
         self.switch(Some(index), w, cx);
-        Ok(())
     }
 
     fn on_pane(
@@ -514,7 +579,9 @@ impl Portable {
         }
         match action {
             Action::New(kind) => self.run(Command::New(kind), w, cx),
-            Action::Open => self.pick(w, cx),
+            Action::Open => self.pick(false, w, cx),
+            Action::SimpleOpen => self.pick(true, w, cx),
+            Action::SearchRecent => self.run(Command::Recent, w, cx),
             Action::Recover(i) => {
                 let Some(draft) = self.history.drafts.get(i) else {
                     return;
@@ -575,8 +642,8 @@ impl Portable {
             }
             Action::Forget(i) => self.history.forget(i),
             Action::Clear => self.history.clear(),
-            Action::Tool("templates") => self.show_chooser(true, w, cx),
-            Action::Tool("chooser") => self.show_chooser(false, w, cx),
+            Action::Tool("templates") => self.show_chooser(chooser::List::Templates, w, cx),
+            Action::Tool("chooser") => self.show_chooser(chooser::List::Tools, w, cx),
             Action::Tool(id) => {
                 if let Err(e) = self.mount(id, Source::New, false, w, cx) {
                     self.issue(e, w, cx);
@@ -586,7 +653,7 @@ impl Portable {
         cx.notify();
     }
 
-    fn pick(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    fn pick(&mut self, simple: bool, w: &mut Window, cx: &mut Context<Self>) {
         let answer = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -599,7 +666,7 @@ impl Portable {
             let _ = this.update_in(cx, |this, w, cx| {
                 this.busy = false;
                 match selected {
-                    Ok(Ok(Some(paths))) => this.load(paths, w, cx),
+                    Ok(Ok(Some(paths))) => this.load_as(paths, simple, w, cx),
                     Ok(Err(e)) => this.issue(e, w, cx),
                     _ => cx.notify(),
                 }
@@ -610,7 +677,7 @@ impl Portable {
     }
 
     fn drain_files(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if !self.busy && !self.queued.is_empty() {
+        if !self.busy && self.print_view.is_none() && !self.queued.is_empty() {
             let files = std::mem::take(&mut self.queued);
             self.load(files, w, cx);
         }
@@ -618,6 +685,7 @@ impl Portable {
 
     fn dropped(&mut self, paths: Vec<PathBuf>, w: &mut Window, cx: &mut Context<Self>) {
         if !self.busy
+            && self.print_view.is_none()
             && let Some(pane) = self.pane()
             && pane.read(cx).accepts_drop(&paths, w)
         {
@@ -631,11 +699,21 @@ impl Portable {
     }
 
     pub(crate) fn load(&mut self, paths: Vec<PathBuf>, w: &mut Window, cx: &mut Context<Self>) {
+        self.load_as(paths, false, w, cx)
+    }
+
+    fn load_as(
+        &mut self,
+        paths: Vec<PathBuf>,
+        simple: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         const OPENING: &str = "문서를 여는 중…";
         if paths.is_empty() {
             return;
         }
-        if self.busy {
+        if self.busy || self.print_view.is_some() {
             self.queued.extend(paths);
             return;
         }
@@ -685,8 +763,11 @@ impl Portable {
                     }
                     continue;
                 }
-                if legacy.is_none() && !matches!(Kind::from_path(&path),Ok(kind) if kind!=Kind::Pdf)
-                {
+                // Layout editors own normal Office opens. Explicit quick editing
+                // keeps the original package and only patches text or cells.
+                let fields = Kind::from_path(&path)
+                    .is_ok_and(|kind| kind.plain() || (simple && kind != Kind::Pdf));
+                if legacy.is_none() && !fields {
                     if this
                         .update_in(cx, |desk, w, cx| {
                             let result = engines::for_path(&path)
@@ -848,7 +929,11 @@ impl Portable {
             pane.update(cx, |p, cx| p.commit(w, cx));
         }
         if after == After::Quit {
-            if let Some(i) = self.tabs.iter().position(|t| t.dirty(cx) || t.pending(cx)) {
+            if let Some(i) = self
+                .tabs
+                .iter()
+                .position(|t| t.dirty(cx) || t.pending(cx) || t.export_warning(cx).is_some())
+            {
                 self.switch(Some(i), w, cx);
             } else {
                 self.queued.clear();
@@ -897,7 +982,9 @@ impl Portable {
     }
 
     fn finish(&mut self, after: After, w: &mut Window, cx: &mut Context<Self>) {
-        if after == After::FullEditor {
+        if after == After::SimpleEditor {
+            self.open_simple(w, cx);
+        } else if after == After::FullEditor {
             if let Some(path) = self
                 .current()
                 .and_then(|e| e.read(cx).buffer.doc.path.clone())
@@ -906,9 +993,42 @@ impl Portable {
             {
                 self.issue(e, w, cx);
             }
-        } else if matches!(after, After::Close | After::Quit)
-            && let Some(i) = self.active.take()
-        {
+        } else if matches!(after, After::Close | After::Quit) {
+            if let Some(i) = self.active
+                && let Some(message) = self.tabs[i].export_warning(cx)
+            {
+                let answer = w.prompt(
+                    PromptLevel::Warning,
+                    "변환 결과를 버리고 닫을까요?",
+                    Some(message),
+                    &[
+                        gpui::PromptButton::cancel("작업으로 돌아가기"),
+                        gpui::PromptButton::new("결과 버리고 닫기"),
+                    ],
+                    cx,
+                );
+                self.busy = true;
+                cx.spawn_in(w, async move |this, cx| {
+                    let discard = matches!(answer.await, Ok(1));
+                    let _ = this.update_in(cx, |this, w, cx| {
+                        this.busy = false;
+                        if discard && this.active == Some(i) {
+                            this.remove_active(after, w, cx);
+                        } else {
+                            this.switch(this.active, w, cx);
+                        }
+                        this.drain_files(w, cx);
+                    });
+                })
+                .detach();
+                return;
+            }
+            self.remove_active(after, w, cx);
+        }
+    }
+
+    fn remove_active(&mut self, after: After, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(i) = self.active.take() {
             self.tabs.remove(i).clear(cx);
             let index = self.tabs.len().checked_sub(1).map(|last| i.min(last));
             self.switch(index, w, cx);
@@ -918,11 +1038,98 @@ impl Portable {
         }
     }
 
+    fn send_to(&mut self, target: CopyTo, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(pane) = self.pane().cloned() else {
+            return;
+        };
+        let (send, recv) = async_channel::bounded(1);
+        pane.update(cx, |p, cx| p.commit(w, cx));
+        if pane
+            .read(cx)
+            .send
+            .send(Request::Copy(target, send))
+            .is_err()
+        {
+            return;
+        }
+        self.busy = true;
+        self.status = "사본을 준비하는 중…".into();
+        cx.notify();
+        cx.spawn_in(w, async move |desk, cx| {
+            let copy = recv
+                .recv()
+                .await
+                .context("사본을 만들 수 없습니다.")
+                .and_then(|r| r);
+            let _ = desk.update_in(cx, |desk, w, cx| {
+                desk.busy = false;
+                desk.status.clear();
+                if let Err(e) = copy
+                    .and_then(|file| desk.mount(target.editor(), Source::Copy(file), false, w, cx))
+                {
+                    desk.issue(e, w, cx);
+                }
+                desk.drain_files(w, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn open_simple(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(pane) = self.pane().cloned() else {
+            return;
+        };
+        let Some(kind) = pane.read(cx).simple_kind() else {
+            return;
+        };
+        let path = pane.read(cx).simple_source().map(Path::to_owned);
+        let number = self.number;
+        self.busy = true;
+        self.status = "간편 편집 준비 중…".into();
+        cx.notify();
+        cx.spawn_in(w, async move |desk, cx| {
+            let doc = cx
+                .background_spawn(async move {
+                    std::panic::catch_unwind(|| match path {
+                        Some(file) => Document::open(&file),
+                        None => Document::blank(kind, number),
+                    })
+                    .map_err(|_| anyhow!("문서 형식을 확인하세요."))?
+                })
+                .await;
+            let _ = desk.update_in(cx, |desk, w, cx| {
+                desk.busy = false;
+                desk.status.clear();
+                // Keep the worker and any new edits intact until the replacement
+                // has actually opened. Never lose an edit during async decoding.
+                let result = doc.and_then(|doc| {
+                    ensure!(
+                        desk.pane() == Some(&pane)
+                            && !pane.read(cx).pending()
+                            && !pane.read(cx).dirty,
+                        "준비 중 원본이 변경되었습니다. 저장 후 다시 시도하세요."
+                    );
+                    desk.add_document(doc, true, w, cx)
+                });
+                if let Err(e) = result {
+                    desk.issue(e, w, cx);
+                }
+                desk.drain_files(w, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn show_find(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let Some(editor) = self.current().cloned() else {
             return;
         };
         editor.update(cx, |e, cx| e.commit_composition(w, cx));
+        if editor.read(cx).reading {
+            editor.update(cx, |e, cx| e.set_markdown_view(MarkdownView::Split, cx));
+        }
         let selected = {
             let b = &editor.read(cx).buffer;
             let range = b.selection.range();
@@ -930,7 +1137,10 @@ impl Portable {
         };
         if self.query.is_none() {
             match Document::blank(Kind::Text, 0) {
-                Ok(doc) => self.query = Some(cx.new(|cx| Editor::search_field(doc, cx))),
+                Ok(doc) => {
+                    self.query = Some(cx.new(|cx| Editor::search_field(doc.clone(), cx)));
+                    self.replacement = Some(cx.new(|cx| Editor::search_field(doc, cx)));
+                }
                 Err(e) => self.issue(e, w, cx),
             }
         }
@@ -942,6 +1152,15 @@ impl Portable {
     }
 
     fn run(&mut self, op: Command, w: &mut Window, cx: &mut Context<Self>) {
+        if self.print_view.is_some() {
+            if matches!(op, Command::Close(_) | Command::Quit) {
+                self.close_preview(w, cx);
+            }
+            return;
+        }
+        if self.menu.take().is_some() {
+            cx.notify();
+        }
         if self.busy {
             // The file may already be on disk while the UI is still handling
             // its save. Honor the latest tab request when that save succeeds.
@@ -951,6 +1170,7 @@ impl Portable {
                     op,
                     Command::Quit
                         | Command::New(_)
+                        | Command::NewTool(_)
                         | Command::Home
                         | Command::Tab(_)
                         | Command::Close(_)
@@ -961,7 +1181,32 @@ impl Portable {
             return;
         }
         match op {
-            Command::Open => self.pick(w, cx),
+            Command::Open => self.pick(false, w, cx),
+            Command::Recent => self.show_chooser(chooser::List::Recent, w, cx),
+            Command::SimpleOpen => self.pick(true, w, cx),
+            Command::Print => self.print(false, w, cx),
+            Command::PrintPreview => self.print(true, w, cx),
+            Command::Clipboard(key) => {
+                let e = KeyDownEvent {
+                    keystroke: gpui::Keystroke::parse(key).unwrap(),
+                    is_held: false,
+                    prefer_character_input: false,
+                };
+                if let Some(pane) = self.pane() {
+                    pane.update(cx, |pane, cx| pane.key(&e, w, cx));
+                } else if let Some(editor) = self.current() {
+                    editor.update(cx, |input, cx| {
+                        input.commit_composition(w, cx);
+                        if input.reading {
+                            input.set_markdown_view(MarkdownView::Split, cx);
+                        }
+                        w.focus(&input.focus, cx);
+                        input.key(&e, w, cx)
+                    });
+                }
+            }
+            Command::NewTool(id) => self.home_action(Action::Tool(id), w, cx),
+            Command::SendTo(target) => self.send_to(target, w, cx),
             Command::New(kind) => {
                 let doc = Document::blank(kind, self.number);
                 if let Err(e) = doc.and_then(|doc| self.add(doc, w, cx)) {
@@ -990,14 +1235,47 @@ impl Portable {
                     cx.notify();
                 }
             }
+            Command::Replace(all) => {
+                if let (Some(query), Some(replacement), Some(editor)) =
+                    (&self.query, &self.replacement, self.current())
+                {
+                    for input in [query, replacement] {
+                        input.update(cx, |e, cx| e.commit_composition(w, cx));
+                    }
+                    let needle = query.read(cx).buffer.doc.fields[0].value.clone();
+                    let to = replacement.read(cx).buffer.doc.fields[0].value.clone();
+                    self.status = if needle.is_empty() {
+                        "찾을 내용을 입력하세요.".into()
+                    } else {
+                        match editor.update(cx, |e, cx| e.replace_matches(&needle, &to, all, w, cx))
+                        {
+                            Ok(0) => "바꿀 항목이 없습니다.".into(),
+                            Ok(n) => format!("{n}개 바꿨습니다."),
+                            Err(e) => e.to_string(),
+                        }
+                    };
+                    cx.notify();
+                }
+            }
             Command::HideFind => {
                 self.query = None;
+                self.replacement = None;
                 self.status.clear();
                 if let Some(editor) = self.current() {
                     let focus = editor.read(cx).focus.clone();
                     w.focus(&focus, cx);
                 }
                 cx.notify();
+            }
+            Command::Markdown(mode) => {
+                if let Some(editor) = self.current() {
+                    editor.update(cx, |e, cx| {
+                        e.commit_composition(w, cx);
+                        e.set_markdown_view(mode, cx);
+                        w.focus(&e.focus, cx);
+                    });
+                    cx.notify();
+                }
             }
             Command::Preview => {
                 if let Some(editor) = self.current() {
@@ -1044,6 +1322,20 @@ impl Portable {
                     editor.update(cx, |e, cx| e.zoom(delta, cx));
                 }
             }
+            Command::SimpleEditor => {
+                let Some(pane) = self.pane().cloned() else {
+                    return;
+                };
+                if !pane.read(cx).has_simple_editor() {
+                    return;
+                }
+                pane.update(cx, |p, cx| p.commit(w, cx));
+                if pane.read(cx).dirty || pane.read(cx).pending() {
+                    self.save(false, After::SimpleEditor, false, w, cx)
+                } else {
+                    self.open_simple(w, cx)
+                }
+            }
             Command::FullEditor => {
                 if let Some(editor) = self.current() {
                     let doc = &editor.read(cx).buffer.doc;
@@ -1060,16 +1352,24 @@ impl Portable {
     fn key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let key = &event.keystroke;
         let m = key.modifiers;
-        if self.handle_chooser(event, w, cx) {
-            return;
-        }
-        if event.prefer_character_input || m.alt {
+        if event.prefer_character_input || (m.alt && key.key != "o") {
             return;
         }
         if let Some(query) = &self.query
             && query.read(cx).buffer.marked.is_none()
+            && let Some(to) = &self.replacement
+            && to.read(cx).buffer.marked.is_none()
         {
+            let in_find = query.read(cx).focus.is_focused(w);
+            let in_replace = to.read(cx).focus.is_focused(w);
+            if key.key == "tab" && (in_find || in_replace) && !m.control && !m.secondary(cx) {
+                let target = if in_find { to } else { query };
+                target.update(cx, |e, cx| e.focus_query(None, w, cx));
+                cx.stop_propagation();
+                return;
+            }
             let op = match key.key.as_str() {
+                "enter" if in_replace => Some(Command::Replace(m.control || m.secondary(cx))),
                 "escape" => Some(Command::HideFind),
                 "f3" => Some(Command::FindNext(!m.shift)),
                 "enter" if query.read(cx).focus.is_focused(w) => Some(Command::FindNext(!m.shift)),
@@ -1086,20 +1386,25 @@ impl Portable {
         }
         let op = match key.key.as_str() {
             "p" if m.shift => {
-                self.show_chooser(false, w, cx);
+                self.show_chooser(chooser::List::Tools, w, cx);
                 cx.stop_propagation();
                 return;
             }
-            #[cfg(target_os = "macos")]
-            "p" => {
-                self.print(w, cx);
-                cx.stop_propagation();
-                return;
-            }
+            "p" => Command::Print,
             "h" if m.shift => Command::Home,
             "n" => Command::New(Kind::Text),
             "t" => Command::New(Kind::Markdown),
+            "k" if self.pane().is_some() => {
+                self.pane()
+                    .unwrap()
+                    .update(cx, |p, cx| p.toggle_commands(w, cx));
+                cx.stop_propagation();
+                return;
+            }
+            "o" if m.shift => Command::Recent,
+            "o" if m.alt => Command::SimpleOpen,
             "o" => Command::Open,
+            "f" if self.active.is_none() && self.chooser.is_none() => Command::Recent,
             "f" => Command::Find,
             "g" if self.query.is_some() => Command::FindNext(!m.shift),
             "s" => Command::Save(m.shift),
@@ -1173,6 +1478,8 @@ impl Render for Portable {
         let mut root = div()
             .map(|root| fonts::apply(root, cx))
             .id("folio")
+            .relative()
+            .capture_key_down(cx.listener(Self::menu_keydown))
             .key_context("Folio")
             .track_focus(&self.focus)
             .flex()
@@ -1184,6 +1491,9 @@ impl Render for Portable {
             .line_height(px(20.))
             .on_key_down(cx.listener(Self::key))
             .map(|root| crate::drop_files::listen(root, w, cx, Self::dropped));
+        if let Some(view) = &self.print_view {
+            return root.child(view.render(w, &self.status, cx));
+        }
         if !self.tabs.is_empty() {
             let mut strip = div()
                 .id("tabs")
@@ -1210,6 +1520,9 @@ impl Render for Portable {
                         })
                         .child(
                             button(("tab", i), Command::Tab(i), cx)
+                                .gap(px(5.))
+                                .tooltip(icons::hint(title.clone()))
+                                .child(tab.icon(cx))
                                 .when(tab.dirty(cx), |tab| {
                                     // A leading symbol can select a symbol font
                                     // for the entire Korean filename in DirectWrite.
@@ -1223,7 +1536,12 @@ impl Render for Portable {
                                 })
                                 .child(div().truncate().max_w(px(200.)).child(title)),
                         )
-                        .child(button(("close", i), Command::Close(i), cx).child("×")),
+                        .child(
+                            button(("close", i), Command::Close(i), cx)
+                                .px(px(5.))
+                                .tooltip(icons::hint("탭 닫기"))
+                                .child(icons::app("close", 14.)),
+                        ),
                 );
             }
             root = root.child(
@@ -1239,107 +1557,50 @@ impl Render for Portable {
                     .border_color(rgb(0xb6c9e4))
                     .child(
                         button("home-tab", Command::Home, cx)
+                            .gap(px(5.))
+                            .child(icons::app("home", 18.))
+                            .tooltip(icons::hint("시작 화면"))
                             .font_weight(FontWeight::BOLD)
                             .child("Folio"),
                     )
                     .child(strip)
                     .child(
                         button("new-tab", Command::New(Kind::Markdown), cx)
-                            .text_size(px(19.))
-                            .child("+"),
+                            .tooltip(icons::hint("새 Markdown 문서"))
+                            .child(icons::app("new-tab", 16.)),
                     ),
             );
         }
+        if self.active.is_some() {
+            root = root.child(self.menu_bar(cx));
+        }
         if let Some(pane) = self.pane() {
-            root = root.child(pane.clone());
+            root = root.child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .min_w_0()
+                    .child(pane.clone())
+                    .when(self.writing.is_some(), |d| d.child(self.writing_panel(cx))),
+            );
         } else if let Some(chooser) = &self.chooser {
-            root = root.child(chooser.render(cx));
+            root = root.child(chooser.render(&self.history, cx));
         } else if let Some(editor) = self.current() {
             let e = editor.read(cx);
-            let kind = e.buffer.doc.kind;
-            let toolbar = div()
-                .id("toolbar")
-                .flex()
-                .flex_none()
-                .overflow_x_scroll()
-                .items_center()
-                .h(px(38.))
-                .px(px(5.))
-                .gap(px(2.))
-                .border_b_1()
-                .border_color(rgb(0xb6c9e4))
-                .child(button("open", Command::Open, cx).child("열기…"))
-                .child(button("save", Command::Save(false), cx).child("저장"))
-                .child(button("save-as", Command::Save(true), cx).child("다른 이름으로…"))
-                .child(button("undo", Command::History(false), cx).child("실행 취소"))
-                .child(button("redo", Command::History(true), cx).child("다시 실행"))
-                .child(button("find", Command::Find, cx).child("찾기"))
-                .when(kind == Kind::Markdown, |b| {
-                    b.child(
-                        button("preview", Command::Preview, cx).child(if e.preview.is_some() {
-                            "미리 보기 닫기"
-                        } else {
-                            "미리 보기"
-                        }),
-                    )
-                    .child(
-                        button("bold", Command::Format("**"), cx)
-                            .font_weight(FontWeight::BOLD)
-                            .child("굵게"),
-                    )
-                    .child(
-                        button("italic", Command::Format("*"), cx)
-                            .italic()
-                            .child("기울임"),
-                    )
-                    .child(button("table", Command::Format("|"), cx).child("표 삽입"))
-                })
-                .when(matches!(kind, Kind::Hwp | Kind::Hwpx), |b| {
-                    b.child(button("export-pdf", Command::Pdf, cx).child("PDF로 저장…"))
-                })
-                .when(
-                    matches!(kind, Kind::Word | Kind::Sheet | Kind::Slides),
-                    |b| {
-                        b.child(
-                            button("layout", Command::FullEditor, cx).child("페이지 · 서식 편집기"),
-                        )
-                    },
-                )
-                .child(div().flex_1())
-                .child(button("smaller", Command::Zoom(-1), cx).child("−"))
-                .child(button("reset-zoom", Command::Zoom(0), cx).child(format!("{}%", e.zoom)))
-                .child(button("larger", Command::Zoom(1), cx).child("+"));
-            root = root.child(toolbar);
-            if let Some(query) = &self.query {
-                root = root.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .flex_none()
-                        .h(px(43.))
-                        .px(px(10.))
-                        .bg(rgb(0xeaf1fc))
-                        .border_b_1()
-                        .border_color(rgb(0xb6c9e4))
-                        .child("찾기")
-                        .child(
-                            div()
-                                .flex()
-                                .flex_1()
-                                .min_w_0()
-                                .max_w(px(480.))
-                                .h(px(37.))
-                                .border_1()
-                                .border_color(rgb(0x7996b9))
-                                .child(query.clone()),
-                        )
-                        .child(button("find-previous", Command::FindNext(false), cx).child("이전"))
-                        .child(button("find-next", Command::FindNext(true), cx).child("다음"))
-                        .child(button("hide-find", Command::HideFind, cx).child("닫기")),
-                );
+            root = root.child(toolbar::document(e, width, cx));
+            if let (Some(query), Some(replacement)) = (&self.query, &self.replacement) {
+                root = root.child(toolbar::find(query, replacement, width, cx));
             }
-            root = root.child(editor.clone());
+            root = root.child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .min_w_0()
+                    .child(editor.clone())
+                    .when(self.writing.is_some(), |d| d.child(self.writing_panel(cx))),
+            );
         } else {
             root = root.child(home::render(&self.history, width, cx, Self::home_action));
         }
@@ -1364,7 +1625,7 @@ impl Render for Portable {
                     .child(div().truncate().child(self.status.clone())),
             );
         }
-        root
+        root.children(self.menu_overlay(width, cx))
     }
 }
 

@@ -67,9 +67,15 @@ impl Model for Fig {
     fn tools(&self) -> &'static [(&'static str, &'static str)] {
         &[
             ("frame", "프레임"),
+            ("section", "섹션"),
             ("rect", "사각형"),
             ("ellipse", "타원"),
             ("line", "선"),
+            ("arrow", "화살표"),
+            ("pline", "폴리선"),
+            ("pencil", "연필"),
+            ("polygon", "다각형"),
+            ("star", "별"),
             ("text", "텍스트"),
         ]
     }
@@ -160,34 +166,68 @@ impl Model for Fig {
         let [dx, dy] = a.delta();
         let ids = self.session.selection();
         let rev = self.session.ds()?.revision;
+        let mut props = json!({"stroke":if a.weight==0.{"none"}else{a.stroke.as_str()},"strokeWeight":a.weight});
+        if !matches!(cmd, "line" | "arrow" | "pline.finish" | "pencil") {
+            props["fill"] = json!(a.fill);
+        }
         let (id, args) = match cmd {
+            "section" => (
+                "node.create",
+                json!({"type":"section","x":x,"y":y,"width":width,"height":height,"name":"섹션"}),
+            ),
             "frame" => (
                 "frame.create",
                 json!({"x":x,"y":y,"width":width,"height":height,"name":"프레임"}),
             ),
-            "rect" | "ellipse" => (
-                if cmd == "rect" {
-                    "shape.rectangle"
-                } else {
-                    "shape.ellipse"
+            "rect" | "ellipse" | "star" | "polygon" => (
+                match cmd {
+                    "rect" => "shape.rectangle",
+                    "star" => "shape.star",
+                    "polygon" => "shape.polygon",
+                    _ => "shape.ellipse",
                 },
                 json!({"x":x,"y":y,"width":width,"height":height}),
             ),
-            "line" => (
-                "shape.line",
-                json!({"x":a.start[0],"y":a.start[1],"width":a.length(),"rotation":dy.atan2(dx).to_degrees()}),
+            "pencil" => (
+                "vector.create",
+                json!({"path":a.ink()?.to_svg(),"closed":false,"props":{"fills":[],"strokeCap":"round","strokeJoin":"round"}}),
+            ),
+            "pline.finish" | "pline.close" => (
+                "vector.create",
+                json!({"points":a.vertices,"closed":cmd=="pline.close"}),
+            ),
+            "line" | "arrow" => (
+                if cmd == "arrow" {
+                    "shape.arrow"
+                } else {
+                    "shape.line"
+                },
+                json!({"x":a.start[0]+(dx-a.length())*0.5,"y":a.start[1]+dy*0.5,"width":a.length(),"props":{"rotation":-dy.atan2(dx).to_degrees()}}),
             ),
             "text" => (
                 "text.create",
-                json!({"x":a.start[0],"y":a.start[1],"text":a.text,"fontSize":a.size}),
+                json!({"x":a.start[0],"y":a.start[1],"text":a.text,"props":{"fontSize":a.size,"fill":a.fill}}),
             ),
+            "text.edit" => ("text.set", json!({"ids":ids,"text":a.detail})),
+            "text.size" => (
+                "node.set",
+                json!({"ids":ids,"props":{"fontSize":positive(&a.detail)?}}),
+            ),
+            "gap" | "padding" => (
+                "node.set",
+                json!({"ids":ids,"props":{(cmd):value(&a.detail)?}}),
+            ),
+            "bool.union" | "bool.subtract" | "bool.intersect" | "arrange.tidy" => {
+                (cmd, json!({"ids":ids}))
+            }
+            _ if cmd.starts_with("align.") => (cmd, json!({"ids":ids})),
             "move" => ("transform.move", json!({"ids":ids,"dx":dx,"dy":dy})),
             "rotate" => ("transform.rotate", json!({"ids":ids,"degrees":a.angle})),
             "width" | "height" => (
                 "transform.resize",
                 json!({"ids":ids,(cmd):value(&a.detail)?}),
             ),
-            "style" => ("fill.set", json!({"ids":ids,"color":a.fill})),
+            "style" => ("node.set", json!({"ids":ids,"props":props})),
             "rename" => ("node.set", json!({"ids":ids,"props":{"name":a.detail}})),
             "corner" => (
                 "node.set",
@@ -207,12 +247,16 @@ impl Model for Fig {
         };
         self.session.grouped("디자인 편집", |s| {
             let result = s.execute(id, &args)?;
-            if matches!(cmd, "rect" | "ellipse" | "text" | "frame" | "line")
+            if (id.starts_with("shape.")
+                || matches!(
+                    id,
+                    "vector.create" | "text.create" | "frame.create" | "node.create"
+                ))
                 && let Some(node) = result["id"].as_u64()
             {
                 s.set_selection(vec![NodeId(node)]);
-                if !matches!(cmd, "frame" | "line") {
-                    s.execute("fill.set", &json!({"ids":[node],"color":a.fill}))?;
+                if !matches!(cmd, "frame" | "section" | "text") {
+                    s.execute("node.set", &json!({"ids":[node],"props":props}))?;
                 }
             }
             Ok(())
@@ -244,6 +288,20 @@ impl Model for Fig {
                 Control::section("레이어"),
                 Control::field("rename", "이름", &node.name),
             ]);
+            if ds.selection.len() == 1
+                && let Some(t) = node.kind.text()
+            {
+                out.extend([
+                    Control::field("text.edit", "문자 변경", &t.characters),
+                    Control::field("text.size", "글자 크기", t.style.font_size),
+                ]);
+            }
+            if let Some(layout) = &node.layout {
+                out.extend([
+                    Control::field("gap", "간격", layout.gap),
+                    Control::field("padding", "전체 여백", layout.padding[0]),
+                ]);
+            }
             if let Some(b) = ds.doc.world_bounds(*id) {
                 out.extend([
                     Control::field("width", "폭", format!("{:.1}", b.width())),
@@ -252,8 +310,7 @@ impl Model for Fig {
             }
             out.extend([
                 Control::field("corner", "모서리", "0"),
-                Control::button("arrange.front", "맨 앞으로"),
-                Control::button("arrange.back", "맨 뒤로"),
+                Control::button("arrange.tidy", "간격 정리"),
                 Control::button("object.group", "그룹으로 묶기"),
                 Control::button("object.ungroup", "그룹 해제"),
                 Control::button("component.create", "컴포넌트 만들기"),
