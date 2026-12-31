@@ -184,6 +184,14 @@ name is free. A failed check leaves the step to the normal evaluator.
 Driven dimensions, captured poses and single-core runs keep their usual
 evaluation paths. On a native project open the worker can prepare the
 initial undo snapshots while drawing. It joins that work before replying.
+If the helper cannot enter the project's file scope, the caller retains
+the batch and prepares it inline.
+
+When GPUI asks for a partial picture, the evaluator can offer one after
+100 ms. Parallel evaluation can already have built hundreds of bodies
+at the former 400 ms mark. Taking a smaller first snapshot leaves less
+work for the preview renderer. The normal interval for later snapshots
+and the resolution of the editable model are unchanged.
 
 The worker check builds 260 solids, moves one to a component and cuts
 four holes. It checks world order, volume, the first edit, undo, redo
@@ -233,12 +241,15 @@ Shared meshes still count once. A partial history can already contain
 recomputed entries that have been charged, so it keeps updating this
 accounting one state at a time.
 
-During the first evaluation the [undo cache](share-states.patch) can
-share a detached body with the preceding retained state. This requires
-the same body data in the same slot and successful resolution of its
-names. A changed body, a different position or an unresolved name takes
-the usual path. A feature's lineage marker stays on its own step. The
-optimization ends when the private batch is published.
+During the first evaluation, adjacent [undo snapshots](cold-open.patch)
+can share a body if it has the same data in the same slot and both its
+cut and section caches are separate from the live body. Only successful
+name resolution can be reused. Unresolved references keep their ancestors
+and are retried on every snapshot. A feature's lineage marker stays on
+its own step. The optimization ends when the private batch is published.
+The ancestry and kernel bookkeeping tables use the display cache's
+address hasher for internal object identities. Document names and file
+digests keep their original hashing rules.
 
 When a normal model cache exceeds its byte budget, Folio tries to
 store repeated, ordered lists of feature outputs once before discarding
@@ -273,8 +284,10 @@ design snapshots skip the mass and bounds calculations used by imports.
 
 On a normal tab close GPUI allows one worker up to 45 seconds to finish
 its [optional writes](reopen.patch) in the background. The next tab can
-claim that process once if the project and worker paths match. The
-worker verifies length, timestamp and SHA-256 against the original open
+claim that process once if the project and worker paths match. Even if
+writing has already finished, the closing thread allows one 120 ms poll
+interval for the next tab to claim an eligible model. It holds no lock
+while waiting. The worker verifies length, timestamp and SHA-256 against the original open
 before returning the model. An edit, preview or other command after
 opening ends this option. Other tabs opening the same file can wait for
 the write on their loading thread. Cancelling an open still terminates

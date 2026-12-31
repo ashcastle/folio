@@ -93,7 +93,114 @@ diff --git a/crates/doc/src/eval.rs b/crates/doc/src/eval.rs
                  && let Some(old) = before.bodies.get(i)
                  && Arc::ptr_eq(&b.data, &old.data)
                  && old.bytes > 0
-@@ -4529,7 +4570,79 @@
+@@ -4134,7 +4175,7 @@
+     /// Register the distinct display units retained by an admitted value.
+     fn hold_display(&mut self, key: u64, display: &[placed_mesh::DisplayUnit]) -> Vec<usize> {
+         // The copies of a pattern share their definition's unit: the value holds it once.
+-        let mut seen = Addresses::default();
++        let mut seen = Addresses::with_capacity_and_hasher(display.len().min(4096), Default::default());
+         display
+             .iter()
+             .filter(|unit| seen.insert(unit.id()))
+@@ -4388,23 +4429,29 @@
+         let mut detached = (**state).clone();
+         for (index, b) in detached.bodies.iter_mut().enumerate() {
+             let keep_made = b.names.origin.as_ref().is_some_and(|o| o.feature.shell_piece_order);
+-            // A write to any field other than made detaches ModelBodyData.
+-            // Only reuse the result of a successful name resolution. These
+-            // private snapshots have not been queried for cuts or sections.
+-            if let Some((source, saved)) = previous
+-                && let Some(before) = source.bodies.get(index)
+-                && Arc::ptr_eq(&b.data, &before.data)
+-                && b.names.retains_ancestors()
+-                && !saved.bodies[index].names.retains_ancestors()
+-            {
+-                b.data = saved.bodies[index].data.clone();
+-                if !keep_made {
+-                    b.made = crate::lineage::Made::Before;
+-                }
+-                continue;
+-            }
+-            b.cuts = Arc::default();
+-            b.sections = Arc::default();
++            // Never share the live body's cut or section caches. An
++            // adjacent private copy with the same input can supply the
++            // already separated cells. Each step still owns its own made.
++            let reusable = previous.and_then(|(source, saved)| {
++                let old = source.bodies.get(index)?;
++                let held = saved.bodies.get(index)?;
++                (Arc::ptr_eq(&b.data, &old.data) && !Arc::ptr_eq(&b.cuts, &held.cuts) && !Arc::ptr_eq(&b.sections, &held.sections)).then_some(held)
++            });
++            if let Some(held) = reusable {
++                let resolved = b.names.retains_ancestors() && !held.names.retains_ancestors();
++                b.data = held.data.clone();
++                if resolved {
++                    if !keep_made {
++                        b.made = crate::lineage::Made::Before;
++                    }
++                    continue;
++                }
++            } else {
++                b.cuts = Arc::default();
++                b.sections = Arc::default();
++            }
++            // Retry unresolved names on each snapshot, even after sharing
++            // a private cell. A later step can have populated its inputs.
+             if let Some(cell) = crate::naming::try_detach_for_cache(b) {
+                 b.names = cell;
+                 if !keep_made {
+@@ -4416,6 +4463,50 @@
+     } else {
+         state.clone()
+     }
++}
++
++#[cfg(test)]
++#[test]
++fn folio_unresolved_copy_separates_live_query_storage_and_preserves_lineage() {
++    let mut doc = Document::new("Undetachable");
++    doc.add_feature(
++        FeatureKind::Box {
++            corner: ["0".into(), "0".into(), "0".into()],
++            length: "20".into(),
++            width: "10".into(),
++            height: "10".into(),
++            centred: false,
++            operation: crate::Operation::NewBody,
++            turn: None,
++        },
++        None,
++    )
++    .unwrap();
++    let mut model = Model::new();
++    model.evaluate(&doc);
++    let mut state = model.state();
++    Arc::make_mut(&mut state).bodies[0].frame_member_line = Some(Arc::from("member"));
++    state.bodies[0].cuts.lock().unwrap().push(Cut { key: 1, left: None });
++    state.bodies[0].sections.lock().unwrap().push((1, None));
++    let first = detach_in_batch(&state, None);
++    assert!(first.bodies[0].names.retains_ancestors());
++    assert!(!Arc::ptr_eq(&state.bodies[0].data, &first.bodies[0].data));
++    let mut next = (*state).clone();
++    next.bodies[0].made = crate::lineage::Made::Unknown;
++    let next = Arc::new(next);
++    let held = detach_in_batch(&next, Some((&state, &first)));
++    assert!(Arc::ptr_eq(&first.bodies[0].data, &held.bodies[0].data));
++    assert!(matches!(held.bodies[0].made, crate::lineage::Made::Unknown));
++    assert!(held.bodies[0].names.retains_ancestors());
++    assert!(held.bodies[0].cuts.lock().unwrap().is_empty());
++    assert!(held.bodies[0].sections.lock().unwrap().is_empty());
++    let same = detach_in_batch(&next, Some((&state, &state)));
++    assert!(!Arc::ptr_eq(&state.bodies[0].data, &same.bodies[0].data));
++    let mut changed = (*next).clone();
++    changed.bodies[0].frame_member_line = None;
++    let ready = detach_in_batch(&Arc::new(changed), Some((&next, &held)));
++    assert!(!ready.bodies[0].names.retains_ancestors());
++    assert!(!Arc::ptr_eq(&ready.bodies[0].data, &held.bodies[0].data));
+ }
+
+ #[cfg(test)]
+@@ -4529,7 +4620,85 @@
      sequence: usize,
  }
 
@@ -146,24 +253,30 @@ diff --git a/crates/doc/src/eval.rs b/crates/doc/src/eval.rs
 +            && self.store.map.len() >= 256
 +            && let Some(send) = OPEN_UNDO.take()
 +        {
-+            let cache = Arc::clone(cache);
++            let shared = Arc::clone(cache);
 +            let carried = crate::worker_scope::capture();
 +            let progress = crate::progress::current();
 +            let rigor = kernel::rigor::rigor();
++            // A declined file scope must not lose the batch. Only hand it
++            // over once the helper is actually inside the caller's scope.
++            let (offer, take) = std::sync::mpsc::sync_channel::<Box<Self>>(0);
 +            let work = Box::new(move || {
 +                let _ = crate::worker_scope::within(&carried, || {
-+                    crate::progress::watch_nested(progress, || kernel::with_rigor(rigor, || self.publish(&cache)));
++                    let Ok(batch) = take.recv() else { return };
++                    crate::progress::watch_nested(progress, || kernel::with_rigor(rigor, || batch.publish(&shared)));
++                    // The session may have accounted for its live meshes during
++                    // publication. Charge any display units admitted since then.
++                    if let Ok(mut cache) = shared.lock()
++                        && let Some(held) = cache.display_held.take()
++                    {
++                        cache.charge_display(held, Vec::new());
++                    }
 +                });
-+                // The session may have accounted for its live meshes during
-+                // publication. Charge any display units admitted since then.
-+                if let Ok(mut cache) = cache.lock()
-+                    && let Some(held) = cache.display_held.take()
-+                {
-+                    cache.charge_display(held, Vec::new());
-+                }
 +            });
-+            if let Err(unsent) = send.send(work) {
-+                (unsent.0)();
++            if send.send(work).is_err() {
++                self.publish(cache);
++            } else if let Err(unsent) = offer.send(self) {
++                unsent.0.publish(cache);
 +            }
 +        } else {
 +            self.publish(cache);
@@ -173,7 +286,36 @@ diff --git a/crates/doc/src/eval.rs b/crates/doc/src/eval.rs
      fn new(budget: usize) -> Self {
          Self { store: Store::new(budget), sequence: 0 }
      }
-@@ -11867,14 +11980,14 @@
+@@ -4896,7 +5065,7 @@
+     /// The display units of every body this state holds: what a kept copy charged for the whole
+     /// state ([`ModelState::retained_bytes`]) pays for.
+     fn display_units(&self) -> Vec<placed_mesh::DisplayUnit> {
+-        let mut units = Vec::new();
++        let mut units = Vec::with_capacity(self.bodies.len());
+         for b in self.bodies.iter() {
+             b.display_units(&mut units);
+         }
+@@ -8362,6 +8531,7 @@
+ }
+
+ impl EvalKey {
++    #[cfg(test)]
+     #[allow(clippy::too_many_arguments)]
+     fn new(
+         doc: &Document,
+@@ -8378,9 +8548,9 @@
+         Self::with_components(doc, vals, f, fp, ctx, shared, st, steps, constructions, components, &FeatureComponents::new(doc))
+     }
+
+-    /// [`EvalKey::new`] with the pass's [`FeatureComponents`], built once rather than for each
++    /// Build a key with the pass's [`FeatureComponents`], built once rather than for each
+     /// feature. A key of another document than the set's (the capture stepper's copy of the
+-    /// design) maps that document's timeline itself, as [`EvalKey::new`] does.
++    /// design) maps that document's timeline itself.
+     #[allow(clippy::too_many_arguments)]
+     fn with_components(
+         doc: &Document,
+@@ -11867,14 +12037,14 @@
  /// (the copy a capture position steps), it searches that document's timeline.
  pub(crate) struct FeatureComponents<'a> {
      doc: &'a Document,
@@ -191,7 +333,7 @@ diff --git a/crates/doc/src/eval.rs b/crates/doc/src/eval.rs
      }
 
      /// Hashes `doc`'s body offsets written as JSON, the bytes [`placement_digest`] has always
-@@ -13145,32 +13258,53 @@
+@@ -13145,32 +13315,53 @@
              prefetch_limit,
              watched.cancelled(),
          );
@@ -260,7 +402,7 @@ diff --git a/crates/doc/src/eval.rs b/crates/doc/src/eval.rs
          let mut poses = std::collections::HashMap::new();
          let mut component_keys = std::collections::HashMap::with_capacity(doc.features.len());
          // Pose-only features evaluated again for a pose change alone: their new bodies, which
-@@ -13743,12 +13877,33 @@
+@@ -13743,12 +13934,33 @@
                      .as_ref()
                      .filter(|_| !self.no_cache && checks.refused_at(i).is_none() && param_names(f).iter().all(|n| !perr.contains_key(n)));
                  let relative = reads.and(key.relative);
@@ -297,7 +439,7 @@ diff --git a/crates/doc/src/eval.rs b/crates/doc/src/eval.rs
                      hit_relative = true;
                  }
                  // Each feature computed is a profiler span named after its kind, with its id and
-@@ -14114,7 +14269,7 @@
+@@ -14114,7 +14326,7 @@
                          };
                          // A revolve axis origin that follows parameters names its faces from its values.
                          let named = naming_feature(vals, f);
@@ -306,7 +448,7 @@ diff --git a/crates/doc/src/eval.rs b/crates/doc/src/eval.rs
                          // Evaluated again only for what came before it (a mirror moved by a drag).
                          if let Some(old) = self.results.get(i).filter(|old| old.id == f.id) {
                              let made = old.state.bodies.iter().filter(|b| b.feature == f.id).map(|b| (b.name.as_str(), b));
-@@ -14309,7 +14464,7 @@
+@@ -14309,7 +14521,7 @@
              }
          }
          if let Some(initial) = checks.initial.take() {
@@ -792,7 +934,7 @@ diff --git a/crates/doc/src/eval_parallel.rs b/crates/doc/src/eval_parallel.rs
      for b in &mut next.bodies {
          b.stamp_membership(doc, feature_component, envelopes.contains(&b.feature));
      }
-@@ -1124,4 +1286,182 @@
+@@ -1124,4 +1286,195 @@
          assert!(parallel.results.iter().all(|r| r.error.is_none()), "{:?}", parallel.results.iter().find(|r| r.error.is_some()));
          assert_eq!(eval_snapshot(&parallel), eval_snapshot(&sequential));
      }
@@ -974,5 +1116,110 @@ diff --git a/crates/doc/src/eval_parallel.rs b/crates/doc/src/eval_parallel.rs
 +        let mut restored = eval_snapshot(&model);
 +        restored.3 = expected.3;
 +        assert_eq!(restored, expected);
++
++        // The helper can cease to accept work even after the thread was
++        // created. The caller then publishes the entire batch inline.
++        let (send, receive) = std::sync::mpsc::sync_channel(1);
++        drop(receive);
++        super::super::OPEN_UNDO.set(Some(send));
++        let mut inline = Model::new();
++        without_parallel(|| inline.evaluate(&original));
++        assert!(super::super::OPEN_UNDO.take().is_none());
++        assert_eq!(inline.cache.lock().unwrap().states.map.len(), original.features.len());
++        let mut synchronous = eval_snapshot(&inline);
++        synchronous.3 = expected.3;
++        assert_eq!(synchronous, expected);
 +    }
 +}
+diff --git a/crates/doc/src/eval_ancestry.rs b/crates/doc/src/eval_ancestry.rs
+--- a/crates/doc/src/eval_ancestry.rs
++++ b/crates/doc/src/eval_ancestry.rs
+@@ -18,8 +18,13 @@
+ //! never changed in place (`Arc::get_mut` refuses, `Arc::make_mut` moves it out), so the set kept
+ //! for an address is always that state's.
+
++use super::{AddressHasher, Addresses, ByAddress};
+ use super::{ModelBody, ModelState};
+-use std::collections::{HashMap, HashSet};
++use std::collections::HashSet;
++
++// As for the display ledger, all keys are internal allocation addresses.
++// A state and a copy keep distinct tags even when their addresses match.
++type Visited = HashSet<(bool, usize), std::hash::BuildHasherDefault<AddressHasher>>;
+ use std::sync::{Arc, Weak};
+
+ /// Solids in one block of a set.
+@@ -122,11 +127,11 @@
+ #[derive(Default)]
+ pub(super) struct Ancestry {
+     /// Each solid's number, by [`kernel::Body::solid_id`](solidcraft_kernel::Body::solid_id).
+-    numbers: HashMap<usize, usize>,
++    numbers: ByAddress<usize>,
+     /// Each numbered solid's bytes.
+     weights: Vec<usize>,
+-    states: HashMap<usize, (Weak<ModelState>, Arc<Solids>)>,
+-    copies: HashMap<usize, (Weak<ModelBody>, Arc<Solids>)>,
++    states: ByAddress<(Weak<ModelState>, Arc<Solids>)>,
++    copies: ByAddress<(Weak<ModelBody>, Arc<Solids>)>,
+     /// Sets kept after the last time those of values gone were dropped.
+     kept_after_prune: usize,
+ }
+@@ -158,10 +163,10 @@
+         if !state.bodies.iter().any(|b| b.names.retains_ancestors()) {
+             return 0;
+         }
+-        let mut seen = HashSet::new();
++        let mut seen = Visited::default();
+         let reached: Vec<Reached> = state.bodies.iter().flat_map(Reached::of).filter(|r| seen.insert(r.address())).collect();
+         let reach = self.union_of(&reached);
+-        let own: HashSet<usize> = state.bodies.iter().map(|b| b.body.solid_id()).collect();
++        let own: Addresses = state.bodies.iter().map(|b| b.body.solid_id()).collect();
+         let mut bytes = reach.bytes;
+         for id in own {
+             if let Some(&n) = self.numbers.get(&id)
+@@ -225,7 +230,7 @@
+                 Reached::State(s) => s.bodies.iter().collect(),
+                 Reached::Copy(b) => vec![&**b],
+             };
+-            let mut seen = HashSet::new();
++            let mut seen = Visited::default();
+             let needs: Vec<Reached> = bodies.iter().flat_map(|b| Reached::of(b)).filter(|n| seen.insert(n.address())).collect();
+             if !ready {
+                 stack.push((r.clone(), true));
+diff --git a/crates/doc/src/eval_release.rs b/crates/doc/src/eval_release.rs
+--- a/crates/doc/src/eval_release.rs
++++ b/crates/doc/src/eval_release.rs
+@@ -36,10 +36,10 @@
+ pub(super) struct Noted {
+     /// The states looked at, by address. Held weakly, which keeps a state's address its own:
+     /// a state seen again is not looked at again.
+-    states: HashMap<usize, Weak<ModelState>>,
++    states: super::ByAddress<Weak<ModelState>>,
+     /// The forms of their bodies, by solid ([`kernel::Body::solid_id`]). They stay noted while
+     /// the body lives anywhere, so one that is used again after its forms went is let go again.
+-    forms: HashMap<usize, NotedForm>,
++    forms: super::ByAddress<NotedForm>,
+     /// A state was noted since forms were last let go.
+     fresh: bool,
+     /// Counted up by a noted body that keeps a form after it was let go
+diff --git a/crates/doc/src/progress.rs b/crates/doc/src/progress.rs
+--- a/crates/doc/src/progress.rs
++++ b/crates/doc/src/progress.rs
+@@ -304,7 +304,7 @@
+ impl Evaluation {
+     /// The outer evaluation has built the model up to feature `features`: a watcher that wants
+     /// partial models gets it, placed by `doc`, at most every [`PARTIAL_EVERY`] (the first one
+-    /// after 400 ms, so a design that opens quickly offers none).
++    /// after 100 ms, so a design that opens quickly offers none).
+     #[cfg(test)]
+     pub(crate) fn offer(&self, features: usize, doc: &crate::Document, state: &Arc<crate::ModelState>) {
+         self.offer_with(features, || crate::world_state(doc, state).ok().map(Arc::new));
+@@ -323,7 +323,7 @@
+                 None => {
+                     // Give a long open its first picture early. Keep the
+                     // normal interval between all subsequent snapshots.
+-                    p.1 = now.checked_sub(PARTIAL_EVERY.saturating_sub(std::time::Duration::from_millis(400))).or(Some(now));
++                    p.1 = now.checked_sub(PARTIAL_EVERY.saturating_sub(std::time::Duration::from_millis(100))).or(Some(now));
+                     false
+                 }
+                 Some(last) => now.duration_since(last) >= PARTIAL_EVERY,

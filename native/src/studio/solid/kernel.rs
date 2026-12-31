@@ -557,10 +557,23 @@ struct Closing {
 }
 
 impl Closing {
+    const POLL: Duration = Duration::from_millis(120);
+
     fn finish(&self) {
+        self.finish_with(thread::sleep);
+    }
+
+    fn finish_with(&self, mut pause: impl FnMut(Duration)) {
         let deadline = Instant::now() + Duration::from_secs(45);
         let poll = self.executable.is_some();
         let query = json!({"op":"finish-cache", "poll":poll});
+        // A small or quickly written cache can be complete before GPUI
+        // mounts the next tab. Give the same unedited file one poll interval
+        // to claim its process even in that case. Only the closing thread
+        // waits, without holding either lock.
+        if poll {
+            pause(Self::POLL);
+        }
         while Instant::now() < deadline {
             // Never hold the slot or the worker lock across pipe I/O. If
             // a new tab took ownership, this thread simply exits.
@@ -572,7 +585,7 @@ impl Closing {
             let Some(reply) = reply else { break };
             match reply.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
                 Ok(Ok(frame)) if poll && frame.head["pending"] == true => {
-                    thread::sleep(Duration::from_millis(120));
+                    pause(Self::POLL);
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     // Stop offering a stuck worker. If a tab already claimed
@@ -916,6 +929,7 @@ mod tests {
         };
         let held = reserve(project).unwrap();
         assert!(reserve(other).is_none());
+        held.finish_with(|_| panic!("no handoff for a non-reusable worker"));
         pending.wait(other, &mut |_| panic!("unrelated")).unwrap();
         assert!(
             pending
@@ -1058,8 +1072,13 @@ mod tests {
         assert!(tab.reusable);
         let pid = tab.worker.as_ref().unwrap().child.id();
         let executable = tab.executable.clone();
-        // Hold the close job before its completion check. This exercises
-        // the handoff even when this small design is written instantly.
+        // Finish the write first. The next tab must be able to reclaim a
+        // completed model without depending on a slow disk or thread timing.
+        tab.worker
+            .as_ref()
+            .unwrap()
+            .call(&json!({"op":"finish-cache"}))?
+            .checked()?;
         let pending = tab.close_for_cache().context("no pending cache")?;
         drop(tab);
         assert!(
@@ -1072,13 +1091,18 @@ mod tests {
                 .claim(&path, &executable.with_extension("other"))
                 .is_none()
         );
-        let (resumed, held) = open()?;
+        let mut next = None;
+        pending.finish_with(|duration| {
+            assert_eq!(duration, Closing::POLL);
+            assert!(next.is_none());
+            next = Some(open());
+        });
+        let (resumed, held) = next.context("missed the handoff interval")??;
         assert_eq!(resumed.worker.as_ref().unwrap().child.id(), pid);
         assert_eq!(held.recomputed, 0);
         assert_eq!(held.bodies.len(), first.bodies.len());
         assert!(resumed.reusable);
         assert!(CLOSING.claim(&path, &executable).is_none());
-        pending.finish();
         drop(resumed);
         let (mut reopened, again) = open()?;
         assert_eq!(again.recomputed, 0);
