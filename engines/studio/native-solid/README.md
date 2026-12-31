@@ -209,6 +209,18 @@ the indices, ranges and total expansion cost before constructing lists.
 For a long timeline, a background worker prepares the disposable local
 cache. An explicit save still waits for the requested project.
 
+For the local cache of a model with at least 1,024 feature results, the
+writer gathers these lists as it visits each state. It reuses an entry
+only for the same feature and the same ordered names. The writer charges
+the full expansion cost for every reference. If a list would exceed the
+reader's budget, it falls back to the regular writer, which can retain
+fewer states. Ordinary project saves keep the existing size threshold.
+
+The [digest patch](cache-digests.patch) uses the RustCrypto `sha2` 0.11.1
+already in the dependency lock for the container and model cache. This
+lets the library select hardware support where available, including on
+Apple Silicon. The file format and SHA-256 checks are unchanged.
+
 Opening a design without an embedded model can populate a per-user
 cache without saving the file. Folio captures the source document and
 its evaluated model before assigning missing body names for editing.

@@ -1,0 +1,44 @@
+diff --git a/crates/format/Cargo.toml b/crates/format/Cargo.toml
+--- a/crates/format/Cargo.toml
++++ b/crates/format/Cargo.toml
+@@ -13,5 +13,5 @@
+ crc32fast = { workspace = true }
+ serde_json = { workspace = true }
+ # The container: content-addressed blobs (SHA-256) in a ZIP package.
+-sha2 = { workspace = true }
++sha2 = "=0.11.1"
+ zip = { workspace = true }
+diff --git a/Cargo.lock b/Cargo.lock
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -7302,7 +7302,7 @@
+ dependencies = [
+  "crc32fast",
+  "serde_json",
+- "sha2 0.10.9",
++ "sha2 0.11.1",
+  "zip",
+ ]
+
+diff --git a/crates/io/src/design/native_cache.rs b/crates/io/src/design/native_cache.rs
+--- a/crates/io/src/design/native_cache.rs
++++ b/crates/io/src/design/native_cache.rs
+@@ -4,8 +4,8 @@
+ //! cache to the exact document, and to the source, platform and geometry kernel that computed it
+ //! (docs/design-container.md).
+ use super::*;
+-use sha2::{Digest, Sha256};
+ use solidcraft_doc::{ModelState, SavedModel};
++use solidcraft_format::container::sha256;
+
+ const FORMAT: &str = "solidcraft-model-cache/10";
+ // Only caches with drafted or separate walls need a reader that understands them. A reader
+@@ -668,7 +668,7 @@
+             let detail = match res {
+                 Some(Ok(bytes)) => {
+                     let next = slices.len();
+-                    let i = *by_digest.entry(Sha256::digest(&bytes)).or_insert(next);
++                    let i = *by_digest.entry(sha256(&bytes)).or_insert(next);
+                     if i == next {
+                         slices.push(bytes);
+                     }

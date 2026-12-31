@@ -908,7 +908,7 @@ index 38175ee..cbb7539 100644
      }
      Ok(())
 diff --git a/crates/doc/src/model_cache.rs b/crates/doc/src/model_cache.rs
-index 9da77ee..c7efc2d 100644
+index 9da77ee..6c61330 100644
 --- a/crates/doc/src/model_cache.rs
 +++ b/crates/doc/src/model_cache.rs
 @@ -25,6 +25,17 @@ const MAX_ITEMS: usize = 1_000_000;
@@ -929,7 +929,66 @@ index 9da77ee..c7efc2d 100644
  /// Longest text a record holds (bytes). A feature's warning can quote every generated name of
  /// the edges it picked: 122,701 characters in one design, whose saved model was refused, so it
  /// evaluated again on every open (#8541).
-@@ -493,6 +504,7 @@ struct Writer {
+@@ -488,11 +499,66 @@ struct CachedSurfaceSheet {
+     neg_zeros: Option<Vec<usize>>,
+ }
+
++// For a private reopen cache the reader is known to understand shared
++// lists. Intern them while the writer still has the original strings instead
++// of expanding a large history into JSON only to pack the same lists again.
++#[derive(Default)]
++struct FeatureLinks {
++    latest: HashMap<u64, (Arc<[String]>, usize, usize)>,
++    ids: HashMap<(u64, Arc<[String]>), (usize, usize)>,
++    links: Vec<Json>,
++    units: usize,
++}
++
++impl FeatureLinks {
++    fn row<'a>(&mut self, extra: impl Iterator<Item = (u64, &'a Arc<[String]>)>) -> Option<Json> {
++        let mut row = Vec::new();
++        let mut changed = BTreeMap::new();
++        for (id, names) in extra {
++            if let Some((last, index, cost)) = self.latest.get(&id)
++                && Arc::ptr_eq(last, names)
++            {
++                self.units = self.units.checked_add(*cost)?;
++                row.push(*index);
++            } else {
++                // Match the order of the JSON object used by compact_feature_records.
++                changed.insert(id.to_string(), (id, names));
++            }
++        }
++        for (id, names) in changed.into_values() {
++            let key = (id, names.clone());
++            let (index, cost) = if let Some(&known) = self.ids.get(&key) {
++                known
++            } else {
++                let index = self.links.len();
++                if index >= MAX_ITEMS {
++                    return None;
++                }
++                let link = json!([id, names]);
++                let cost = link_units(&link[1])?;
++                self.links.push(link);
++                self.ids.insert(key, (index, cost));
++                (index, cost)
++            };
++            self.latest.insert(id, (names.clone(), index, cost));
++            self.units = self.units.checked_add(cost)?;
++            row.push(index);
++        }
++        if self.units > MAX_LINK_UNITS {
++            return None;
++        }
++        row.sort_unstable();
++        Some(json!(runs(&row)))
++    }
++}
++
+ #[derive(Default)]
+ struct Writer {
++    feature_links: Option<FeatureLinks>,
      bodies: Vec<Body>,
      model_bodies: Vec<Json>,
      model_body_index: HashMap<BodyKey, usize>,
@@ -937,7 +996,7 @@ index 9da77ee..c7efc2d 100644
      names: Vec<Json>,
      names_index: HashMap<usize, usize>,
      sketches: Vec<Json>,
-@@ -804,7 +816,24 @@ impl Writer {
+@@ -804,7 +870,24 @@ impl Writer {
          if let Some(i) = self.state_index.get(&id) {
              return Some(*i);
          }
@@ -963,7 +1022,7 @@ index 9da77ee..c7efc2d 100644
          let sketches = st.sketches.iter().map(|s| self.sketch(s)).collect::<Option<Vec<_>>>()?;
          let surface_sheets = self.surface_sheets(st)?;
          let threads = self.threads(st)?;
-@@ -841,19 +870,20 @@ impl Writer {
+@@ -841,21 +924,26 @@ impl Writer {
              "tapered": serde_json::to_value(&st.tapered).ok()?,
              "pattern_left_out": serde_json::to_value(&st.pattern_left_out).ok()?,
          });
@@ -981,6 +1040,8 @@ index 9da77ee..c7efc2d 100644
 -            })
 -            .map(|(fid, names)| (*fid, names))
 -            .collect();
+-        if !extra_feature_bodies.is_empty() {
+-            r["feature_bodies"] = serde_json::to_value(&extra_feature_bodies).ok()?;
 +        // Walk the bodies once, matching each feature's ordered output list.
 +        // The previous nested scan was quadratic in the number of bodies per state.
 +        let mut matched: HashMap<_, _> = st.feature_bodies.iter().map(|(&id, names)| (id, (names, 0usize))).collect();
@@ -989,12 +1050,104 @@ index 9da77ee..c7efc2d 100644
 +                *at = if names.get(*at) == Some(&body.name) { *at + 1 } else { usize::MAX };
 +            }
 +        }
-+        let extra_feature_bodies: BTreeMap<u64, &[String]> =
-+            matched.into_iter().filter_map(|(id, (names, count))| (count != names.len()).then_some((id, names.as_ref()))).collect();
-         if !extra_feature_bodies.is_empty() {
-             r["feature_bodies"] = serde_json::to_value(&extra_feature_bodies).ok()?;
++        let extra = matched.into_iter().filter_map(|(id, (names, count))| (count != names.len()).then_some((id, names)));
++        if let Some(links) = &mut self.feature_links {
++            r["feature_runs"] = links.row(extra)?;
++        } else {
++            let extra: BTreeMap<_, _> = extra.map(|(id, names)| (id, names.as_ref())).collect();
++            if !extra.is_empty() {
++                r["feature_bodies"] = serde_json::to_value(&extra).ok()?;
++            }
          }
-@@ -1230,8 +1260,55 @@ impl SavedModel {
+         if !st.pattern_body_layouts.is_empty() {
+             r["pattern_body_layouts"] = serde_json::to_value(&st.pattern_body_layouts).ok()?;
+@@ -987,7 +1075,7 @@ impl Model {
+         if self.checking_features() {
+             return None;
+         }
+-        self.saved_records(doc, true)
++        self.saved_records(doc, true, false)
+     }
+
+     /// The saved model of a design whose records of the bodies' components moved since the model
+@@ -996,7 +1084,7 @@ impl Model {
+     /// write such files in tests; nothing else calls it.
+     #[doc(hidden)]
+     pub fn saved_before_stamps_for_tests(&self, doc: &Document) -> Option<SavedModel> {
+-        let (mut saved, pending) = self.saved_records(doc, false)?;
++        let (mut saved, pending) = self.saved_records(doc, false, false)?;
+         pending.settle(&mut saved).then_some(saved)
+     }
+
+@@ -1011,12 +1099,23 @@ impl Model {
+         if !self.checking_features() && !self.checking_imports() {
+             return None;
+         }
+-        let (mut saved, _) = self.saved_records(doc, true)?;
++        let (mut saved, _) = self.saved_records(doc, true, false)?;
+         saved.records["unchecked"] = json!(true);
+         Some(saved)
+     }
+
+-    fn saved_records(&self, doc: &Document, stamps: bool) -> Option<(SavedModel, PendingChecks)> {
++    /// Build the local reopen cache without copying the same feature outputs
++    /// into every state. Project saves retain the ordinary format when it fits.
++    pub fn saved_for_reopen(&self, doc: &Document) -> Option<(SavedModel, PendingChecks)> {
++        if self.checking_features() || self.results.len() < 1024 {
++            return self.saved_now(doc);
++        }
++        // The regular path can still thin an exceptionally large history
++        // which would exceed the reader's limit on expanded links.
++        self.saved_records(doc, true, true).or_else(|| self.saved_now(doc))
++    }
++
++    fn saved_records(&self, doc: &Document, stamps: bool, shared: bool) -> Option<(SavedModel, PendingChecks)> {
+         let has_errors = self.results.iter().any(|r| r.error.is_some());
+         if self.results.is_empty()
+             || (has_errors && !self.results.iter().any(|r| !r.skipped && r.error.is_none()))
+@@ -1026,7 +1125,11 @@ impl Model {
+             return None;
+         }
+         kernel::guard("save the model", || {
+-            let mut w = Writer { keep_moved: has_move_read_by_copier(doc), ..Writer::default() };
++            let mut w = Writer {
++                feature_links: shared.then(FeatureLinks::default),
++                keep_moved: has_move_read_by_copier(doc),
++                ..Writer::default()
++            };
+             let mut features = Vec::with_capacity(self.results.len());
+             let mut pending = Vec::new();
+             for (k, (feature, r)) in doc.features.iter().zip(&self.results).enumerate() {
+@@ -1091,6 +1194,18 @@ impl Model {
+                 features.push(f);
+             }
+             // The check mode the results were evaluated under: they are another mode's results.
++            let links = w.feature_links.take().and_then(|pool| {
++                if pool.links.is_empty() {
++                    for state in &mut w.states {
++                        if let Some(row) = state.as_object_mut() {
++                            row.remove("feature_runs");
++                        }
++                    }
++                    None
++                } else {
++                    Some(pool.links)
++                }
++            });
+             let mut records = moved([
+                 ("features", Json::Array(features)),
+                 ("states", Json::Array(w.states)),
+@@ -1104,6 +1219,9 @@ impl Model {
+                 ("sketch_key_sets", Json::Array(w.sketch_key_sets)),
+                 ("named_faces", Json::Array(w.named_faces)),
+             ]);
++            if let Some(links) = links {
++                records["feature_links"] = Json::Array(links);
++            }
+             // Evaluated with the tolerance heal off: recorded only then, so the models saved
+             // with it on (the default) are as before.
+             if !self.heals()
+@@ -1230,8 +1348,55 @@ impl SavedModel {
          Some(kept)
      }
 
@@ -1050,7 +1203,7 @@ index 9da77ee..c7efc2d 100644
          let bodies = &self.bodies_with_rounds()?;
          let records = &self.records;
          let list = |key: &str| records.get(key).and_then(Json::as_array).filter(|l| l.len() <= MAX_ITEMS).ok_or_else(|| bad("saved model: list"));
-@@ -1377,6 +1454,17 @@ impl SavedModel {
+@@ -1377,6 +1542,17 @@ impl SavedModel {
              }
              model_bodies.push(b);
          }
@@ -1068,7 +1221,7 @@ index 9da77ee..c7efc2d 100644
          // Sheets made from surfaces: none in a model that holds none. Each one's weight is what it
          // costs to clone (its items and text), as a marking's is.
          let (mut surface_sheets, mut surface_weight) = (Vec::new(), Vec::new());
-@@ -1456,6 +1544,24 @@ impl SavedModel {
+@@ -1456,6 +1632,24 @@ impl SavedModel {
              let w = text.into_iter().flatten().fold(0usize, usize::saturating_add) / 64;
              body_weight.push(body_weight.last().copied().unwrap_or(0).saturating_add(w));
          }
@@ -1093,7 +1246,7 @@ index 9da77ee..c7efc2d 100644
          let records = list("states")?;
          // What every state holds, counted from its runs and its sketch-key set before any is
          // built (a hostile file cannot make the states clone more than MAX_HELD items).
-@@ -1473,13 +1579,23 @@ impl SavedModel {
+@@ -1473,13 +1667,23 @@ impl SavedModel {
              }
              // These are cloned deeply into every state: count a marking's text and a face
              // entry's points, so short runs of large records cannot exhaust memory.
@@ -1119,7 +1272,7 @@ index 9da77ee..c7efc2d 100644
                  }
              }
              // A state that holds a sheet of the flat model, which nothing makes now: the model is
-@@ -1596,9 +1712,29 @@ impl SavedModel {
+@@ -1596,9 +1800,29 @@ impl SavedModel {
                  },
                  sketch_keys,
                  blend_edges: decode(field("blend_edges")?).map_err(invalid)?,
@@ -1152,7 +1305,7 @@ index 9da77ee..c7efc2d 100644
                  },
                  fitted: decode(field("fitted")?).map_err(invalid)?,
                  tapered: decode(field("tapered")?).map_err(invalid)?,
-@@ -2057,6 +2193,9 @@ impl SavedModel {
+@@ -2057,6 +2281,9 @@ impl SavedModel {
          if let (Some(heals), Some(out)) = (self.records.get("import_heals"), records.as_object_mut()) {
              out.insert("import_heals".into(), heals.clone());
          }
@@ -1162,7 +1315,7 @@ index 9da77ee..c7efc2d 100644
          if let Some(version) = self.records.get("round_member_records") {
              records["round_member_records"] = version.clone();
          }
-@@ -2084,6 +2223,13 @@ impl SavedModel {
+@@ -2084,6 +2311,13 @@ impl SavedModel {
      }
  }
 
@@ -1176,7 +1329,7 @@ index 9da77ee..c7efc2d 100644
  impl Model {
      /// A model that only shows `state`, the final state of a model another build computed for
      /// `doc` (a stale model cache, whose per-feature results this build cannot take): every
-@@ -2134,6 +2280,14 @@ impl Model {
+@@ -2134,6 +2368,14 @@ impl Model {
          Self::adopt_inner(doc, saved, true, false)
      }
 
@@ -1191,7 +1344,7 @@ index 9da77ee..c7efc2d 100644
      /// [`Model::adopt`] of the model another build computed for exactly this document (the
      /// cache's own key holds the document's bytes): its fingerprints are that build's way of
      /// writing the same features (a field added since, a hash worked out otherwise), so they are
-@@ -2166,14 +2320,14 @@ impl Model {
+@@ -2166,14 +2408,14 @@ impl Model {
      /// app's worker, `solidcraft_engine::browser_ahead`): the page that takes it must not do the
      /// evaluation it sent away, and evaluates the command itself instead.
      pub fn adopt_whole(doc: &Document, saved: &SavedModel) -> Result<Model> {
@@ -1209,7 +1362,7 @@ index 9da77ee..c7efc2d 100644
          if doc.features.iter().any(|f| matches!(f.kind, FeatureKind::FrameMember { .. } | FeatureKind::FrameCope { .. }))
              && saved.records.get("round_member_records").and_then(Json::as_u64) != Some(1)
          {
-@@ -2198,7 +2352,8 @@ impl Model {
+@@ -2198,7 +2440,8 @@ impl Model {
          if fingerprints_match && has_move_read_by_copier(doc) && saved.records.get("move_records").and_then(Json::as_u64) != Some(1) {
              return Err(bad("saved model: Move records need reevaluation"));
          }
@@ -1219,7 +1372,7 @@ index 9da77ee..c7efc2d 100644
          // A saved/thinned stock marker proves only record presence, not eligibility. Inspect
          // the originating feature before any retained certificate can be used for an export.
          if states
-@@ -2212,19 +2367,6 @@ impl Model {
+@@ -2212,19 +2455,6 @@ impl Model {
          for state in &mut states {
              Arc::make_mut(state).frame_bodies = Arc::downgrade(&frame_bodies);
          }
@@ -1239,7 +1392,7 @@ index 9da77ee..c7efc2d 100644
          let records = &saved.records;
          let index = |v: Option<&Json>, len: usize| {
              v.and_then(Json::as_u64).and_then(|i| usize::try_from(i).ok()).filter(|i| *i < len).ok_or_else(|| bad("saved model: index"))
-@@ -2269,8 +2411,11 @@ impl Model {
+@@ -2269,8 +2499,11 @@ impl Model {
          let mut prev = 0;
          let mut results = Vec::with_capacity(features.len());
          let mut construction = HashMap::new();
@@ -1252,7 +1405,7 @@ index 9da77ee..c7efc2d 100644
          // The pose-only features saved at the pose `doc` gives them: their results stand.
          let mut poses = HashMap::new();
          let mut stepper = super::CaptureStepper::new(doc, &vals);
-@@ -2282,7 +2427,9 @@ impl Model {
+@@ -2282,7 +2515,9 @@ impl Model {
          // after the evaluation (or not at all when the final state alone is taken).
          let any_unkept =
              features.iter().any(|r| r.get("state").is_none() || (r.get("errored").and_then(Json::as_bool) == Some(true) && r.get("error").is_none()));
@@ -1263,7 +1416,7 @@ index 9da77ee..c7efc2d 100644
          let feature_components = super::FeatureComponents::new(doc);
          let component_digests = super::ComponentDigests::of(doc);
          let mut pass1_component_keys = HashMap::new();
-@@ -2348,7 +2495,17 @@ impl Model {
+@@ -2348,7 +2583,17 @@ impl Model {
                      if original && body.feature == f.id && before.body(&body.name).is_none() {
                          construction.insert(key, f.id);
                      }
@@ -1282,7 +1435,7 @@ index 9da77ee..c7efc2d 100644
                  }
                  if !skipped && !errored && exact {
                      sync_adopted_feature_bodies(f, &before, &mut known_feature_bodies, current);
-@@ -2433,6 +2590,8 @@ impl Model {
+@@ -2433,6 +2678,8 @@ impl Model {
                  {
                      let reached = cache_adopted_result(
                          cache,
@@ -1291,7 +1444,7 @@ index 9da77ee..c7efc2d 100644
                          eval_doc,
                          &vals,
                          f,
-@@ -2511,7 +2670,7 @@ impl Model {
+@@ -2511,7 +2758,7 @@ impl Model {
              poses,
              ..Model::default()
          };
@@ -1300,7 +1453,7 @@ index 9da77ee..c7efc2d 100644
              return Err(bad("saved model: features need evaluating again"));
          }
          // A file may hold results from before the design recorded a body in another component
-@@ -2562,6 +2721,9 @@ impl Model {
+@@ -2562,6 +2809,9 @@ impl Model {
                  model.results.len(),
                  model.last_recomputed
              );
@@ -1310,7 +1463,7 @@ index 9da77ee..c7efc2d 100644
              // Each result where an evaluation would have put it, so an edit undone (or set back)
              // finds it again rather than evaluating the feature anew.
              let mut before = model.empty.clone();
-@@ -2579,6 +2741,8 @@ impl Model {
+@@ -2579,6 +2829,8 @@ impl Model {
                      if !pose_only(f) {
                          let reached = cache_adopted_result(
                              &mut cache,
@@ -1319,7 +1472,7 @@ index 9da77ee..c7efc2d 100644
                              eval_doc,
                              &vals,
                              f,
-@@ -2603,7 +2767,8 @@ impl Model {
+@@ -2603,7 +2855,8 @@ impl Model {
                      }
                  }
              }
@@ -1329,7 +1482,7 @@ index 9da77ee..c7efc2d 100644
              model.cache = Arc::new(std::sync::Mutex::new(cache));
              model.component_keys = pass1_component_keys;
          }
-@@ -2611,10 +2776,34 @@ impl Model {
+@@ -2611,10 +2864,34 @@ impl Model {
      }
  }
 
@@ -1365,7 +1518,7 @@ index 9da77ee..c7efc2d 100644
      if let Some(saved) = state.feature_bodies.get(&f.id) {
          known.insert(f.id, saved.clone());
      } else {
-@@ -2622,14 +2811,32 @@ fn sync_adopted_feature_bodies(f: &Feature, before: &ModelState, known: &mut BTr
+@@ -2622,14 +2899,32 @@ fn sync_adopted_feature_bodies(f: &Feature, before: &ModelState, known: &mut BTr
          if touched.is_empty() {
              known.remove(&f.id);
          } else {
@@ -1402,7 +1555,7 @@ index 9da77ee..c7efc2d 100644
          }
      }
  }
-@@ -2846,13 +3053,15 @@ fn lost_from(v: &Json) -> Result<Vec<crate::LostProjection>> {
+@@ -2846,13 +3141,15 @@ fn lost_from(v: &Json) -> Result<Vec<crate::LostProjection>> {
  #[allow(clippy::too_many_arguments)]
  fn cache_adopted_result(
      cache: &mut EvalCache,
@@ -1419,7 +1572,7 @@ index 9da77ee..c7efc2d 100644
      import_digests: &ImportDigests,
      constructions: &[usize],
      component_digests: &super::ComponentDigests,
-@@ -2861,7 +3070,7 @@ fn cache_adopted_result(
+@@ -2861,7 +3158,7 @@ fn cache_adopted_result(
      // The pass's one map of the timeline: a set built for each feature mapped the whole timeline
      // again for every feature that read a body, so adopting a large design cost its features
      // squared.
@@ -1428,7 +1581,7 @@ index 9da77ee..c7efc2d 100644
          eval_doc,
          vals,
          f,
-@@ -2869,6 +3078,7 @@ fn cache_adopted_result(
+@@ -2869,6 +3166,7 @@ fn cache_adopted_result(
          ctx,
          shared,
          before,
@@ -1436,7 +1589,7 @@ index 9da77ee..c7efc2d 100644
          import_digests,
          constructions,
          component_digests,
-@@ -2911,7 +3121,15 @@ fn cache_adopted_result(
+@@ -2911,7 +3209,15 @@ fn cache_adopted_result(
              cache.changes.put_with_display(k, whole.with(change), bytes, r.ms, &display);
          }
      }
@@ -1453,7 +1606,7 @@ index 9da77ee..c7efc2d 100644
      key.reached
  }
 
-@@ -3339,6 +3557,268 @@ mod tests {
+@@ -3339,6 +3645,268 @@ mod tests {
          sketch
      }
 
@@ -1722,7 +1875,7 @@ index 9da77ee..c7efc2d 100644
      /// A sketch's saved result names the sketch solver's number (`Family::Sketch`), so a build
      /// whose solver gives another result solves it again instead of keeping the saved solve, and
      /// a design saved before sketches were numbered (an empty tag) has its sketches solved again
-@@ -4069,3 +4549,127 @@ mod tests {
+@@ -4069,3 +4637,163 @@ mod tests {
          assert!(!another_build.has_unkept());
      }
  }
@@ -1795,6 +1948,42 @@ index 9da77ee..c7efc2d 100644
 +                {"state":2,"skipped":false},{"state":3,"skipped":false}]
 +        });
 +        SavedModel { records, bodies: vec![] }
++    }
++
++    #[test]
++    fn folio_direct_links_reuse_outputs_without_losing_names_or_order() {
++        use std::sync::Arc;
++        let mut pool = super::FeatureLinks::default();
++        let empty: Arc<[String]> = Arc::from([]);
++        let pair: Arc<[String]> = vec!["판".into(), "핀".into()].into();
++        let swapped: Arc<[String]> = vec!["핀".into(), "판".into()].into();
++        let mut records = sample().records;
++        let states = records["states"].as_array_mut().unwrap();
++        for (i, state) in states.iter_mut().enumerate() {
++            let names = if i == 3 { &swapped } else { &pair };
++            let items = [(8, &empty), (47, names)];
++            state.as_object_mut().unwrap().remove("feature_bodies");
++            state["feature_runs"] = pool.row(items.into_iter().take(if i == 0 { 0 } else { 2 })).unwrap();
++        }
++        let fresh: Arc<[String]> = pair.to_vec().into();
++        let again = pool.row([(47, &fresh), (8, &empty)].into_iter()).unwrap();
++        assert_eq!(again, states[1]["feature_runs"]);
++        assert_eq!(pool.links.len(), 3);
++        records["feature_links"] = Json::Array(pool.links);
++        let plain = sample().states_after().unwrap();
++        let packed = SavedModel { records, bodies: vec![] }.states_after().unwrap();
++        assert_eq!(plain.len(), packed.len());
++        for (a, b) in plain.iter().zip(packed.iter()) {
++            assert_eq!(a.as_ref().unwrap().feature_bodies, b.as_ref().unwrap().feature_bodies);
++        }
++    }
++
++    #[test]
++    fn folio_direct_links_charge_repeated_entries() {
++        let mut pool = super::FeatureLinks { units: super::MAX_LINK_UNITS - 1, ..Default::default() };
++        let empty = std::sync::Arc::<[String]>::from([]);
++        assert!(pool.row([(5, &empty)].into_iter()).is_some());
++        assert!(pool.row([(5, &empty)].into_iter()).is_none());
 +    }
 +
 +    #[test]
@@ -1902,7 +2091,7 @@ index 99a8a9c..0e16d99 100644
                  }
                  Some(last) => now.duration_since(last) >= PARTIAL_EVERY,
 diff --git a/crates/engine/src/cmd/file.rs b/crates/engine/src/cmd/file.rs
-index bee4859..16422e3 100644
+index bee4859..ff3c3d1 100644
 --- a/crates/engine/src/cmd/file.rs
 +++ b/crates/engine/src/cmd/file.rs
 @@ -2671,7 +2671,14 @@ fn open(s: &mut Session, p: &Value) -> Result<Value> {
@@ -2088,11 +2277,33 @@ index bee4859..16422e3 100644
          return None;
      }
 -    s.model.saved_now(design)
-+    model.saved_now(design)
++    model.saved_for_reopen(design)
  }
 
  /// Cache only warm display geometry. A save never waits for an unevaluated mesh.
-@@ -13465,6 +13513,37 @@ Shape { geometry Box { size 2 2 2 } }",
+@@ -13147,7 +13195,20 @@ Shape { geometry Box { size 2 2 2 } }",
+         }
+         drop(first);
+         solidcraft_kernel::forget_recent_step_imports();
+-        let again = open(&holder);
++        // A warm design can now restore its unpinned body names without
++        // evaluating the STEP feature or consulting the import store.
++        let warm = open(&holder);
++        assert_eq!(warm.model.recomputed, 0);
++        assert_eq!(store.hits.load(Ordering::SeqCst), 0);
++        assert_eq!(bodies(&warm), read);
++        assert!(!warm.model.checking_imports());
++        drop(warm);
++        solidcraft_kernel::forget_recent_step_imports();
++        // The whole-design key includes the path. Identical bytes in a
++        // second file exercise the checked STEP import in isolation.
++        let copy = dir.join("holder-copy.solidcraft");
++        std::fs::copy(&holder, &copy).unwrap();
++        let again = open(&copy);
+         assert_eq!(store.hits.load(Ordering::SeqCst), 1, "opened from the kept import");
+         assert_eq!(bodies(&again), read, "the same bodies, names and face names");
+         assert!(!again.model.checking_imports(), "no check is left to run");
+@@ -13465,6 +13526,37 @@ Shape { geometry Box { size 2 2 2 } }",
          let _ = std::fs::remove_dir_all(&dir);
      }
 

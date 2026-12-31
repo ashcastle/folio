@@ -33,6 +33,7 @@ const engine = join(root, 'engines/studio');
 const adapter = join(engine, 'native-solid');
 const nativePatches = [
   join(adapter, 'large-designs.patch'),
+  join(adapter, 'cache-digests.patch'),
   // QuickJS ships bindings for Windows MSVC and x64 GNU. LLVM-MinGW
   // derives its own bindings from the same pinned C headers.
   ...(triple.endsWith('-pc-windows-gnullvm') ? [join(adapter, 'quickjs-gnullvm.patch')] : []),
