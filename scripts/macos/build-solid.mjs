@@ -34,6 +34,8 @@ const adapter = join(engine, 'native-solid');
 const nativePatches = [
   join(adapter, 'large-designs.patch'),
   join(adapter, 'cache-digests.patch'),
+  join(adapter, 'share-states.patch'),
+  join(adapter, 'reopen.patch'),
   // QuickJS ships bindings for Windows MSVC and x64 GNU. LLVM-MinGW
   // derives its own bindings from the same pinned C headers.
   ...(triple.endsWith('-pc-windows-gnullvm') ? [join(adapter, 'quickjs-gnullvm.patch')] : []),
@@ -56,7 +58,7 @@ if (!/^[a-f0-9]{40}$/.test(pin.revision) || pin.revision !== info.revision ||
 }
 const inputFiles = [
   fileURLToPath(import.meta.url), join(import.meta.dirname, 'release-env.mjs'), join(root, 'scripts/desktop-strip.mjs'),
-  join(adapter, 'desktop.py'), join(adapter, 'worker.rs'), join(adapter, 'folio/loading.rs'), join(adapter, 'folio/preview.rs'),
+  join(adapter, 'desktop.py'), join(adapter, 'worker.rs'), join(adapter, 'folio/loading.rs'), join(adapter, 'folio/display.rs'), join(adapter, 'folio/preview.rs'),
   join(adapter, 'reuse.py'), ...nativePatches,
 ];
 const inputs = digest(JSON.stringify({

@@ -490,18 +490,79 @@ impl Drop for Worker {
 // A worker can still be writing an optional cache after a large design
 // has opened. Allow one such worker to finish off the UI thread. The
 // reservation dies with the thread, including on startup or pipe failure.
-struct ClosingCache(Mutex<Weak<PathBuf>>);
+#[derive(Default)]
+struct Closing {
+    path: PathBuf,
+    // Only the worker may offer an unedited, self-contained design.
+    executable: Option<PathBuf>,
+    worker: Mutex<Option<Worker>>,
+}
+
+impl Closing {
+    fn finish(&self) {
+        let deadline = Instant::now() + Duration::from_secs(45);
+        let poll = self.executable.is_some();
+        let query = json!({"op":"finish-cache", "poll":poll});
+        while Instant::now() < deadline {
+            // Never hold the slot or the worker lock across pipe I/O. If
+            // a new tab took ownership, this thread simply exits.
+            let reply = self
+                .worker
+                .lock()
+                .ok()
+                .and_then(|w| w.as_ref()?.submit(&query).ok());
+            let Some(reply) = reply else { break };
+            match reply.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                Ok(Ok(frame)) if poll && frame.head["pending"] == true => {
+                    thread::sleep(Duration::from_millis(120));
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    // Stop offering a stuck worker. If a tab already claimed
+                    // its queue, keep the outstanding receiver alive until
+                    // the reply arrives or the tab disconnects the pipe.
+                    if self
+                        .worker
+                        .lock()
+                        .ok()
+                        .and_then(|mut slot| slot.take())
+                        .is_none()
+                    {
+                        let _ = reply.recv();
+                    }
+                    break;
+                }
+                _ => break,
+            }
+        }
+    }
+}
+
+struct ClosingCache(Mutex<Weak<Closing>>);
 static CLOSING: ClosingCache = ClosingCache(Mutex::new(Weak::new()));
 
 impl ClosingCache {
-    fn reserve(&self, path: PathBuf) -> Option<Arc<PathBuf>> {
+    fn reserve(&self, closing: Closing) -> Option<Arc<Closing>> {
         let mut slot = self.0.lock().ok()?;
         if slot.strong_count() != 0 {
             return None;
         }
-        let key = Arc::new(path);
-        *slot = Arc::downgrade(&key);
-        Some(key)
+        let job = Arc::new(closing);
+        *slot = Arc::downgrade(&job);
+        Some(job)
+    }
+
+    fn claim(&self, path: &Path, executable: &Path) -> Option<Worker> {
+        let mut slot = self.0.lock().ok()?;
+        let job = slot.upgrade()?;
+        if job.path != path || job.executable.as_deref() != Some(executable) {
+            return None;
+        }
+        let mut owner = job.worker.lock().ok()?;
+        if owner.as_mut()?.child.try_wait().ok()?.is_some() {
+            return None;
+        }
+        *slot = Weak::new();
+        owner.take()
     }
 
     fn wait(&self, path: &Path, report: &mut Report<'_>) -> Result<()> {
@@ -512,7 +573,7 @@ impl ClosingCache {
             .ok()
             .and_then(|slot| slot.upgrade())
             .as_deref()
-            .is_some_and(|p| p == path)
+            .is_some_and(|job| job.path == path)
         {
             ensure!(report(status.take()), "3D 설계 열기 취소");
             thread::sleep(Duration::from_millis(60));
@@ -548,6 +609,7 @@ pub(super) struct Kernel {
     executable: PathBuf,
     worker: Option<Worker>,
     cache_write: Option<PathBuf>,
+    reusable: bool,
     startup: Option<JoinHandle<Result<Worker>>>,
     journal: Vec<Value>,
     sources: Vec<Source>,
@@ -555,25 +617,26 @@ pub(super) struct Kernel {
 
 impl Drop for Kernel {
     fn drop(&mut self) {
-        let (Some(path), Some(worker)) = (self.cache_write.take(), self.worker.take()) else {
-            return;
-        };
-        let Some(key) = CLOSING.reserve(path) else {
+        let Some(job) = self.close_for_cache() else {
             return;
         };
         let _ = thread::Builder::new()
             .name("folio-solid-cache".into())
-            .spawn(move || {
-                if let Ok(reply) = worker.submit(&json!({"op":"finish-cache"})) {
-                    let _ = reply.recv_timeout(Duration::from_secs(45));
-                }
-                drop(key);
-                drop(worker);
-            });
+            .spawn(move || job.finish());
     }
 }
 
 impl Kernel {
+    fn close_for_cache(&mut self) -> Option<Arc<Closing>> {
+        let path = self.cache_write.take()?;
+        let worker = self.worker.take()?;
+        CLOSING.reserve(Closing {
+            path,
+            executable: self.reusable.then(|| self.executable.clone()),
+            worker: Mutex::new(Some(worker)),
+        })
+    }
+
     pub fn start(path: Option<&Path>) -> Result<(Self, Model)> {
         Self::start_reporting(path, false, None)
     }
@@ -602,44 +665,68 @@ impl Kernel {
             "3D 설계 엔진을 찾을 수 없습니다. Folio 설치 파일을 확인하세요."
         );
         // A blank GPUI grid can paint while the OS validates the worker.
-        let bin = executable.clone();
-        let startup = thread::Builder::new()
-            .name("folio-solid-start".into())
-            .spawn(move || HOME.take(&bin).map_or_else(|| Worker::start(&bin), Ok))?;
+        let worker = path.and_then(|p| CLOSING.claim(p, &executable));
+        let claimed = worker.is_some();
+        let startup = if worker.is_none() {
+            let bin = executable.clone();
+            Some(
+                thread::Builder::new()
+                    .name("folio-solid-start".into())
+                    .spawn(move || HOME.take(&bin).map_or_else(|| Worker::start(&bin), Ok))?,
+            )
+        } else {
+            None
+        };
         let mut kernel = Self {
             executable,
-            worker: None,
+            worker,
             cache_write: None,
-            startup: Some(startup),
+            reusable: false,
+            startup,
             journal: Vec::new(),
             sources: Vec::new(),
         };
-        let model = match (path, report) {
-            (Some(path), Some(report)) => {
-                CLOSING.wait(path, report)?;
-                let source = Source::read(path)?;
-                let request = json!({"op":"open","path":path.to_str().context("파일 경로를 읽을 수 없습니다.")?});
-                let mut watched = request.clone();
-                watched["progress"] = json!(true);
-                watched["partial"] = json!(partial);
-                let frame = kernel
-                    .connect()?
-                    .call_watching(&watched, Some(report))?
-                    .checked()?;
-                let model = Model::decode(frame)?;
-                // Replay after a crash uses ordinary single-response requests.
-                kernel.journal.push(request);
-                kernel.sources.push(source);
-                model
-            }
-            (Some(path), None) => {
-                CLOSING.wait(path, &mut |_| true)?;
-                kernel.read_file("open", path)?
-            }
-            (None, _) => Model::default(),
+        let Some(path) = path else {
+            return Ok((kernel, Model::default()));
         };
-        if model.recomputed > 0 {
-            kernel.cache_write = path.map(Path::to_owned);
+        let mut report = report;
+        if kernel.worker.is_none() {
+            match &mut report {
+                Some(f) => CLOSING.wait(path, *f)?,
+                None => CLOSING.wait(path, &mut |_| true)?,
+            }
+        }
+        let source = Source::read(path)?;
+        // The same request works with a new process. A reclaimed worker
+        // verifies the exact source bytes before returning its existing model.
+        let request =
+            json!({"op":"open","path":path.to_str().context("파일 경로를 읽을 수 없습니다.")?});
+        let mut opening = request.clone();
+        opening["reuse_pending"] = json!(true);
+        opening["display_cache"] = json!(true);
+        if report.is_some() {
+            opening["progress"] = json!(true);
+            opening["partial"] = json!(partial);
+        }
+        let frame = kernel
+            .connect()?
+            .call_watching(&opening, report)?
+            .checked()?;
+        let reusable = frame.head["reusable"] == true;
+        if std::env::var_os("FOLIO_PROFILE").is_some() {
+            eprintln!(
+                "Folio 3D open claimed {claimed}, reusable {reusable}, recomputed {}, display hits {}.",
+                frame.head["recomputed"],
+                frame.head["display_hits"].as_u64().unwrap_or_default()
+            );
+        }
+        let model = Model::decode(frame)?;
+        // Replay after a crash always performs an ordinary open.
+        kernel.journal.push(request);
+        kernel.sources.push(source);
+        kernel.reusable = reusable;
+        if model.recomputed > 0 || reusable {
+            kernel.cache_write = Some(path.to_owned());
         }
         Ok((kernel, model))
     }
@@ -669,6 +756,7 @@ impl Kernel {
     }
 
     fn request(&mut self, q: &Value) -> Result<Frame> {
+        self.reusable = false;
         match self.connect()?.call(q) {
             Ok(reply) => reply.checked(),
             Err(e) => {
@@ -762,8 +850,14 @@ mod tests {
         let pending = ClosingCache(Mutex::new(Weak::new()));
         let project = Path::new("조립품.sc");
         let other = Path::new("판형.sc");
-        let held = pending.reserve(project.to_owned()).unwrap();
-        assert!(pending.reserve(other.to_owned()).is_none());
+        let reserve = |p: &Path| {
+            pending.reserve(Closing {
+                path: p.to_owned(),
+                ..Default::default()
+            })
+        };
+        let held = reserve(project).unwrap();
+        assert!(reserve(other).is_none());
         pending.wait(other, &mut |_| panic!("unrelated")).unwrap();
         assert!(
             pending
@@ -781,7 +875,7 @@ mod tests {
             })
             .unwrap();
         assert!(key.is_none());
-        assert!(pending.reserve(other.to_owned()).is_some());
+        assert!(reserve(other).is_some());
     }
 
     fn triangle(z: f64, face: u32) -> Vec<u8> {
@@ -900,11 +994,35 @@ mod tests {
             return Ok(());
         };
         let open = || Kernel::start_reporting(Some(&path), true, Some(&mut |_| true));
-        let (tab, first) = open()?;
+        let (mut tab, first) = open()?;
         assert!(first.recomputed > 0);
         assert_eq!(first.bodies.len(), 300);
+        assert!(tab.reusable);
+        let pid = tab.worker.as_ref().unwrap().child.id();
+        let executable = tab.executable.clone();
+        // Hold the close job before its completion check. This exercises
+        // the handoff even when this small design is written instantly.
+        let pending = tab.close_for_cache().context("no pending cache")?;
         drop(tab);
-        let (_tab, again) = open()?;
+        assert!(
+            CLOSING
+                .claim(&path.with_extension("other"), &executable)
+                .is_none()
+        );
+        assert!(
+            CLOSING
+                .claim(&path, &executable.with_extension("other"))
+                .is_none()
+        );
+        let (resumed, held) = open()?;
+        assert_eq!(resumed.worker.as_ref().unwrap().child.id(), pid);
+        assert_eq!(held.recomputed, 0);
+        assert_eq!(held.bodies.len(), first.bodies.len());
+        assert!(resumed.reusable);
+        assert!(CLOSING.claim(&path, &executable).is_none());
+        pending.finish();
+        drop(resumed);
+        let (mut reopened, again) = open()?;
         assert_eq!(again.recomputed, 0);
         assert_eq!(again.features.len(), first.features.len());
         assert_eq!(again.bodies.len(), first.bodies.len());
@@ -917,6 +1035,10 @@ mod tests {
             assert_eq!(a.facets, b.facets);
             assert_eq!(a.outlines, b.outlines);
         }
+        reopened.request(&json!({"op":"state"}))?;
+        assert!(!reopened.reusable);
+        drop(reopened);
+        CLOSING.wait(&path, &mut |_| true)?;
         Ok(())
     }
 

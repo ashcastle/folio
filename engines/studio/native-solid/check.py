@@ -119,6 +119,7 @@ def worker(binary, profile, *, timeout=180):
                 raise RuntimeError(f"{op} {command} failed: {reply['error']}")
             if "bodies" in reply:
                 geometry(reply, data)
+                reply.digest = hashlib.sha256(data).digest()
             return reply
 
         try:
@@ -187,6 +188,91 @@ def check_legacy_cache(binary, directory):
         require(changed["recomputed"] > 0, "A source edit did not invalidate the cache")
         require(math.isclose(measure(call), 3000), "A changed source reused stale geometry")
         call("finish-cache")
+
+
+def check_pending_reopen(binary, directory):
+    """A close/reopen can reuse one untouched model, never stale or edited content."""
+    profile = directory / "handoff"
+    profile.mkdir()
+    source = profile / "같은 이름.sc"
+    features = [dict(id=i, name=f"Box{i}", suppressed=i > 1, type="box", operation="new_body",
+                     corner=[0, 0, 0], length="10", width="20", height="30")
+                for i in range(1, 1025)]
+    design = dict(format="solidcraft/101", name="Box", units="mm", params=[], features=features,
+                  next_id=1025, next_component_color_index=0)
+    source.write_bytes(json.dumps(design).encode())
+    with worker(binary, profile) as (call, _):
+        def reopen():
+            return call("open", path=source, reuse_pending=True, progress=True)
+
+        initial = reopen()
+        require(initial.get("reusable") and initial["recomputed"] > 0, "Missing handoff offer")
+        call("finish-cache", poll=True)
+        again = reopen()
+        require(again.get("reusable") and again["recomputed"] == 0, "Did not resume in place")
+        require(again["bodies"] == initial["bodies"] and not again["undo"], "Resumed wrong state")
+        stamp = source.stat()
+        features[0]["length"] = "11"
+        replacement = json.dumps(design).encode()
+        require(len(replacement) == stamp.st_size, "Handoff fixture changed size")
+        source.write_bytes(replacement)
+        os.utime(source, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        changed = reopen()
+        require(changed["recomputed"] > 0, "Reused a replaced file with identical size and timestamp")
+        require(changed.get("reusable"), "Expected an untouched replacement")
+        edited = call("edit", "solid.box", length=3, width=4, height=5, corner=[40, 0, 0], operation="new_body")
+        require(edited["undo"] and len(edited["bodies"]) == 2, "Missing edit before close")
+        call("finish-cache")
+        restored = reopen()
+        require(not restored["undo"] and len(restored["bodies"]) == 1, "Discarded edit survived reopen")
+        require(math.isclose(measure(call), 6600), "Replaced source geometry was not loaded")
+        require(source.read_bytes() == replacement, "Handoff changed the source")
+
+
+def check_display_cache(binary, directory):
+    """A display hit may only replace tessellation of unchanged bodies."""
+    profile = directory / "display"
+    profile.mkdir()
+    source = profile / "화면 시험.sc"
+    features = [dict(id=i, name=f"Object{i}", suppressed=i > 128, operation="new_body",
+                     **(dict(type="sphere", center=[i*15, 0, 0], radius="5") if i <= 8 else
+                        dict(type="box", corner=[i*15, 0, 0], length="10", width="20", height="30")))
+                for i in range(1, 1025)]
+    design = dict(format="solidcraft/101", name="Display", units="mm", params=[], features=features,
+                  next_id=1025, next_component_color_index=0)
+    original = json.dumps(design).encode()
+    source.write_bytes(original)
+    with worker(binary, profile) as (call, _):
+        first = call("open", path=source, display_cache=True)
+        require(first["recomputed"] > 0 and len(first["bodies"]) == 128, "Fixture did not rebuild")
+        call("finish-cache")
+    saved, = (profile / "cache").rglob("*.folio-display")
+    with worker(binary, profile) as (call, _):
+        hit = call("open", path=source, display_cache=True)
+        require(hit["recomputed"] == 0 and hit.get("display_hits") == 128, "Missing cached drawing")
+        require(hit["bodies"] == first["bodies"] and hit.digest == first.digest, "Drawing changed")
+        added = call("edit", "solid.box", length=7, width=9, height=5, corner=[0, 100, 0], operation="new_body")
+        require(len(added["bodies"]) == 129 and added.get("display_hits") == 128, "Wrong drawing after edit")
+        undo = call("edit", "edit.undo")
+        redo = call("edit", "edit.redo")
+        require(undo.digest == first.digest and redo.digest == added.digest, "Stale drawing after undo/redo")
+        call("edit", "edit.undo")
+        sphere = hit["bodies"][4]["name"]
+        moved = call("edit", "solid.move", bodies=[sphere], translate=[0, -23, 0],
+                     axis=[0, 0, 1], angle=0, copy=False)
+        require(moved.get("display_hits") == 127 and moved.digest != hit.digest,
+                "Moving one body must invalidate only that body's drawing")
+        require(call("edit", "edit.undo").digest == hit.digest, "Move changed the original drawing")
+        hidden = call("edit", "browser.visibility", items=[sphere], visible=False)
+        require(hidden.get("display_hits") == 127 and sum(b["visible"] for b in hidden["bodies"]) == 127,
+                "A cached body remained visible after hiding")
+    saved.write_bytes(b"truncated")
+    with worker(binary, profile) as (call, _):
+        fallback = call("open", path=source, display_cache=True)
+        require(not fallback.get("display_hits") and not fallback["recomputed"], "Expected a mesh-only miss")
+        require(fallback["bodies"] == first["bodies"], "Damaged cache changed topology")
+        call("finish-cache")
+    require(saved.stat().st_size > 9 and source.read_bytes() == original, "Cache repair failed")
 
 
 def check(binary, directory):
@@ -355,6 +441,8 @@ def main():
                 print(json.dumps(dict(launch=i + 1, bodies=len(state["bodies"]), wall_ms=elapsed(start, state))), flush=True)
         check(binary, folder)
         check_legacy_cache(binary, folder)
+        check_pending_reopen(binary, folder)
+        check_display_cache(binary, folder)
         if args.roundtrip_design:
             large_design(binary, folder, args.roundtrip_design.resolve(strict=True))
 

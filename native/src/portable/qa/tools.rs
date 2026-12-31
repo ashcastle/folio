@@ -46,6 +46,46 @@ pub(super) async fn launches(
                 .await;
         }
     }
+    if let Some(path) = std::env::var_os("FOLIO_CHECK_DESIGN") {
+        use crate::storage::Fingerprint;
+
+        // Keep the usual GPUI close and mount queues in this measurement.
+        // Waiting for a screenshot between opens would hide the overlap
+        // with an unfinished cache write in the previous tab.
+        let path = PathBuf::from(path).canonicalize()?;
+        let digest = Fingerprint::read(&path)?;
+        let mut rows = None;
+        for n in 1..=count {
+            let start = Instant::now();
+            handle.update(cx, |d, w, cx| {
+                d.mount("solid", Source::File(path.clone()), false, w, cx)
+            })??;
+            ready(handle, cx, false).await?;
+            let elapsed = start.elapsed();
+            let item_count = handle.read_with(cx, |desk, cx| -> Result<_> {
+                let p = desk.pane().context("설계 탭 누락")?.read(cx);
+                ensure!(p.file.as_ref() == Some(&path), "다른 파일을 열었습니다.");
+                let frame = p.frame.as_ref().context("설계 화면 누락")?;
+                Ok(frame.view.side.len())
+            })??;
+            ensure!(
+                item_count > 0 && *rows.get_or_insert(item_count) == item_count,
+                "설계 목록 변경"
+            );
+            eprintln!("Folio GPUI design {n} ready {elapsed:?} inspector {item_count}");
+            if n == count {
+                capture(handle, cx, out, "design-ready").await?;
+            }
+            handle.update(cx, |d, w, cx| d.close(After::Close, w, cx))?;
+            draw(handle, cx)?;
+            ensure!(
+                handle.read_with(cx, |d, _| d.tabs.is_empty())?,
+                "설계 탭 닫기 실패"
+            );
+        }
+        ensure!(Fingerprint::read(&path)? == digest, "설계 원본 변경");
+        return Ok(());
+    }
     for n in 1..=count {
         let start = Instant::now();
         handle.update(cx, |d, w, cx| d.home_action(Action::Tool("solid"), w, cx))?;

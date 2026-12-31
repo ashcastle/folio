@@ -10,7 +10,7 @@ use anyhow::{Context, Result, ensure};
 use gpui::RenderImage;
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, mpsc},
+    sync::{Arc, Mutex, Weak, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -34,7 +34,49 @@ pub enum Request {
     Save(Save),
     #[cfg(target_os = "macos")]
     Print(async_channel::Sender<Result<Vec<u8>>>),
-    Discard,
+    Discard(Option<Arc<PathBuf>>),
+}
+
+// A GPUI close is queued behind any render already in progress. A second
+// tab can reach the kernel before the first one has offered its cache.
+// Bridge that gap without blocking GPUI or keeping any document alive.
+struct Releasing(Mutex<Weak<PathBuf>>);
+static RELEASING: Releasing = Releasing(Mutex::new(Weak::new()));
+
+impl Releasing {
+    fn mark(&self, path: &Path) -> Arc<PathBuf> {
+        let ticket = Arc::new(path.to_owned());
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Arc::downgrade(&ticket);
+        ticket
+    }
+
+    fn wait(&self, path: &Path, mut cancelled: impl FnMut() -> bool) -> Result<()> {
+        let pending = self.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if pending.upgrade().as_deref().is_none_or(|p| p != path) {
+            return Ok(());
+        }
+        let start = Instant::now();
+        // A missed handoff is safe. Never wait indefinitely for an editor
+        // that might still be processing an expensive operation.
+        while pending.strong_count() != 0 && start.elapsed() < Duration::from_secs(3) {
+            ensure!(!cancelled(), "3D 설계 열기 취소");
+            thread::sleep(Duration::from_millis(8));
+        }
+        if std::env::var_os("FOLIO_PROFILE").is_some() {
+            eprintln!(
+                "Folio 3D previous tab released after {:?}, pending {}.",
+                start.elapsed(),
+                pending.strong_count()
+            );
+        }
+        Ok(())
+    }
+}
+
+impl Request {
+    pub fn discard(solid: Option<&Path>) -> Self {
+        Self::Discard(solid.map(|path| RELEASING.mark(path)))
+    }
 }
 pub struct Frame {
     pub hover: bool,
@@ -95,6 +137,8 @@ struct Target {
 struct Session {
     id: &'static str,
     editor: Box<dyn Editor>,
+    // Drop after the editor, whose kernel publishes any pending cache.
+    releasing: Option<Arc<PathBuf>>,
     file: Option<PathBuf>,
     target: Option<Target>,
     saved: Option<u64>,
@@ -145,6 +189,7 @@ impl Session {
         );
         let open = || -> Result<Box<dyn Editor>> {
             if let ("solid", Some(path)) = (id, input) {
+                RELEASING.wait(path, || output.is_closed())?;
                 return super::solid::open_watched(path, size, |view, status, progress| {
                     if output.is_closed() {
                         return false;
@@ -198,6 +243,7 @@ impl Session {
         Ok(Self {
             id,
             editor,
+            releasing: None,
             file,
             target,
             saved,
@@ -397,7 +443,8 @@ impl Session {
                             })();
                             let _ = send.try_send(result);
                         }
-                        Request::Discard => {
+                        Request::Discard(ticket) => {
+                            self.releasing = ticket;
                             self.clear()?;
                             return Ok(());
                         }
@@ -475,10 +522,11 @@ impl Session {
                 caret: self.editor.text_input(),
             };
             if output.send_blocking(Ok(Reply::Changed(result))).is_err() {
-                if input
+                if let Some(Request::Discard(ticket)) = input
                     .try_iter()
-                    .any(|request| matches!(request, Request::Discard))
+                    .find(|request| matches!(request, Request::Discard(_)))
                 {
+                    self.releasing = ticket;
                     self.clear()?;
                 }
                 break;
@@ -491,6 +539,23 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_queued_close_only_holds_the_same_design_and_can_be_cancelled() -> Result<()> {
+        let releasing = Releasing(Mutex::new(Weak::new()));
+        let path = Path::new("조립품.solidcraft");
+        let pending = releasing.mark(path);
+        releasing.wait(Path::new("도면.solidcraft"), || panic!("unrelated"))?;
+        assert!(releasing.wait(path, || true).is_err());
+        let mut ticket = Some(pending);
+        releasing.wait(path, || {
+            assert!(ticket.take().is_some());
+            false
+        })?;
+        assert!(ticket.is_none());
+        releasing.wait(path, || panic!("stale close"))?;
+        Ok(())
+    }
 
     fn save(path: &Path, format: &str) -> Save {
         Save {

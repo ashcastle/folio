@@ -1,0 +1,117 @@
+diff --git a/crates/doc/src/eval.rs b/crates/doc/src/eval.rs
+--- a/crates/doc/src/eval.rs
++++ b/crates/doc/src/eval.rs
+@@ -4373,16 +4373,38 @@
+ /// whenever exact face names can be materialized without meshing. What the bodies that could not
+ /// be detached still pin of earlier `ModelState`s is [`ancestry::Ancestry::pinned`].
+ fn detach_state_for_cache(state: &Arc<ModelState>) -> Arc<ModelState> {
++    detach_in_batch(state, None)
++}
++
++// Only adjacent snapshots in a private first evaluation can share the
++// same detached body. Live edits and subsequent cache writes use the
++// single-state path. Each body keeps its own lineage marker.
++fn detach_in_batch(state: &Arc<ModelState>, previous: Option<(&ModelState, &ModelState)>) -> Arc<ModelState> {
+     let needs_copy = state
+         .bodies
+         .iter()
+         .any(|b| b.names.retains_ancestors() || b.cuts.try_lock().is_ok_and(|c| !c.is_empty()) || b.sections.try_lock().is_ok_and(|s| !s.is_empty()));
+     if needs_copy {
+         let mut detached = (**state).clone();
+-        for b in &mut detached.bodies {
++        for (index, b) in detached.bodies.iter_mut().enumerate() {
++            let keep_made = b.names.origin.as_ref().is_some_and(|o| o.feature.shell_piece_order);
++            // A write to any field other than made detaches ModelBodyData.
++            // Only reuse the result of a successful name resolution. These
++            // private snapshots have not been queried for cuts or sections.
++            if let Some((source, saved)) = previous
++                && let Some(before) = source.bodies.get(index)
++                && Arc::ptr_eq(&b.data, &before.data)
++                && b.names.retains_ancestors()
++                && !saved.bodies[index].names.retains_ancestors()
++            {
++                b.data = saved.bodies[index].data.clone();
++                if !keep_made {
++                    b.made = crate::lineage::Made::Before;
++                }
++                continue;
++            }
+             b.cuts = Arc::default();
+             b.sections = Arc::default();
+-            let keep_made = b.names.origin.as_ref().is_some_and(|o| o.feature.shell_piece_order);
+             if let Some(cell) = crate::naming::try_detach_for_cache(b) {
+                 b.names = cell;
+                 if !keep_made {
+@@ -4394,6 +4416,58 @@
+     } else {
+         state.clone()
+     }
++}
++
++#[cfg(test)]
++#[test]
++fn folio_first_batch_reuses_only_successfully_detached_and_unchanged_bodies() {
++    let mut doc = Document::new("box");
++    doc.add_feature(
++        FeatureKind::Box {
++            corner: ["0".into(), "0".into(), "0".into()],
++            length: "20".into(), width: "10".into(), height: "10".into(),
++            centred: false, operation: crate::Operation::NewBody, turn: None,
++        },
++        None,
++    ).unwrap();
++    let mut model = Model::new();
++    model.evaluate(&doc);
++    let source = model.state();
++    assert!(source.bodies[0].names.retains_ancestors());
++    source.bodies[0].cuts.lock().unwrap().push(Cut { key: 1, left: None });
++    source.bodies[0].sections.lock().unwrap().push((1, None));
++    let saved = detach_state_for_cache(&source);
++    assert!(!saved.bodies[0].names.retains_ancestors());
++
++    // "made" is per feature even when the remaining fields are identical.
++    let mut next = (*source).clone();
++    next.bodies[0].made = crate::lineage::Made::Unknown;
++    let next = Arc::new(next);
++    let held = detach_in_batch(&next, Some((&source, &saved)));
++    assert!(Arc::ptr_eq(&held.bodies[0].data, &saved.bodies[0].data));
++    assert!(matches!(next.bodies[0].made, crate::lineage::Made::Unknown));
++    assert!(matches!(held.bodies[0].made, crate::lineage::Made::Before));
++    assert!(held.bodies[0].cuts.lock().unwrap().is_empty());
++    assert!(held.bodies[0].sections.lock().unwrap().is_empty());
++
++    // An earlier failure to resolve names must never suppress a retry.
++    let retry = detach_in_batch(&next, Some((&source, &source)));
++    assert!(!retry.bodies[0].names.retains_ancestors());
++    assert!(!Arc::ptr_eq(&retry.bodies[0].data, &source.bodies[0].data));
++
++    let mut renamed = (*next).clone();
++    renamed.bodies[0].name = "changed".into();
++    let changed = detach_in_batch(&Arc::new(renamed), Some((&source, &saved)));
++    assert_eq!(changed.bodies[0].name, "changed");
++    assert_ne!(changed.bodies[0].name, held.bodies[0].name);
++    assert!(!Arc::ptr_eq(&changed.bodies[0].data, &held.bodies[0].data));
++
++    // An independent cache write never consults the previous batch.
++    held.bodies[0].cuts.lock().unwrap().push(Cut { key: 2, left: None });
++    held.bodies[0].sections.lock().unwrap().push((2, None));
++    let later = detach_state_for_cache(&held);
++    assert!(later.bodies[0].cuts.lock().unwrap().is_empty());
++    assert!(later.bodies[0].sections.lock().unwrap().is_empty());
+ }
+
+ /// Retained body bytes of earlier `ModelState`s still reachable through un-detached `NameCell`
+@@ -4470,9 +4544,12 @@
+         // Preserve insertion order, including replacement of a repeated key.
+         let mut states: Vec<_> = self.store.map.into_iter().collect();
+         states.sort_unstable_by_key(|(_, entry)| entry.value.0);
++        let mut previous: Option<(Arc<ModelState>, Arc<ModelState>)> = None;
+         for (key, entry) in states {
+             let mut whole = entry.value.1;
+-            whole.state = detach_state_for_cache(&whole.state);
++            let detached = detach_in_batch(&whole.state, previous.as_ref().map(|(source, saved)| (&**source, &**saved)));
++            previous = Some((whole.state, Arc::clone(&detached)));
++            whole.state = detached;
+             let display = whole.state.display_units();
+             if let Ok(mut cache) = cache.lock() {
+                 cache.put_state(key, whole, entry.bytes, &display);

@@ -1,0 +1,164 @@
+diff --git a/crates/io/src/design_lock.rs b/crates/io/src/design_lock.rs
+--- a/crates/io/src/design_lock.rs
++++ b/crates/io/src/design_lock.rs
+@@ -38,6 +38,21 @@
+ }
+
+ impl FileStamp {
++    /// True only when the source can still be read and every byte matches
++    /// the design we opened. Size and timestamps alone cannot prove this.
++    #[cfg(not(target_arch = "wasm32"))]
++    pub fn same_opened_file(&self, path: &str) -> bool {
++        if self.sha256.is_none() || crate::vfs::check(path).is_err() {
++            return false;
++        }
++        let Some(now) = stamp(path) else { return false };
++        if now.len != self.len || now.modified_ns != self.modified_ns {
++            return false;
++        }
++        let Ok(mut source) = std::fs::File::open(path) else { return false };
++        now.with_file_digest(&mut source) == *self && stamp(path) == Some(now)
++    }
++
+     fn from_metadata(meta: &std::fs::Metadata) -> Option<Self> {
+         let modified_ns = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos());
+         meta.is_file().then_some(Self { len: meta.len(), modified_ns, sha256: None })
+diff --git a/crates/io/src/design/import_cache.rs b/crates/io/src/design/import_cache.rs
+--- a/crates/io/src/design/import_cache.rs
++++ b/crates/io/src/design/import_cache.rs
+@@ -11,6 +11,7 @@
+ static WRITER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+ /// A converted STEP import's entry ([`ImportCache::step_store`]).
+ const STORED_EXT: &str = "step-import";
++const DISPLAY_EXT: &str = "folio-display";
+ /// Writes still waiting for what they store to be complete ([`ImportCache::write_after`]), by
+ /// entry path. Each stays listed until it is done, so every reader and [`ImportCache::clear`]
+ /// that comes while it runs waits for it.
+@@ -198,14 +199,13 @@
+
+     /// The kept import `key` ([`STORED_EXT`]), decompressed; any absent, oversized or damaged
+     /// entry is a miss.
+-    fn read_stored(&self, key: &str) -> Option<Vec<u8>> {
+-        let path = self.entry(key, STORED_EXT)?;
++    fn read_stored(&self, key: &str, extension: &str, limit: u64) -> Option<Vec<u8>> {
++        let path = self.entry(key, extension)?;
+         let metadata = std::fs::symlink_metadata(&path).ok()?;
+         if !metadata.file_type().is_file() || metadata.len() > self.budget {
+             return None;
+         }
+         let file = std::fs::File::open(&path).ok()?;
+-        let limit = max_expanded().saturating_mul(4) as u64;
+         let mut bytes = Vec::new();
+         flate2::read::DeflateDecoder::new(std::io::BufReader::new(file)).take(limit.saturating_add(1)).read_to_end(&mut bytes).ok()?;
+         if bytes.len() as u64 > limit {
+@@ -217,8 +217,8 @@
+     }
+
+     /// Keep `bytes` as import `key`, compressed, replacing the file atomically.
+-    fn write_stored(&self, key: &str, bytes: &[u8]) -> Result<()> {
+-        let path = self.entry(key, STORED_EXT).ok_or_else(|| invalid("import cache key"))?;
++    fn write_stored(&self, key: &str, extension: &str, bytes: &[u8]) -> Result<()> {
++        let path = self.entry(key, extension).ok_or_else(|| invalid("import cache key"))?;
+         let mut encoder = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::fast());
+         encoder.write_all(bytes).map_err(invalid)?;
+         let packed = encoder.finish().map_err(invalid)?;
+@@ -356,16 +356,22 @@
+     ) {
+         let Some(path) = self.path(&key) else { return };
+         let cache = self.clone();
+-        let done = std::sync::Arc::new(Done::default());
+-        let finished = Finished(done.clone());
+-        let write = move || {
+-            // Marks the write done when this closure ends, written or not.
+-            let _finished = finished;
++        Self::schedule(path, move || {
+             // An import check may have healed a part since opening.
+             let Some(model) = prepare(&doc) else { return };
+             if let Err(e) = cache.write(&key, &doc, &model, &reply) {
+                 log::info!("import was not cached: {e}");
+             }
++        });
++    }
++
++    fn schedule(path: PathBuf, task: impl FnOnce() + Send + 'static) {
++        let done = std::sync::Arc::new(Done::default());
++        let finished = Finished(done.clone());
++        let write = move || {
++            // Marks the write done on return, panic or failure to spawn.
++            let _finished = finished;
++            task();
+         };
+         #[cfg(target_arch = "wasm32")]
+         {
+@@ -398,6 +404,48 @@
+         for done in mine {
+             done.wait();
+         }
++    }
++
++    /// A private worker handles one design. Its owner can reclaim it
++    /// while the optional cache is being written, without blocking on I/O.
++    pub fn writes_pending() -> bool {
++        PENDING.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().any(|(_, done)| !done.is_done())
++    }
++
++    /// The display buffer shares the model's storage budget and lifetime.
++    /// Its key includes the trusted build, the exact source file and the
++    /// ordered list of bodies. Only the renderer consumes the buffer.
++    pub const DISPLAY_LIMIT: usize = 96 << 20;
++
++    pub fn display_key(path: &str, stamp: &crate::design_lock::FileStamp, bodies: &[u8]) -> Option<String> {
++        let identity = native_cache::import_store_identity()?;
++        let tuple = ("folio-display/1", identity, path, stamp, digest(bodies));
++        Some(digest(&serde_json::to_vec(&tuple).ok()?))
++    }
++
++    pub fn read_display(&self, key: &str) -> Option<Vec<u8>> {
++        let mut bytes = self.read_stored(key, DISPLAY_EXT, (Self::DISPLAY_LIMIT + 96) as u64)?;
++        let end = bytes.len().checked_sub(32)?;
++        let size = end.checked_sub(64)?;
++        if bytes[size..end] != *key.as_bytes() || solidcraft_format::container::sha256(&bytes[..end]) != bytes[end..] {
++            return None;
++        }
++        bytes.truncate(size);
++        Some(bytes)
++    }
++
++    pub fn write_display(&self, key: String, mut bytes: Vec<u8>) {
++        let Some(path) = self.entry(&key, DISPLAY_EXT) else { return };
++        if bytes.len() > Self::DISPLAY_LIMIT {
++            return;
++        }
++        let cache = self.clone();
++        Self::schedule(path, move || {
++            bytes.extend_from_slice(key.as_bytes());
++            let digest = solidcraft_format::container::sha256(&bytes);
++            bytes.extend_from_slice(&digest);
++            let _ = cache.write_stored(&key, DISPLAY_EXT, &bytes);
++        });
+     }
+
+     /// Wait for every write of this cache still pending ([`Self::write_after`]).
+@@ -423,7 +471,7 @@
+             let entry = entry.map_err(invalid)?;
+             let path = entry.path();
+             let managed = path.file_stem().and_then(|name| name.to_str()).and_then(|key| self.path(key)).is_some();
+-            if managed && entry.file_type().map_err(invalid)?.is_file() && path.extension().is_some_and(|e| e == "sc" || e == STORED_EXT) {
++            if managed && entry.file_type().map_err(invalid)?.is_file() && path.extension().is_some_and(|e| e == "sc" || e == STORED_EXT || e == DISPLAY_EXT) {
+                 let meta = entry.metadata().map_err(invalid)?;
+                 entries.push((meta.modified().map_err(invalid)?, path, meta.len()));
+             }
+@@ -470,11 +518,11 @@
+     }
+
+     fn read(&self, key: &str) -> Option<Vec<u8>> {
+-        self.cache.read_stored(key)
++        self.cache.read_stored(key, STORED_EXT, max_expanded().saturating_mul(4) as u64)
+     }
+
+     fn write(&self, key: &str, bytes: &[u8]) {
+-        if let Err(e) = self.cache.write_stored(key, bytes) {
++        if let Err(e) = self.cache.write_stored(key, STORED_EXT, bytes) {
+             log::info!("a STEP import was not kept: {e}");
+         }
+     }

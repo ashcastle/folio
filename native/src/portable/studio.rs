@@ -73,6 +73,10 @@ pub(super) struct Pane {
 
 impl EventEmitter<Signal> for Pane {}
 
+fn inspector_width(width: f32) -> f32 {
+    (width * 0.21).clamp(215., 272.).round()
+}
+
 impl Pane {
     pub fn open(
         id: &'static str,
@@ -82,9 +86,12 @@ impl Pane {
         cx: &mut gpui::App,
     ) -> Result<Entity<Self>> {
         let screen = w.viewport_size();
+        let width = f32::from(screen.width);
+        // Tabs, header, one toolbar row and status. The canvas still sends
+        // its exact size after layout (e.g. if a narrow toolbar wraps).
         let size = api::Size {
-            w: (f32::from(screen.width) - 238.).max(320.),
-            h: (f32::from(screen.height) - 143.).max(180.),
+            w: (width - inspector_width(width)).max(320.),
+            h: (f32::from(screen.height) - (37. + 39. + 40. + 26.)).max(180.),
             scale: w.scale_factor(),
         };
         let (file, title) = match &source {
@@ -371,7 +378,11 @@ impl Pane {
         if let Some(opening) = self.opening.take() {
             opening.close();
         }
-        let _ = self.send.send(Request::Discard);
+        let solid = self
+            .file
+            .as_deref()
+            .filter(|_| self.id == "solid" && self.ready && !self.dirty && !self.failed);
+        let _ = self.send.send(Request::discard(solid));
     }
     pub fn input(&mut self, event: Event, cx: &mut Context<Self>) {
         if self.failed || !self.ready && !matches!(event, Event::Visible(_)) {
@@ -946,9 +957,7 @@ impl Render for Pane {
                 .flex_none()
                 .h_full()
                 .min_h_0()
-                .w(px(
-                    (f32::from(w.viewport_size().width) * 0.21).clamp(215., 272.)
-                ))
+                .w(px(inspector_width(w.viewport_size().width.into())))
                 .bg(rgb(0xf7faff))
                 .border_l_1()
                 .border_color(rgb(0xc1d3ee))

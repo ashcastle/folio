@@ -3,7 +3,7 @@
 The 3D editor lives in the GPUI tab in
 [`native/src/studio/solid.rs`](../../../native/src/studio/solid.rs). It owns
 the camera, sketch input, property fields, selection, timeline and drawing.
-Each tab starts one private `folio-solid --worker-v1` process for the exact
+Each tab owns one private `folio-solid --worker-v1` process for the exact
 SolidCraft model, solver, undo history, import and export. It has no window
 or listening port. The worker exits on pipe close.
 
@@ -200,6 +200,13 @@ Shared meshes still count once. A partial history can already contain
 recomputed entries that have been charged, so it keeps updating this
 accounting one state at a time.
 
+During the first evaluation the [undo cache](share-states.patch) can
+share a detached body with the preceding retained state. This requires
+the same body data in the same slot and successful resolution of its
+names. A changed body, a different position or an unresolved name takes
+the usual path. A feature's lineage marker stays on its own step. The
+optimization ends when the private batch is published.
+
 When a normal model cache exceeds its byte budget, Folio tries to
 store repeated, ordered lists of feature outputs once before discarding
 intermediate model states. This extension is confined to the optional
@@ -228,12 +235,37 @@ This keeps the fingerprints valid on the next open. Cache validation
 still checks the records, geometry and feature fingerprints. Only the
 session that opens the design builds the edit history. Standalone
 design snapshots skip the mass and bounds calculations used by imports.
-When the user closes a tab after a rebuild, GPUI can ask one worker
-to finish its cache write in the background. A new open of the same
-path waits for that write on the loading thread and remains cancellable.
-The host allows up to 45 seconds for this optional work. Interrupting
-an open still ends the worker immediately. If the write is incomplete
-or damaged, a later open can evaluate the source again.
+
+### Reopening a project
+
+On a normal tab close GPUI allows one worker up to 45 seconds to finish
+its [optional writes](reopen.patch) in the background. The next tab can
+claim that process once if the project and worker paths match. The
+worker verifies length, timestamp and SHA-256 against the original open
+before returning the model. An edit, preview or other command after
+opening ends this option. Other tabs opening the same file can wait for
+the write on their loading thread. Cancelling an open still terminates
+its worker. A crash recovery journal always requests a fresh open.
+
+Both this handoff and [display caching](folio/display.rs) are opt-in.
+They apply to an allowlist of self-contained native design operations in
+unsigned projects up to 64 MiB with at least 1,024 features. Projects with
+external links, canvases or point clouds follow the normal open path.
+
+For 128 to 100,000 bodies, Folio can keep a 1 to 96 MiB drawing in the
+same local storage budget as the evaluated model. It compresses the
+drawing on a background thread. The worker accepts a drawing only after
+loading a validated model without recomputing features. It checks the
+source, engine identity, body order, visibility, tolerance, digest and
+record bounds. The GPUI reader still validates the actual vertex and
+triangle data. A missing or corrupt drawing triggers fresh tessellation.
+Drawing bytes never become kernel geometry or enter a saved file.
+
+Within the tab, the worker looks up each segment by its display cell.
+Inserting or reordering a body leaves other cells usable. A new or
+transformed body needs its own mesh. Weak references protect the cell
+identities without retaining the kernel meshes. The worker reports
+`display_hits` when it uses saved segments.
 
 The worker reports the number of recomputed features in the open reply.
 The installer check requires zero on an unchanged repeat, including

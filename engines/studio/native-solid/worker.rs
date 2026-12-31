@@ -12,6 +12,8 @@ use std::{
     path::Path,
 };
 
+#[path = "folio/display.rs"]
+mod display;
 #[path = "folio/loading.rs"]
 mod loading;
 
@@ -60,9 +62,48 @@ impl Reply {
         Ok(())
     }
 
+    fn write_body(&mut self, body: &solidcraft_engine::doc::ModelBody) -> Result<[usize; 3]> {
+        let mesh = body.mesh();
+        self.reserve(36 * mesh.positions.len() + 16 * mesh.triangles.len())?;
+        for (i, &point) in mesh.positions.iter().enumerate() {
+            self.point(point);
+            let n = mesh.normals.get(i).map_or([0.; 3], |v| v.to_f32());
+            for x in n {
+                self.bytes.extend(x.to_le_bytes());
+            }
+        }
+        for (i, &[a, b, c]) in mesh.triangles.iter().enumerate() {
+            let face = mesh.tri_face.get(i).copied().unwrap_or(u32::MAX);
+            for index in [a, b, c, face] {
+                self.bytes.extend(index.to_le_bytes());
+            }
+        }
+        let mut edges = 0;
+        for (i, points) in mesh.edges.iter().enumerate() {
+            if points.len() < 2 || mesh.seams.get(i) == Some(&true) {
+                continue;
+            }
+            self.reserve(4)?;
+            let index = if mesh.display_only_edges {
+                u32::MAX
+            } else {
+                i as u32
+            };
+            self.bytes.extend(index.to_le_bytes());
+            self.line(points)?;
+            edges += 1;
+        }
+        Ok([mesh.positions.len(), mesh.triangles.len(), edges])
+    }
+
     // Vertex records use world-space doubles, then three f32 normal components.
     // Faces and edges keep their kernel indices, including gaps from hidden seams.
-    fn geometry(&mut self, s: &Session) -> Result<()> {
+    fn geometry(
+        &mut self,
+        s: &Session,
+        display: &display::Display,
+        keep: Option<&display::Entry>,
+    ) -> Result<()> {
         let state = s.world_state()?;
         let entries: Vec<_> = state
             .bodies
@@ -72,6 +113,7 @@ impl Reply {
                     body,
                     s.body_visible(&body.name),
                     s.display_opacity(&body.name),
+                    display.get(body),
                 )
             })
             .collect();
@@ -82,8 +124,9 @@ impl Reply {
         if entries.len() >= PARALLEL_MIN {
             let cold: Vec<_> = entries
                 .iter()
-                .filter_map(|&(body, visible, opacity)| {
-                    (visible && opacity > 0.0 && body.cached_mesh().is_none()).then_some(body)
+                .filter_map(|&(body, visible, opacity, saved)| {
+                    (visible && opacity > 0.0 && saved.is_none() && body.cached_mesh().is_none())
+                        .then_some(body)
                 })
                 .collect();
             if cold.len() >= PARALLEL_MIN {
@@ -92,46 +135,25 @@ impl Reply {
                 });
             }
         }
+        let mut display_hits = 0usize;
         let mut bodies = Vec::with_capacity(entries.len());
-        for (body, visible, opacity) in entries {
+        for (body, visible, opacity, saved) in entries {
             let mut meta = json!({
                 "name":body.name, "feature":body.feature, "visible":visible, "mesh":body.body.is_mesh(),
                 "color":s.doc.body_color(body), "opacity":s.doc.model_body_opacity(body) * opacity,
                 "vertices":0, "triangles":0, "edges":0, "faces":[]
             });
             if visible && opacity > 0.0 {
-                let mesh = body.mesh();
-                self.reserve(36 * mesh.positions.len() + 16 * mesh.triangles.len())?;
-                for (i, &point) in mesh.positions.iter().enumerate() {
-                    self.point(point);
-                    let n = mesh.normals.get(i).map_or([0.; 3], |v| v.to_f32());
-                    for x in n {
-                        self.bytes.extend(x.to_le_bytes());
-                    }
-                }
-                for (i, &[a, b, c]) in mesh.triangles.iter().enumerate() {
-                    let face = mesh.tri_face.get(i).copied().unwrap_or(u32::MAX);
-                    for index in [a, b, c, face] {
-                        self.bytes.extend(index.to_le_bytes());
-                    }
-                }
-                let mut edges = 0;
-                for (i, points) in mesh.edges.iter().enumerate() {
-                    if points.len() < 2 || mesh.seams.get(i) == Some(&true) {
-                        continue;
-                    }
-                    self.reserve(4)?;
-                    let index = if mesh.display_only_edges {
-                        u32::MAX
-                    } else {
-                        i as u32
-                    };
-                    self.bytes.extend(index.to_le_bytes());
-                    self.line(points)?;
-                    edges += 1;
-                }
-                meta["vertices"] = json!(mesh.positions.len());
-                meta["triangles"] = json!(mesh.triangles.len());
+                let [vertices, triangles, edges] = if let Some((data, counts)) = saved {
+                    display_hits += 1;
+                    self.reserve(data.len())?;
+                    self.bytes.extend_from_slice(data);
+                    counts
+                } else {
+                    self.write_body(body)?
+                };
+                meta["vertices"] = json!(vertices);
+                meta["triangles"] = json!(triangles);
                 meta["edges"] = json!(edges);
                 meta["faces"] = Value::Array(
                     s.doc
@@ -142,6 +164,12 @@ impl Reply {
                 );
             }
             bodies.push(meta);
+        }
+        if display_hits != 0 {
+            self.head["display_hits"] = json!(display_hits);
+        }
+        if let Some(entry) = keep {
+            let _ = entry.save(&bodies, &self.bytes);
         }
         let mut sketches = Vec::new();
         for sk in &state.sketches {
@@ -399,19 +427,74 @@ fn allowed(id: &str) -> bool {
 struct Design {
     session: Session,
     revisions: Revisions,
+    reusable: bool,
+    display: display::Display,
 }
 
 impl Design {
+    // Both optimizations require a freshly opened, self-contained
+    // design. Extend this list only for operations with no external input.
+    fn self_contained(&self) -> bool {
+        use solidcraft_engine::doc::FeatureKind as F;
+        let s = &self.session;
+        s.doc.features.len() >= 1024
+            && !s.is_dirty()
+            && s.provenance_chain.is_none()
+            && s.provenance.is_none()
+            && s.disk.as_ref().is_some_and(|d| d.len <= (64 << 20))
+            && s.doc.links.is_empty()
+            && s.doc.canvases.is_empty()
+            && s.doc.point_clouds.is_empty()
+            && s.doc.features.iter().all(|f| match &f.kind {
+                F::Sketch { sketch, .. } => sketch.links.is_empty(),
+                F::BodyTransfer { .. }
+                | F::Box { .. }
+                | F::Cylinder { .. }
+                | F::Sphere { .. }
+                | F::Extrude { .. }
+                | F::Sweep { .. }
+                | F::Move { .. }
+                | F::Revolve { .. }
+                | F::Fillet { .. }
+                | F::Scale { .. }
+                | F::Pattern { .. }
+                | F::Coil { .. }
+                | F::Shell { .. }
+                | F::Hole { .. }
+                | F::Remove { .. } => true,
+                _ => false,
+            })
+    }
+
     fn handle(&mut self, q: &Value) -> Result<(Vec<u8>, Vec<u8>)> {
         let operation = field(q, "op")?;
         if operation == "finish-cache" {
+            if q["poll"] == true
+                && self.reusable
+                && solidcraft_engine::io::ImportCache::writes_pending()
+            {
+                return Ok((br#"{"v":1,"bytes":0,"pending":true}"#.to_vec(), Vec::new()));
+            }
             // The host asks only on a normal tab close. A cancelled open
             // or a broken pipe must still terminate immediately.
             solidcraft_engine::wait_for_kept_designs();
             return Ok((br#"{"v":1,"bytes":0}"#.to_vec(), Vec::new()));
         }
+        let reusable = std::mem::take(&mut self.reusable);
         if operation == "open" {
             let (name, ext) = path(q)?;
+            if reusable
+                && q["reuse_pending"] == true
+                && self.session.path.as_deref() == Some(name)
+                && self
+                    .session
+                    .disk
+                    .as_ref()
+                    .is_some_and(|d| d.same_opened_file(name))
+            {
+                self.reusable = true;
+                return self.open_state(true, None);
+            }
             if !matches!(
                 ext.as_str(),
                 "sc" | "scprt"
@@ -450,7 +533,23 @@ impl Design {
             // A drawing file loads its linked design. The GPUI editor owns
             // the model history, irrespective of any saved drawing focus.
             fresh.session.model_focus = true;
-            let reply = fresh.state()?;
+            let local = matches!(ext.as_str(), "sc" | "scprt" | "scasm" | "solidcraft")
+                && fresh.self_contained();
+            let mut keep = None;
+            if local
+                && q["display_cache"] == true
+                && let Some(entry) = display::Entry::new(&fresh.session, name)
+            {
+                if let Some(saved) = entry.load(&fresh.session) {
+                    fresh.display = saved;
+                } else {
+                    keep = Some(entry);
+                }
+            }
+            fresh.reusable = local
+                && q["reuse_pending"] == true
+                && (fresh.session.model.recomputed > 0 || keep.is_some());
+            let reply = fresh.open_state(false, keep.as_ref())?;
             *self = fresh;
             return Ok(reply);
         }
@@ -536,7 +635,7 @@ impl Design {
                 head: json!({"revision":self.revisions.current}),
                 bytes: vec![],
             };
-            reply.geometry(&copy)?;
+            reply.geometry(&copy, &self.display, None)?;
             return reply.encode();
         }
         let (command, params) = match operation {
@@ -588,11 +687,25 @@ impl Design {
     }
 
     fn state(&self) -> Result<(Vec<u8>, Vec<u8>)> {
+        self.open_state(false, None)
+    }
+
+    fn open_state(
+        &self,
+        resumed: bool,
+        keep: Option<&display::Entry>,
+    ) -> Result<(Vec<u8>, Vec<u8>)> {
         let mut reply = Reply {
             head: json!({"revision":self.revisions.current, "recomputed":self.session.model.recomputed}),
             bytes: Vec::new(),
         };
-        reply.geometry(&self.session)?;
+        if self.reusable {
+            reply.head["reusable"] = json!(true);
+        }
+        if resumed {
+            reply.head["recomputed"] = json!(0);
+        }
+        reply.geometry(&self.session, &self.display, keep)?;
         reply.encode()
     }
 }
