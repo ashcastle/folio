@@ -630,6 +630,27 @@ class DesktopTests(unittest.TestCase):
                     plist.write_bytes(plistlib.dumps({**info, **change}))
                     mac_modeler(app, versions)
 
+    def test_universal_audio_input_is_preserved_only_on_the_host_in_both_slices(self):
+        check = runpy.run_path(str(ROOT / "scripts/package-universal-mac.py"))["check_audio_input"]
+        info = {"NSMicrophoneUsageDescription": "Record a track"}
+        executables = {"folio-desktop": Path("host"), "folio-solid": Path("helper")}
+        arches = ["arm64", "x86_64"]
+        audio = plistlib.dumps({"com.apple.security.device.audio-input": True}).decode()
+        slices = {(arch, exe): audio if name == "folio-desktop" else ""
+                  for arch in arches for name, exe in executables.items()}
+
+        def read_signature(*args):
+            return slices[args[args.index("--arch") + 1], args[-1]]
+
+        with patch.dict(check.__globals__, run=read_signature):
+            check(info, executables, arches)
+            with self.assertRaisesRegex(ValueError, "usage description"):
+                check({}, executables, arches)
+            for key, original in slices.items():
+                with self.subTest(slice=key), patch.dict(slices, {key: "" if original else audio}):
+                    with self.assertRaisesRegex(ValueError, "entitlement"):
+                        check(info, executables, arches)
+
     def test_desktop_projects_registered_as_alternate_handlers(self):
         package = runpy.run_path(str(ROOT / 'scripts/package-desktop.py'))
         custom = {item['mimeType']: item['ext'] for item in package['ASSOCIATIONS']

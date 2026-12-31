@@ -21,6 +21,17 @@ def digest(path):
         return file_digest(source, "sha256").hexdigest()
 
 
+def check_audio_input(info, executables, architectures):
+    if not info.get("NSMicrophoneUsageDescription", "").strip():
+        raise ValueError("Missing microphone usage description")
+    for name, exe in executables.items():
+        for arch in architectures:
+            xml = run("codesign", "--display", "--arch", arch, "--entitlements", "-", "--xml", exe)
+            rights = plistlib.loads(xml.encode()) if xml else {}
+            if rights.get("com.apple.security.device.audio-input", False) is not (name == "folio-desktop"):
+                raise ValueError(f"Unexpected audio input entitlement on {name} ({arch})")
+
+
 def inspect(app, architectures):
     run("codesign", "--verify", "--deep", "--strict", "-R=identifier \"com.estimate.editor\"", app)
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
@@ -31,6 +42,7 @@ def inspect(app, architectures):
     run("codesign", "--verify", "--strict", '-R=identifier "com.estimate.editor.model"', app / MAC_MODELER)
     for exe in executables.values():
         check_binary(exe, architectures)
+    check_audio_input(info, executables, architectures)
     check_resources(app / "Contents/Resources", mac=True)
     return info, executables
 
@@ -106,7 +118,9 @@ def build(arm, intel, output):
             run("lipo", "-create", first, intel_bin[name], "-output", exe)
         run("codesign", "--force", "--sign", "-", "--timestamp=none", app / MAC_MODELER)
         merge_notices(arm, intel, app)
-        run("codesign", "--force", "--sign", "-", "--identifier", a["CFBundleIdentifier"], app)
+        # Re-signing the merged host without this flag drops its recording entitlement.
+        run("codesign", "--force", "--sign", "-", "--timestamp=none", "--preserve-metadata=entitlements",
+            "--identifier", a["CFBundleIdentifier"], app)
         inspect(app, ["arm64", "x86_64"])
         if shared_resources(app) != resources:
             raise ValueError("Universal bundle resources changed")
