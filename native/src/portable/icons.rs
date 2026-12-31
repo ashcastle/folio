@@ -15,14 +15,26 @@ type IconEntry = (
     &'static LazyLock<Arc<RenderImage>>,
 );
 
+fn catalog_index(tool: &str, id: &str) -> Option<usize> {
+    let find = |scope: &str| {
+        INDEX
+            .binary_search_by(|(t, k, _)| (*t, *k).cmp(&(scope, id)))
+            .ok()
+    };
+    find(tool).or_else(|| find(""))
+}
+
+// A fallback icon can describe many data-dependent controls. Only an exact
+// match in the compiled catalog can be used as a persistent shortcut.
+pub(super) fn fixed(tool: &str, id: &str) -> bool {
+    catalog_index(tool, id).is_some()
+        || id
+            .strip_prefix("tool.")
+            .is_some_and(|k| catalog_index(tool, k).is_some())
+}
+
 fn lookup(tool: &str, id: &str) -> Option<&'static Arc<RenderImage>> {
-    fn exact(tool: &str, id: &str) -> Option<&'static Arc<RenderImage>> {
-        let index = INDEX
-            .binary_search_by(|(t, k, _)| (*t, *k).cmp(&(tool, id)))
-            .ok()?;
-        Some(LazyLock::force(INDEX[index].2))
-    }
-    exact(tool, id).or_else(|| exact("", id))
+    catalog_index(tool, id).map(|index| LazyLock::force(INDEX[index].2))
 }
 
 include!(concat!(env!("OUT_DIR"), "/toolbar.rs"));
@@ -69,6 +81,10 @@ fn artwork(tool: &str, control: &Control) -> Option<&'static Arc<RenderImage>> {
     lookup(tool, id)
         .or_else(|| id.strip_prefix("tool.").and_then(|name| lookup(tool, name)))
         .or_else(|| id.split_once(':').and_then(|(name, _)| lookup(tool, name)))
+        .or_else(|| {
+            id.rsplit_once('.')
+                .and_then(|(group, _)| lookup(tool, group))
+        })
         .or_else(|| fallback.and_then(|id| lookup("app", id)))
 }
 
@@ -76,8 +92,11 @@ pub(super) fn swatch(control: &Control) -> Option<u32> {
     let Control::Button { id, .. } = control else {
         return None;
     };
-    let (kind, color) = id.split_once(":#")?;
-    if matches!(kind, "color" | "pen-color") && color.len() == 6 {
+    let color = id
+        .strip_prefix("swatch.")
+        .or_else(|| id.strip_prefix("color:#"))
+        .or_else(|| id.strip_prefix("pen-color:#"))?;
+    if color.len() == 6 && color.bytes().all(|b| b.is_ascii_hexdigit()) {
         u32::from_str_radix(color, 16).ok()
     } else {
         None
@@ -126,6 +145,17 @@ mod tests {
                 pixels.as_chunks::<4>().0.iter().any(|p| p[3] > 32),
                 "empty icon {number}"
             );
+        }
+    }
+
+    #[test]
+    fn numbered_layers_and_colour_presets_use_their_own_art() {
+        assert!(artwork("photo", &Control::button("layer.42", "이름")).is_some());
+        for id in ["swatch.2a77ce", "color:#2A77CE", "pen-color:#2a77ce"] {
+            assert_eq!(swatch(&Control::button(id, "색")), Some(0x2a77ce));
+        }
+        for id in ["layer.123456", "swatch.fff", "swatch.+12345"] {
+            assert!(swatch(&Control::button(id, "색")).is_none());
         }
     }
 

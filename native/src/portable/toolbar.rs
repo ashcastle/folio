@@ -34,7 +34,7 @@ fn tool(
         .h(px(30.))
         .px(px(5.))
         .gap(px(4.))
-        .tooltip(icons::hint(label))
+        .tooltip(icons::hint(tr(label)))
         .child(icons::app(
             icon,
             if matches!(
@@ -86,11 +86,11 @@ pub(super) fn document(editor: &Editor, width: f32, cx: &Context<Portable>) -> S
         .child(tool("new", "new", "새 문서", Command::New(kind), cx))
         .child(tool("open", "open", "열기…", Command::Open, cx).when(
             width > 950. && (kind != Kind::Markdown || width > 1240.),
-            |d| d.child("열기"),
+            |d| d.child(tr("열기")),
         ))
         .child(tool("save", "save", "저장", Command::Save(false), cx).when(
             width > 950. && (kind != Kind::Markdown || width > 1240.),
-            |d| d.child("저장"),
+            |d| d.child(tr("저장")),
         ))
         .child(tool(
             "save-as",
@@ -124,7 +124,7 @@ pub(super) fn document(editor: &Editor, width: f32, cx: &Context<Portable>) -> S
                     .px(px(6.))
                     .h(px(30.))
                     .opacity(0.4)
-                    .tooltip(icons::hint(label))
+                    .tooltip(icons::hint(tr(label)))
                     .child(icons::app(id, 16.)),
             );
         }
@@ -155,7 +155,7 @@ pub(super) fn document(editor: &Editor, width: f32, cx: &Context<Portable>) -> S
                     .when(editor.markdown_view() == mode, |d| {
                         d.bg(rgb(0xdcecff)).border_1().border_color(rgb(0x7aa1d2))
                     })
-                    .when(width > 1030., |d| d.child(label)),
+                    .when(width > 1030., |d| d.child(tr(label))),
             );
         }
     }
@@ -177,7 +177,7 @@ pub(super) fn document(editor: &Editor, width: f32, cx: &Context<Portable>) -> S
             )
             .bg(rgb(0xdcecff))
             .text_color(rgb(0x16499b))
-            .child("페이지 · 서식 편집"),
+            .child(tr("페이지 · 서식 편집")),
         );
     }
     let zoom = div()
@@ -188,7 +188,7 @@ pub(super) fn document(editor: &Editor, width: f32, cx: &Context<Portable>) -> S
         .child(tool("smaller", "minus", "축소", Command::Zoom(-1), cx))
         .child(
             button("reset-zoom", Command::Zoom(0), cx)
-                .tooltip(icons::hint("기본 크기"))
+                .tooltip(icons::hint(tr("기본 크기")))
                 .child(format!("{}%", editor.zoom)),
         )
         .child(tool("larger", "plus", "확대", Command::Zoom(1), cx));
@@ -238,7 +238,11 @@ pub(super) fn find(
         .border_color(rgb(0xb6c9e4))
         .child(
             row()
-                .child(div().w(px(39.)).child("찾기"))
+                .child(
+                    div()
+                        .w(px(if language::english() { 54. } else { 39. }))
+                        .child(tr("찾기")),
+                )
                 .child(slot(query))
                 .child(tool(
                     "find-previous",
@@ -257,7 +261,11 @@ pub(super) fn find(
         )
         .child(
             row()
-                .child(div().w(px(39.)).child("바꾸기"))
+                .child(
+                    div()
+                        .w(px(if language::english() { 54. } else { 39. }))
+                        .child(tr("바꾸기")),
+                )
                 .child(slot(to))
                 .child(
                     tool(
@@ -267,7 +275,7 @@ pub(super) fn find(
                         Command::Replace(false),
                         cx,
                     )
-                    .child("바꾸기"),
+                    .child(tr("바꾸기")),
                 )
                 .child(
                     tool(
@@ -277,7 +285,7 @@ pub(super) fn find(
                         Command::Replace(true),
                         cx,
                     )
-                    .child("모두"),
+                    .child(tr("모두")),
                 )
                 .child(tool(
                     "hide-find",

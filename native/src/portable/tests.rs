@@ -824,7 +824,16 @@ fn masked_inspector_handles_ime_and_unicode_without_exposing_plaintext(cx: &mut 
         );
         assert_eq!(editor.buffer.text(), "•••");
         assert_eq!(editor.take_value(), "a🔐!");
+        assert!(editor.buffer.text().is_empty());
         assert!(editor.take_value().is_empty());
+    });
+    field.update_in(cx, |editor, w, cx| {
+        // Reuse a masked connection field after taking the previous value.
+        editor.replace_text_in_range(None, &"a".repeat(16_384), w, cx);
+        editor.replace_text_in_range(Some(0..3), "한", w, cx);
+        editor.replace_text_in_range(None, "x", w, cx);
+        assert_eq!(editor.take_value(), format!("한{}", "a".repeat(16_381)));
+        assert!(editor.buffer.text().is_empty());
     });
 }
 

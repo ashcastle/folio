@@ -27,6 +27,10 @@ mod markup;
 mod package;
 mod portable;
 mod recovery;
+// Exercise the worker's progress scheduler on all desktop CI hosts.
+#[cfg(test)]
+#[path = "../../engines/studio/native-solid/folio/updates.rs"]
+mod solid_updates;
 mod storage;
 mod studio;
 mod tools;

@@ -126,11 +126,15 @@ fn windows_print_imports() {
     }
 }
 
+#[path = "src/portable/language_build.rs"]
+mod language_build;
+
 #[path = "art/toolbar.rs"]
 mod toolbar;
 
 fn main() {
     toolbar::build();
+    language_build::build();
     println!("cargo:rustc-check-cfg=cfg(folio_tauri)");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         windows_resources();

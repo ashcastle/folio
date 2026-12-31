@@ -473,13 +473,22 @@ def large_design(binary, directory, source):
     results = {}
 
     with worker(binary, folder, timeout=900) as (call, start):
+        updates = []
+
         def update(reply):
+            updates.append(time.monotonic())
             if reply["features"][1]:
                 results.setdefault("first_count_ms", elapsed(start))
             if reply["bytes"]:
                 results.setdefault("first_partial_ms", elapsed(start))
 
         original = call("open", path=source, progress=True, partial=True, update=update)
+        # Separate gaps between progress messages from process startup and
+        # transfer of the final geometry. Small files may have no updates.
+        results["progress_messages"] = len(updates)
+        if len(updates) > 1:
+            gap = max(b - a for a, b in zip(updates, updates[1:]))
+            results["max_progress_gap_ms"] = round(1000 * gap, 2)
         results.update(open_ms=elapsed(start, original), recomputed=original["recomputed"],
                        display_bytes=original["bytes"], features=len(original["features"]),
                        bodies=len(original["bodies"]), triangles=sum(b["triangles"] for b in original["bodies"]))

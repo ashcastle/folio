@@ -20,6 +20,8 @@ gpui = {version = "=0.3.0", default-features = false, features = ["font-kit"]}
 anyhow = "1"
 encoding_rs = "0.8"
 url="2"
+ureq = "=3.5.2"
+zeroize = "=1.9.2"
 unicode-segmentation = "1"
 rhwp = {path=".deps/rhwp", default-features=false}
 roxmltree = "=0.21.3"

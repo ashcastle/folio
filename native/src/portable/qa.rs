@@ -1,6 +1,7 @@
 //! Runs only in a visual-tests build. Capture actual GPUI frames without
 //! activating the window or sending keyboard events to other applications.
 pub(super) mod interactions;
+pub(crate) use interactions::target as check_target;
 mod restart;
 mod tools;
 use super::*;
@@ -84,6 +85,45 @@ async fn exercise(handle: Handle, out: &Path, cx: &mut AsyncApp) -> Result<()> {
         }
         return tools::launches(handle, out, cx, count).await;
     }
+    let preferences = std::env::var_os("FOLIO_CHECK_PREFERENCES").is_some();
+    if preferences {
+        let initial = language::english();
+        for english in [!initial, initial] {
+            let (button, caption, name) = if english {
+                ("lang-en", "Save", "home-english")
+            } else {
+                ("lang-ko", "저장", "home-korean")
+            };
+            interactions::click(handle, cx, button)?;
+            ensure!(language::english() == english && language::tr("저장") == caption);
+            capture(handle, cx, out, name).await?;
+        }
+        eprintln!("Folio GPUI home language switch and return OK");
+        for (id, view) in [
+            ("home-icons", home::View::Icons),
+            ("home-list", home::View::List),
+            ("home-tiles", home::View::Tiles),
+        ] {
+            interactions::click(handle, cx, id)?;
+            ensure!(handle.read_with(cx, |d, _| d.launcher.view == view)?);
+            capture(handle, cx, out, id).await?;
+        }
+        if std::env::var_os("FOLIO_CHECK_NARROW").is_none() {
+            for visible in [false, true] {
+                interactions::click(handle, cx, "home-tasks")?;
+                ensure!(handle.read_with(cx, |d, _| d.launcher.tasks == visible)?);
+                if !visible {
+                    capture(handle, cx, out, "home-collapsed").await?;
+                }
+            }
+        }
+        interactions::click(handle, cx, "all-tools")?;
+        ensure!(handle.read_with(cx, |d, _| d.chooser.is_some())?);
+        capture(handle, cx, out, "home-search").await?;
+        interactions::click(handle, cx, "back-home")?;
+        ensure!(handle.read_with(cx, |d, _| d.chooser.is_none())?);
+        eprintln!("Folio GPUI home views, tool search and return OK");
+    }
     handle.update(cx, |d, w, cx| {
         d.show_chooser(chooser::List::Templates, w, cx)
     })?;
@@ -101,6 +141,9 @@ async fn exercise(handle: Handle, out: &Path, cx: &mut AsyncApp) -> Result<()> {
             interactions::print_preview(handle, cx, out, id).await?;
         }
         if id == "markdown" {
+            if std::env::var_os("FOLIO_CHECK_BUTTONS").is_some() {
+                interactions::markdown(handle, cx, out).await?;
+            }
             interactions::shortcut(handle, cx, "f10")?;
             interactions::shortcut(handle, cx, "right")?;
             ensure!(
@@ -115,6 +158,19 @@ async fn exercise(handle: Handle, out: &Path, cx: &mut AsyncApp) -> Result<()> {
                 "AI 글쓰기 패널이 열리지 않았습니다."
             );
             capture(handle, cx, out, "markdown-writing").await?;
+            if preferences {
+                // Opening an unconfigured panel must be local. Do not query
+                // models, send text, read credentials or save a connection.
+                interactions::click(handle, cx, "writing-settings")?;
+                ensure!(handle.read_with(cx, |d, _| d.writing_settings_open())?);
+                interactions::click(handle, cx, "Ollama")?;
+                capture(handle, cx, out, "writing-settings").await?;
+                interactions::click(handle, cx, "writing-dismiss")?;
+                ensure!(handle.read_with(cx, |d, _| {
+                    d.writing.is_some() && !d.writing_settings_open()
+                })?);
+                eprintln!("Folio GPUI local connection settings and cancel OK");
+            }
             handle.update(cx, |d, w, cx| d.toggle_writing(w, cx))?;
         }
     }
@@ -153,6 +209,9 @@ async fn exercise(handle: Handle, out: &Path, cx: &mut AsyncApp) -> Result<()> {
             d.mount("solid", Source::File(path.into()), false, w, cx)
         })??;
         capture(handle, cx, out, "solid-input").await?;
+        if std::env::var_os("FOLIO_CHECK_SEQUENCES").is_some() {
+            interactions::sequences(handle, cx, out).await?;
+        }
         if std::env::var_os("FOLIO_CHECK_INSPECTOR").is_some() {
             tools::inspector(handle, out, cx).await?;
         }

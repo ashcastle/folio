@@ -59,6 +59,7 @@ function inputs() {
   const visit=name=>addDesktopInput(hash,root,name);
   for (const item of ['package.json','LICENSE','THIRD_PARTY_NOTICES.md','scripts','public/pdfjs/fonts',
     'native/src','native/art','engines/studio/dependencies/solid-icons.json','native/patches','native/build.rs','native/Cargo.toml','native/Cargo.lock',
+    'src/ui-labels.ts','src/ui-messages.ts',
     'native/desktop.json','src-tauri/icons','engines/studio/native-solid','engines/studio/provenance.json',
     'engines/studio/sources.json','vendor/native/gpui','vendor/rhwp']) {
     visit(item);

@@ -4,19 +4,27 @@
 
 ## Start with the current desktop app
 
-Run `npm start` on macOS, Windows or Linux for the [GPUI desktop](native.md). Menu labels are currently in Korean. The beta.1 installers on the download page use the earlier interface described below.
+Run `npm start` on macOS, Windows or Linux for the [GPUI desktop](native.md). Choose **English** in the upper right of the home screen. Folio remembers your choice and keeps your open tabs. Some tool panels, canvas instructions and engine messages still appear in Korean. The beta.1 installers on the download page use the earlier interface described below.
 
 1. Choose a document under **새로 만들기** (New). Use **+** to keep it open while you choose another editor.
 2. Select **창작 도구 → 3D 설계** (Creative tools → 3D design). Select **직육면체** (Box), enter the length, width and height, then click **미리보기** (Preview) and **적용** (Apply).
 3. Drag to orbit, right-drag to pan and scroll to zoom. **맞춤** (Fit) frames the whole model.
 4. Choose **저장** (Save) to save the history in a `.solidcraft` project. Choose **내보내기** (Export) to create a copy for another program. Click the tabs along the top to switch between the document and your design.
 
+On the home screen, choose **Find tools** to search by name or extension such as `.docx`. Folio remembers whether you chose **Large icons**, **Small icons** or **List**. In a wide window, click **Tasks** to hide or show recent files.
+
+In a small window, use the arrows at the right end of the toolbar to see the next row of buttons. Hover over an icon to read the command name.
+
+Open **Find commands** with **⌘K** on Mac or **Ctrl+K** on Windows and Linux. Star a button to pin it to **Favorites**. **Recent** shows up to 12 commands for this editor. Choose **Record steps**, use the editing buttons, then **Finish** and name the sequence. Open **Sequences** to run it. Press **Esc** to stop after the current step. File dialogs, field values, clipboard and recording devices are excluded.
+
+Open **AI writing** to review the destination, model, instructions and source text before sending. You can use an existing Codex CLI sign-in, Ollama, LM Studio or a supported API with a session key. Closing the panel clears the connection settings. A local server may forward requests to other services. Only send text you want the selected service to receive.
+
 [Build instructions](#building-and-testing) · [Mac command line](cli.md)
 
 <details>
 <summary>Earlier interface · beta.1 and compatibility builds</summary>
 
-The language selector, menus and AI connections below describe the earlier app. The current GPUI desktop does not support signing in to an AI provider.
+The instructions below describe the earlier interface. Browser sign-in and Keychain storage for AI providers are unavailable in the GPUI writing panel.
 
 ## Language and windows
 

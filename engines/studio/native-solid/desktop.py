@@ -36,7 +36,7 @@ def install(repo):
     shutil.copyfile(Path(__file__).with_name("worker.rs"), binary)
     support = binary.parent / "folio"
     support.mkdir()
-    for name in ("loading.rs", "display.rs"):
+    for name in ("loading.rs", "display.rs", "updates.rs"):
         shutil.copyfile(Path(__file__).with_name("folio") / name, support / name)
     engine = repo / "crates" / "engine" / "src"
     replace_once(engine / "lib.rs", "pub mod thumbnail;", "pub mod thumbnail;\npub mod folio_preview;")

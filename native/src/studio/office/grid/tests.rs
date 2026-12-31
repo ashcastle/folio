@@ -201,6 +201,33 @@ fn tables_sort_and_filter_preserve_header_rows_and_undo() -> Result<()> {
 }
 
 #[test]
+fn grid_numeric_filters_leave_other_columns_intact() -> Result<()> {
+    let mut t = blank()?;
+    t.paste(TABLE)?;
+    go(&mut t, "A1:B4")?;
+    act(&mut t, "filter")?;
+    go(&mut t, "A2")?;
+    value(&mut t, "filter-value", "서울")?;
+    go(&mut t, "B2")?;
+    assert!(value(&mut t, "filter-min", "NaN").is_err());
+    value(&mut t, "filter-min", "7")?;
+    t.view(SIZE)?;
+    let visible = |t: &Tab, row| grid(t).layout.rows.visible.contains(&row);
+    assert!(!visible(&t, 1) && !visible(&t, 2) && visible(&t, 3));
+    act(&mut t, "filter-clear-column")?;
+    t.view(SIZE)?;
+    assert!(visible(&t, 1) && !visible(&t, 2));
+    t.event(Event::Undo)?;
+    let mut t = roundtrip(&mut t)?;
+    assert!(!visible(&t, 1) && !visible(&t, 2) && visible(&t, 3));
+    go(&mut t, "B4")?;
+    act(&mut t, "filter-below")?;
+    t.view(SIZE)?;
+    assert!(visible(&t, 1) && !visible(&t, 2) && !visible(&t, 3));
+    Ok(())
+}
+
+#[test]
 fn pivot_grouping_aggregates_and_refreshes_real_source_data() -> Result<()> {
     let mut t = blank()?;
     t.paste(TABLE)?;
@@ -244,6 +271,54 @@ fn pivot_grouping_aggregates_and_refreshes_real_source_data() -> Result<()> {
     assert!(grid(&t).sheet().charts[0].pivot.is_some());
     Ok(())
 }
+#[test]
+fn grid_text_box_edits_are_undoable_and_saved() -> Result<()> {
+    let mut t = blank()?;
+    act(&mut t, "shape:textBox")?;
+    value(&mut t, "object-text", "12월 매출")?;
+    t.event(Event::Undo)?;
+    assert_eq!(grid(&t).sheet().shapes[0].text, "텍스트");
+    t.event(Event::Redo)?;
+    let t = roundtrip(&mut t)?;
+    assert_eq!(grid(&t).sheet().shapes[0].text, "12월 매출");
+    Ok(())
+}
+
+#[test]
+fn grid_chart_source_data_table_and_size_survive_xlsx() -> Result<()> {
+    let mut t = blank()?;
+    t.paste("지역\t이번 달\t지난달\n서울\t3\t1\n부산\t1\t4\n대전\t7\t8")?;
+    go(&mut t, "A1:B4")?;
+    act(&mut t, "chart:column")?;
+    assert_eq!(grid(&t).active_chart().unwrap().series.len(), 1);
+    value(&mut t, "chart-range", "A1:C4")?;
+    value(&mut t, "chart-categories", "A2:A4")?;
+    act(&mut t, "chart:column.stacked100")?;
+    act(&mut t, "chart-data-table")?;
+    act(&mut t, "chart-table-keys")?;
+    value(&mut t, "object-at", "D2")?;
+    value(&mut t, "object-width", "430")?;
+    let before = t.revision();
+    assert!(value(&mut t, "object-height", "-10").is_err());
+    value(&mut t, "object-height", "250")?;
+    t.event(Event::Undo)?;
+    assert_eq!(before, t.revision());
+    t.event(Event::Redo)?;
+    let t = roundtrip(&mut t)?;
+    let c = &grid(&t).sheet().charts[0];
+    assert_eq!(c.kind, model::ChartKind::ColumnStacked100);
+    assert_eq!(c.series.len(), 2);
+    assert!(
+        c.series
+            .iter()
+            .all(|s| s.categories.as_deref().unwrap().ends_with("$A$2:$A$4"))
+    );
+    assert!(!c.data_table.as_ref().unwrap().show_keys);
+    assert_eq!(c.anchor.cell, cell("D2"));
+    assert!((c.anchor.width - 430.).abs() < 1. && (c.anchor.height - 250.).abs() < 1.);
+    Ok(())
+}
+
 #[test]
 fn chart_raster_is_cached_rebuilt_and_editable_after_save() -> Result<()> {
     let mut t = blank()?;

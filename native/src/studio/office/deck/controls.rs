@@ -107,7 +107,8 @@ impl Deck {
                 C::Separator,
             ]);
         }
-        if let Some(shape) = st.selected_shapes().first() {
+        let selected = st.selected_shapes();
+        if let Some(shape) = selected.first() {
             if shape.text.is_some() || sel.text.is_some() {
                 toolbar.extend([
                     C::button("format.bold", "굵게"),
@@ -229,6 +230,9 @@ impl Deck {
                     C::field("picture.crop", "자르기", fill.crop.map(percent).join(" ")),
                     C::button("picture.reset", "그림 원래대로"),
                 ]);
+                if !master {
+                    side.push(C::button("picture.compress", "선택 그림 압축 · 150 ppi"));
+                }
             }
             side.extend([
                 C::section("개체"),
@@ -242,6 +246,24 @@ impl Deck {
                 C::field("y", "세로 위치", format!("{:.1}", transform.y)),
                 C::field("w", "너비", format!("{:.1}", transform.w)),
                 C::field("h", "높이", format!("{:.1}", transform.h)),
+                C::field("shape.aspectWidth", "비율 유지 너비 (pt)", ""),
+            ]);
+            let mut framed = false;
+            for &s in &selected {
+                use deckcraft_model::ShapeKind::*;
+                deckcraft_model::walk(std::slice::from_ref(s), &mut |x, _| {
+                    framed |= matches!(x.kind, Table(_) | Chart(_))
+                });
+            }
+            if !framed {
+                side.push(C::field(
+                    "shape.angle",
+                    "회전 각도 (°)",
+                    format!("{:.1}", transform.rot),
+                ));
+            }
+            side.extend([
+                C::field("shape.altText", "대체 텍스트", &shape.descr),
                 C::section(if sel.shapes.len() > 1 {
                     "선택 개체 정렬"
                 } else {
@@ -306,6 +328,52 @@ impl Deck {
                 }
             }
         } else {
+            let show = &st.doc.show;
+            side.extend([
+                C::section("슬라이드 쇼 설정"),
+                C::choice(
+                    "show.all",
+                    "전체 슬라이드",
+                    show.range.is_none() && show.custom_show.is_none(),
+                ),
+                C::field(
+                    "show.range",
+                    "발표 범위 (시작-끝)",
+                    show.range
+                        .map(|(a, b)| format!("{a}-{b}"))
+                        .unwrap_or_default(),
+                ),
+            ]);
+            if show.show_type != "kiosk" {
+                side.push(C::choice("show.loop", "Esc까지 반복", show.loop_until_esc));
+            }
+            for (i, custom) in st.doc.custom_shows.iter().enumerate() {
+                side.push(C::choice(
+                    format!("show.custom:{i}"),
+                    format!("사용자 지정 · {}", custom.name),
+                    show.custom_show.as_ref() == Some(&custom.name),
+                ));
+            }
+            if show.custom_show.is_some() {
+                side.push(C::button("show.load", "선택한 목록 불러오기"));
+            }
+            side.extend([
+                C::field("show.name", "발표 목록 이름", &self.show_name),
+                C::field("show.order", "순서 (1, 3, 2, 1)", &self.show_order),
+                C::note("순서를 비우면 현재 발표 순서를 복사합니다."),
+                C::button("show.add", "새 발표 목록 만들기"),
+            ]);
+            if st
+                .doc
+                .custom_shows
+                .iter()
+                .any(|c| c.name == self.show_name.trim())
+            {
+                side.push(C::button("show.update", "목록 순서 바꾸기"));
+                if show.custom_show.as_deref() != Some(self.show_name.trim()) {
+                    side.push(C::button("show.delete", "입력한 목록 삭제"));
+                }
+            }
             side.extend([
                 C::section("슬라이드"),
                 C::field("page", "이동", number),

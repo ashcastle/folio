@@ -27,6 +27,15 @@ measurement or saving. A large scene can skip a frame when it exceeds
 the preview budget. The last reply always contains the regular model or
 an error. Clients that omit `progress` still receive a single reply.
 
+The progress writer checks the feature counters every 250 ms, including
+while a temporary picture is being rendered. It accepts at most one picture
+job at a time and waits three seconds after a picture completes before
+requesting another. Completing the open cancels the remaining preview work
+and joins the writer before sending the editable model. The large-design
+check reports the number of updates and, for two or more updates, the
+longest gap between them in milliseconds. This excludes worker startup
+and the final geometry transfer.
+
 The worker sends display meshes and sketch paths after model changes.
 When at least four visible bodies need new meshes, SolidCraft schedules
 that work on up to eight threads. The worker reads each body's normal

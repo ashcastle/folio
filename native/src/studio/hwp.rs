@@ -12,6 +12,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 mod objects;
 mod ranges;
+mod review;
 
 const BLANK: &[u8] = include_bytes!("../../.deps/rhwp/saved/blank2010.hwp");
 const LIMIT: usize = 1 << 20;
@@ -74,6 +75,7 @@ struct Hancom {
     follow: bool,
     selected: bool,
     caret: Option<Rect>,
+    review: review::Review,
 }
 
 fn index(v: &Value, key: &str) -> Result<usize> {
@@ -144,6 +146,7 @@ impl Hancom {
             follow: false,
             selected: true,
             caret: None,
+            review: review::Review::default(),
         };
         editor.text()?;
         Ok(editor)
@@ -544,6 +547,7 @@ impl Hancom {
 
     fn action(&mut self, id: &str) -> Result<()> {
         match id {
+            _ if id.starts_with("running.") || id.starts_with("memo.") => self.review_action(id),
             "prev" => self.turn(self.page.saturating_sub(1)),
             "next" => self.turn((self.page + 1).min(self.core.page_count() - 1)),
             "select-all" | "edit:select-all" => self.select_all(),
@@ -767,6 +771,10 @@ impl Editor for Hancom {
                 }
             }
             Event::Value(id, value) => match id.as_str() {
+                "running.header" | "running.footer" | "note.foot" | "note.end" | "memo.new" => {
+                    self.review_text(&id, &value)?;
+                }
+                _ if id.starts_with("memo.edit:") => self.review_text(&id, &value)?,
                 "find" => {
                     ensure!(value.len() <= 4096, "찾을 내용이 너무 깁니다.");
                     self.query = value;
@@ -1127,6 +1135,9 @@ impl Editor for Hancom {
         if in_table {
             view.side.extend(table_actions());
         }
+        if self.selected {
+            self.review_controls(&mut view.side);
+        }
         Ok(view)
     }
 }
@@ -1141,6 +1152,88 @@ mod tests {
             .spawn(run)?
             .join()
             .unwrap()
+    }
+
+    #[test]
+    fn hwp_running_text_and_numbering_roundtrip() -> Result<()> {
+        worker(|| {
+            let mut d = Hancom::load(BLANK)?;
+            d.paste("보고서 본문")?;
+            let header = |d: &Hancom, h, scope| -> Result<Value> {
+                Ok(serde_json::from_str(
+                    &d.core.get_header_footer_native(0, h, scope)?,
+                )?)
+            };
+            d.event(Event::Value("running.header".into(), "초안".into()))?;
+            d.event(Event::Value("running.header".into(), "서울 보고서".into()))?;
+            d.event(Event::Undo)?;
+            assert_eq!(header(&d, true, 0)?["text"], "초안");
+            d.event(Event::Redo)?;
+            d.action("running.odd")?;
+            d.event(Event::Value("running.footer".into(), "홀수 쪽".into()))?;
+            d.action("running.removeFooter")?;
+            assert_eq!(header(&d, false, 2)?["exists"], false);
+            d.event(Event::Undo)?;
+            d.action("running.number:5")?;
+            let saved = Hancom::load(&d.core.export_hwpx_native()?)?;
+            assert_eq!(saved.text()?, "보고서 본문");
+            assert_eq!(header(&saved, true, 0)?["text"], "서울 보고서");
+            assert_eq!(header(&saved, false, 2)?["text"], "홀수 쪽");
+            let number: Value =
+                serde_json::from_str(&saved.core.get_page_number_position_native(0)?)?;
+            assert_eq!(number["position"], 5);
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn hwp_notes_and_memos_roundtrip_and_undo() -> Result<()> {
+        worker(|| {
+            for (id, text) in [("note.foot", "출처"), ("note.end", "참고 자료")] {
+                let mut d = Hancom::load(BLANK)?;
+                d.paste("보고서")?;
+                let rev = d.revision();
+                d.event(Event::Value(id.into(), text.into()))?;
+                d.event(Event::Undo)?;
+                assert_eq!(rev, d.revision());
+                d.event(Event::Redo)?;
+                let saved = Hancom::load(&d.core.export_hwpx_native()?)?;
+                let p = saved.cursor.paragraph(&saved.core).unwrap();
+                assert!(
+                    p.controls.iter().any(|c| match c {
+                        Control::Footnote(f) if id == "note.foot" =>
+                            f.paragraphs[0].text.contains(text),
+                        Control::Endnote(f) if id == "note.end" =>
+                            f.paragraphs[0].text.contains(text),
+                        _ => false,
+                    }),
+                    "{id}"
+                );
+            }
+            let mut d = Hancom::load(BLANK)?;
+            d.paste("선택한 글")?;
+            assert!(d.review_text("memo.new", "범위 없음").is_err());
+            d.select_all()?;
+            d.event(Event::Value("memo.new".into(), "질문".into()))?;
+            let memos = |d: &Hancom| -> Result<Vec<Value>> {
+                Ok(serde_json::from_str(&d.core.get_memo_list_json())?)
+            };
+            let key = format!("memo.edit:{}", memos(&d)?[0]["id"]);
+            d.event(Event::Value(key, "검토 완료".into()))?;
+            d.event(Event::Undo)?;
+            assert_eq!(memos(&d)?[0]["text"], "질문");
+            d.event(Event::Redo)?;
+            let mut saved = Hancom::load(&d.core.export_hwpx_native()?)?;
+            assert_eq!(saved.text()?, "선택한 글");
+            assert_eq!(memos(&saved)?[0]["text"], "검토 완료");
+            saved.action("memo.list")?;
+            saved.action(&format!("memo.delete:{}", memos(&saved)?[0]["id"]))?;
+            assert!(memos(&saved)?.is_empty());
+            assert_eq!(saved.text()?, "선택한 글");
+            saved.event(Event::Undo)?;
+            assert_eq!(memos(&saved)?[0]["text"], "검토 완료");
+            Ok(())
+        })
     }
 
     #[test]

@@ -3,11 +3,14 @@
 mod buffer;
 mod chooser;
 pub(crate) mod icons;
+pub(crate) mod language;
+use language::tr;
 mod menubar;
 mod menus;
 mod printing;
 #[cfg(feature = "visual-tests")]
 pub(crate) mod qa;
+pub(crate) mod search;
 mod studio;
 mod toolbar;
 mod writing;
@@ -109,6 +112,7 @@ pub struct Portable {
     tabs: Vec<Tab>,
     active: Option<usize>,
     history: History,
+    launcher: home::Launcher,
     focus: FocusHandle,
     chooser: Option<chooser::Chooser>,
     menu: Option<menubar::Popup>,
@@ -181,6 +185,7 @@ enum Command {
 
 impl Portable {
     pub fn new(paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        language::init();
         fonts::prepare(window, cx);
         recovery::discover(cx, |desk| &mut desk.history);
         let owner = cx.weak_entity();
@@ -199,6 +204,7 @@ impl Portable {
             tabs: vec![],
             active: None,
             history: History::load(),
+            launcher: home::Launcher::load(),
             focus,
             chooser: None,
             menu: None,
@@ -236,9 +242,9 @@ impl Portable {
                 Content::Studio(p) => {
                     let p = p.read(cx);
                     if p.failed {
-                        format!("{} · 열기 실패", p.title)
+                        format!("{} · {}", p.title, tr("열기 실패"))
                     } else if !p.ready {
-                        format!("{} · 준비 중", p.title)
+                        format!("{} · {}", p.title, tr("준비 중"))
                     } else if p.dirty {
                         format!("● {}", p.title)
                     } else {
@@ -299,9 +305,9 @@ impl Portable {
         }
         drop(w.prompt(
             PromptLevel::Warning,
-            "작업을 마치지 못했습니다.",
+            tr("작업을 마치지 못했습니다."),
             Some(&self.status),
-            &["확인"],
+            &[tr("확인")],
             cx,
         ));
         cx.notify();
@@ -359,9 +365,9 @@ impl Portable {
         if let Some(details) = warnings {
             drop(w.prompt(
                 PromptLevel::Info,
-                "변환한 문서를 확인하세요.",
+                tr("변환한 문서를 확인하세요."),
                 Some(&details),
-                &["확인"],
+                &[tr("확인")],
                 cx,
             ));
         }
@@ -441,9 +447,9 @@ impl Portable {
                             self.history.record_opened(file.clone());
                         }
                         self.status = if export {
-                            "내보냈습니다."
+                            tr("내보냈습니다.")
                         } else {
-                            "저장됨"
+                            tr("저장됨")
                         }
                         .into();
                         if matches!(pending, Some(Command::Quit)) {
@@ -495,7 +501,7 @@ impl Portable {
         pane.update(cx, |p, cx| p.commit(w, cx));
         let p = pane.read(cx);
         if !p.ready || p.failed {
-            self.status = "작업을 연 다음 저장하세요.".into();
+            self.status = tr("작업을 연 다음 저장하세요.").into();
             cx.notify();
             return;
         }
@@ -527,9 +533,9 @@ impl Portable {
         self.saving = true;
         self.project_save = Some((after, exporting));
         self.status = if exporting {
-            "내보내는 중…"
+            tr("내보내는 중…")
         } else {
-            "저장 중…"
+            tr("저장 중…")
         }
         .into();
         cx.notify();
@@ -578,6 +584,27 @@ impl Portable {
             return;
         }
         match action {
+            Action::Layout(view) => {
+                if self.launcher.select(view).is_err() {
+                    self.status =
+                        tr("보기 설정을 저장하지 못했습니다. 이 창에만 적용됩니다.").into();
+                }
+            }
+            Action::ToggleTasks => self.launcher.tasks ^= true,
+            Action::Language(english) => {
+                let saved = language::select(english);
+                menus::refresh(cx);
+                self.menu = None;
+                for pane in self.tabs.iter().filter_map(Tab::pane) {
+                    pane.update(cx, |pane, cx| pane.language_changed(cx));
+                }
+                self.status = if saved.is_err() {
+                    tr("언어 설정을 저장하지 못했습니다. 이 창에만 적용됩니다.").into()
+                } else {
+                    String::new()
+                };
+                self.refresh(w, cx);
+            }
             Action::New(kind) => self.run(Command::New(kind), w, cx),
             Action::Open => self.pick(false, w, cx),
             Action::SimpleOpen => self.pick(true, w, cx),
@@ -658,7 +685,7 @@ impl Portable {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some("열기".into()),
+            prompt: Some(tr("열기").into()),
         });
         self.busy = true;
         cx.spawn_in(w, async move |this, cx| {
@@ -850,7 +877,7 @@ impl Portable {
         });
         self.busy = true;
         self.saving = true;
-        self.status = "저장 중…".into();
+        self.status = tr("저장 중…").into();
         cx.notify();
         cx.spawn_in(w, async move |this, cx| {
             let path = match prompt {
@@ -894,9 +921,9 @@ impl Portable {
                         });
                         this.record_draft(&editor, cx);
                         if editor.read(cx).buffer.doc.dirty() {
-                            this.status = "저장한 뒤 추가로 편집한 내용이 있습니다.".into();
+                            this.status = tr("저장한 뒤 추가로 편집한 내용이 있습니다.").into();
                         } else {
-                            this.status = "저장됨".into();
+                            this.status = tr("저장됨").into();
                             if quit {
                                 this.finish(After::Quit, w, cx);
                             } else if after == After::Stay
@@ -909,7 +936,7 @@ impl Portable {
                         }
                     }
                     Ok(SaveOutcome::Exported) => {
-                        this.status = "PDF로 저장했습니다.".into();
+                        this.status = tr("PDF로 저장했습니다.").into();
                         if quit {
                             this.close(After::Quit, w, cx);
                         }
@@ -953,15 +980,19 @@ impl Portable {
             self.finish(after, w, cx);
             return;
         }
-        let question = format!("‘{}’의 변경 사항을 저장할까요?", tab.title(cx));
+        let question = if language::english() {
+            format!("Save changes to “{}”?", tab.title(cx))
+        } else {
+            format!("‘{}’의 변경 사항을 저장할까요?", tab.title(cx))
+        };
         let answer = w.prompt(
             PromptLevel::Warning,
             &question,
-            Some("저장하지 않고 닫으면 변경 사항이 사라집니다."),
+            Some(tr("저장하지 않고 닫으면 변경 사항이 사라집니다.")),
             &[
-                gpui::PromptButton::ok("저장"),
-                gpui::PromptButton::cancel("취소"),
-                gpui::PromptButton::new("저장 안 함"),
+                gpui::PromptButton::ok(tr("저장")),
+                gpui::PromptButton::cancel(tr("취소")),
+                gpui::PromptButton::new(tr("저장 안 함")),
             ],
             cx,
         );
@@ -999,11 +1030,11 @@ impl Portable {
             {
                 let answer = w.prompt(
                     PromptLevel::Warning,
-                    "변환 결과를 버리고 닫을까요?",
-                    Some(message),
+                    tr("변환 결과를 버리고 닫을까요?"),
+                    Some(tr(message)),
                     &[
-                        gpui::PromptButton::cancel("작업으로 돌아가기"),
-                        gpui::PromptButton::new("결과 버리고 닫기"),
+                        gpui::PromptButton::cancel(tr("작업으로 돌아가기")),
+                        gpui::PromptButton::new(tr("결과 버리고 닫기")),
                     ],
                     cx,
                 );
@@ -1053,7 +1084,7 @@ impl Portable {
             return;
         }
         self.busy = true;
-        self.status = "사본을 준비하는 중…".into();
+        self.status = tr("사본을 준비하는 중…").into();
         cx.notify();
         cx.spawn_in(w, async move |desk, cx| {
             let copy = recv
@@ -1086,7 +1117,7 @@ impl Portable {
         let path = pane.read(cx).simple_source().map(Path::to_owned);
         let number = self.number;
         self.busy = true;
-        self.status = "간편 편집 준비 중…".into();
+        self.status = tr("간편 편집 준비 중…").into();
         cx.notify();
         cx.spawn_in(w, async move |desk, cx| {
             let doc = cx
@@ -1230,7 +1261,7 @@ impl Portable {
                     self.status = if found || needle.is_empty() {
                         String::new()
                     } else {
-                        "일치하는 항목이 없습니다.".into()
+                        tr("일치하는 항목이 없습니다.").into()
                     };
                     cx.notify();
                 }
@@ -1245,12 +1276,18 @@ impl Portable {
                     let needle = query.read(cx).buffer.doc.fields[0].value.clone();
                     let to = replacement.read(cx).buffer.doc.fields[0].value.clone();
                     self.status = if needle.is_empty() {
-                        "찾을 내용을 입력하세요.".into()
+                        tr("찾을 내용을 입력하세요.").into()
                     } else {
                         match editor.update(cx, |e, cx| e.replace_matches(&needle, &to, all, w, cx))
                         {
-                            Ok(0) => "바꿀 항목이 없습니다.".into(),
-                            Ok(n) => format!("{n}개 바꿨습니다."),
+                            Ok(0) => tr("바꿀 항목이 없습니다.").into(),
+                            Ok(n) => {
+                                if language::english() {
+                                    format!("Replaced {n}")
+                                } else {
+                                    format!("{n}개 바꿨습니다.")
+                                }
+                            }
                             Err(e) => e.to_string(),
                         }
                     };
@@ -1539,7 +1576,7 @@ impl Render for Portable {
                         .child(
                             button(("close", i), Command::Close(i), cx)
                                 .px(px(5.))
-                                .tooltip(icons::hint("탭 닫기"))
+                                .tooltip(icons::hint(tr("탭 닫기")))
                                 .child(icons::app("close", 14.)),
                         ),
                 );
@@ -1559,14 +1596,14 @@ impl Render for Portable {
                         button("home-tab", Command::Home, cx)
                             .gap(px(5.))
                             .child(icons::app("home", 18.))
-                            .tooltip(icons::hint("시작 화면"))
+                            .tooltip(icons::hint(tr("시작 화면")))
                             .font_weight(FontWeight::BOLD)
                             .child("Folio"),
                     )
                     .child(strip)
                     .child(
                         button("new-tab", Command::New(Kind::Markdown), cx)
-                            .tooltip(icons::hint("새 Markdown 문서"))
+                            .tooltip(icons::hint(tr("새 Markdown 문서")))
                             .child(icons::app("new-tab", 16.)),
                     ),
             );
@@ -1602,7 +1639,13 @@ impl Render for Portable {
                     .when(self.writing.is_some(), |d| d.child(self.writing_panel(cx))),
             );
         } else {
-            root = root.child(home::render(&self.history, width, cx, Self::home_action));
+            root = root.child(home::render(
+                &self.history,
+                &self.launcher,
+                width,
+                cx,
+                Self::home_action,
+            ));
         }
         if self.active.is_some() || !self.status.is_empty() {
             let summary = self

@@ -5,65 +5,73 @@ use gpui::{App, WindowHandle};
 #[cfg(not(target_os = "macos"))]
 pub(crate) fn install(_: &mut App, _: WindowHandle<Portable>) {}
 
+#[cfg(not(target_os = "macos"))]
+pub(super) fn refresh(_: &mut App) {}
+
 #[cfg(target_os = "macos")]
-pub(crate) fn install(cx: &mut App, window: WindowHandle<Portable>) {
-    use gpui::{KeyBinding, Menu, MenuItem, actions};
-    macro_rules! commands {
-        ($($id:ident:$key:literal),* $(,)?)=>{
-            actions!(folio,[$($id),*]);
-            cx.bind_keys([$(KeyBinding::new($key,$id,None)),*]);
+macro_rules! commands {
+    ($($id:ident:$key:literal),* $(,)?)=>{
+        gpui::actions!(folio,[$($id),*]);
+        pub(crate) fn install(cx: &mut App, window: WindowHandle<Portable>) {
+            cx.bind_keys([$(gpui::KeyBinding::new($key,$id,None)),*]);
             $(cx.on_action(move|_:&$id,cx|{
                 cx.defer(move|cx|{let _=window.update(cx,|desk,w,cx|desk.menu_key($key,w,cx));});
             });)*
+            refresh(cx);
         }
     }
-    commands! {
-        HomeScreen:"cmd-shift-h",Tools:"cmd-shift-p",NewText:"cmd-n",NewMarkdown:"cmd-t",Open:"cmd-o",Recent:"cmd-shift-o",SimpleOpen:"cmd-alt-o",Commands:"cmd-k",
-        SaveFile:"cmd-s",SaveAs:"cmd-shift-s",Print:"cmd-p",Close:"cmd-w",Quit:"cmd-q",
-        Undo:"cmd-z",Redo:"cmd-shift-z",Cut:"cmd-x",Copy:"cmd-c",Paste:"cmd-v",SelectAll:"cmd-a",Find:"cmd-f",
-        Preview:"cmd-shift-v",Larger:"cmd-=",Smaller:"cmd--",Actual:"cmd-0",
-        Next:"ctrl-tab",Previous:"ctrl-shift-tab",
-    }
+}
+#[cfg(target_os = "macos")]
+commands! {
+    HomeScreen:"cmd-shift-h",Tools:"cmd-shift-p",NewText:"cmd-n",NewMarkdown:"cmd-t",Open:"cmd-o",Recent:"cmd-shift-o",SimpleOpen:"cmd-alt-o",Commands:"cmd-k",
+    SaveFile:"cmd-s",SaveAs:"cmd-shift-s",Print:"cmd-p",Close:"cmd-w",Quit:"cmd-q",
+    Undo:"cmd-z",Redo:"cmd-shift-z",Cut:"cmd-x",Copy:"cmd-c",Paste:"cmd-v",SelectAll:"cmd-a",Find:"cmd-f",
+    Preview:"cmd-shift-v",Larger:"cmd-=",Smaller:"cmd--",Actual:"cmd-0",
+    Next:"ctrl-tab",Previous:"ctrl-shift-tab",
+}
+#[cfg(target_os = "macos")]
+pub(super) fn refresh(cx: &mut App) {
+    use gpui::{Menu, MenuItem};
     cx.set_menus([
-        Menu::new("Folio").items([MenuItem::action("Folio 종료", Quit)]),
-        Menu::new("파일").items([
-            MenuItem::action("시작 화면", HomeScreen),
-            MenuItem::action("작업 찾기…", Tools),
+        Menu::new(tr("Folio")).items([MenuItem::action(tr("Folio 종료"), Quit)]),
+        Menu::new(tr("파일")).items([
+            MenuItem::action(tr("시작 화면"), HomeScreen),
+            MenuItem::action(tr("작업 찾기…"), Tools),
             MenuItem::separator(),
-            MenuItem::action("새 텍스트 파일", NewText),
-            MenuItem::action("새 Markdown 문서", NewMarkdown),
-            MenuItem::action("열기…", Open),
-            MenuItem::action("최근 문서 열기…", Recent),
-            MenuItem::action("간편 편집으로 열기…", SimpleOpen),
+            MenuItem::action(tr("새 텍스트 파일"), NewText),
+            MenuItem::action(tr("새 Markdown 문서"), NewMarkdown),
+            MenuItem::action(tr("열기…"), Open),
+            MenuItem::action(tr("최근 문서 열기…"), Recent),
+            MenuItem::action(tr("간편 편집으로 열기…"), SimpleOpen),
             MenuItem::separator(),
-            MenuItem::action("저장", SaveFile),
-            MenuItem::action("다른 이름으로 저장…", SaveAs),
-            MenuItem::action("인쇄…", Print),
+            MenuItem::action(tr("저장"), SaveFile),
+            MenuItem::action(tr("다른 이름으로 저장…"), SaveAs),
+            MenuItem::action(tr("인쇄…"), Print),
             MenuItem::separator(),
-            MenuItem::action("현재 탭 닫기", Close),
+            MenuItem::action(tr("현재 탭 닫기"), Close),
         ]),
-        Menu::new("편집").items([
-            MenuItem::action("실행 취소", Undo),
-            MenuItem::action("다시 실행", Redo),
+        Menu::new(tr("편집")).items([
+            MenuItem::action(tr("실행 취소"), Undo),
+            MenuItem::action(tr("다시 실행"), Redo),
             MenuItem::separator(),
-            MenuItem::action("잘라내기", Cut),
-            MenuItem::action("복사", Copy),
-            MenuItem::action("붙여넣기", Paste),
-            MenuItem::action("전체 선택", SelectAll),
+            MenuItem::action(tr("잘라내기"), Cut),
+            MenuItem::action(tr("복사"), Copy),
+            MenuItem::action(tr("붙여넣기"), Paste),
+            MenuItem::action(tr("전체 선택"), SelectAll),
             MenuItem::separator(),
-            MenuItem::action("찾기 및 바꾸기…", Find),
-            MenuItem::action("현재 도구 명령 찾기…", Commands),
+            MenuItem::action(tr("찾기 및 바꾸기…"), Find),
+            MenuItem::action(tr("현재 도구 명령 찾기…"), Commands),
         ]),
-        Menu::new("보기").items([
-            MenuItem::action("미리 보기", Preview),
+        Menu::new(tr("보기")).items([
+            MenuItem::action(tr("미리 보기"), Preview),
             MenuItem::separator(),
-            MenuItem::action("확대", Larger),
-            MenuItem::action("축소", Smaller),
-            MenuItem::action("기본 크기", Actual),
+            MenuItem::action(tr("확대"), Larger),
+            MenuItem::action(tr("축소"), Smaller),
+            MenuItem::action(tr("기본 크기"), Actual),
         ]),
-        Menu::new("창").items([
-            MenuItem::action("다음 탭", Next),
-            MenuItem::action("이전 탭", Previous),
+        Menu::new(tr("창")).items([
+            MenuItem::action(tr("다음 탭"), Next),
+            MenuItem::action(tr("이전 탭"), Previous),
         ]),
     ]);
 }

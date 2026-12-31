@@ -13,6 +13,17 @@ const TYPES: &[(&str, &str, ChartType)] = &[
     ("line", "꺾은선", ChartType::Line),
     ("pie", "원형", ChartType::Pie),
     ("area", "영역", ChartType::Area),
+    ("stackedColumn", "누적 세로 막대", ChartType::StackedColumn),
+    (
+        "percentColumn",
+        "100% 누적 세로 막대",
+        ChartType::PercentColumn,
+    ),
+    ("stackedBar", "누적 가로 막대", ChartType::StackedBar),
+    ("lineMarkers", "표식이 있는 꺾은선", ChartType::LineMarkers),
+    ("doughnut", "도넛", ChartType::Doughnut),
+    ("scatter", "분산형", ChartType::Scatter),
+    ("radar", "방사형", ChartType::Radar),
 ];
 
 impl Deck {
@@ -36,6 +47,9 @@ impl Deck {
                 ]);
                 for &(id, label, kind) in TYPES {
                     out.push(C::choice(format!("chart.type:{id}"), label, c.kind == kind));
+                }
+                if !matches!(c.kind, ChartType::Pie | ChartType::Doughnut) {
+                    out.push(C::choice("chart.grid", "눈금선", c.gridlines));
                 }
                 out.extend([
                     C::choice("chart.labels", "값 표시", c.data_labels),
@@ -91,7 +105,9 @@ impl Deck {
                     .unwrap_or_default();
                 out.extend([
                     C::section(format!("표 · {}행 {}열 기준", cell.0 + 1, cell.1 + 1)),
+                    C::button("table.insertRowAbove", "위에 행 추가"),
                     C::button("table.insertRowBelow", "아래 행 추가"),
+                    C::button("table.insertColumnLeft", "왼쪽에 열 추가"),
                     C::button("table.insertColumnRight", "오른쪽 열 추가"),
                     C::button("table.distributeRows", "행 높이 균등하게"),
                     C::button("table.distributeColumns", "열 너비 균등하게"),
@@ -139,6 +155,7 @@ impl Deck {
             }
             "chart.add" | "chart.remove" => return self.update_series(id, String::new()),
             "chart.labels" => ("chart.options", json!({"dataLabels":!chart.data_labels})),
+            "chart.grid" => ("chart.options", json!({"gridlines":!chart.gridlines})),
             "chart.legend" => (
                 "chart.options",
                 json!({"legend":chart.legend.is_none().then_some("b")}),

@@ -1,6 +1,36 @@
 use super::*;
 use Control as C;
 
+pub(super) const SHAPES: &[(&str, &str)] = &[
+    ("textBox", "텍스트 상자"),
+    ("rectangle", "사각형"),
+    ("ellipse", "타원"),
+    ("triangle", "삼각형"),
+    ("arrow", "화살표"),
+    ("line", "직선"),
+];
+
+pub(super) const CHARTS: &[(&str, &str)] = &[
+    ("column", "세로 막대"),
+    ("column.stacked", "누적 세로 막대"),
+    ("column.stacked100", "100% 누적 세로 막대"),
+    ("bar", "가로 막대"),
+    ("bar.stacked", "누적 가로 막대"),
+    ("bar.stacked100", "100% 누적 가로 막대"),
+    ("line", "꺾은선"),
+    ("line.markers", "표식이 있는 꺾은선"),
+    ("pie", "원형"),
+    ("doughnut", "도넛"),
+    ("area", "영역"),
+    ("area.stacked", "누적 영역"),
+    ("scatter", "분산형"),
+    ("scatter.lines", "직선 분산형"),
+    ("radar", "방사형"),
+    ("waterfall", "폭포"),
+    ("histogram", "히스토그램"),
+    ("funnel", "깔때기"),
+];
+
 #[derive(Default, PartialEq, Eq, Clone, Copy)]
 pub(super) enum Panel {
     #[default]
@@ -20,7 +50,7 @@ const GROUPS: &[(Panel, &str, &str)] = &[
     (Panel::Cells, "cells", "셀 편집"),
     (Panel::Formulas, "formulas", "수식·이름"),
     (Panel::Data, "data", "데이터"),
-    (Panel::Chart, "charts", "차트"),
+    (Panel::Chart, "charts", "차트·도형"),
     (Panel::Pivot, "pivots", "피벗"),
     (Panel::Sheet, "sheet", "시트"),
     (Panel::Print, "page-setup", "인쇄 설정"),
@@ -425,7 +455,14 @@ impl Grid {
                         C::section("필터"),
                         C::field("filter-value", "필터 값", ""),
                         C::note("선택한 열의 값을 쉼표로 구분합니다."),
+                        C::field("filter-min", "이상인 값", ""),
+                        C::field("filter-max", "이하인 값", ""),
+                        C::button("filter-above", "평균 초과"),
+                        C::button("filter-below", "평균 미만"),
                     ]);
+                    if sheet.autofilter.is_some() {
+                        out.push(C::button("filter-clear-column", "현재 열 필터 지우기"));
+                    }
                     self.ordinary(
                         &mut out,
                         &[
@@ -548,6 +585,30 @@ impl Grid {
                 }
             }
             Panel::Chart => {
+                if let Some(o) = self.object
+                    && let Some(kind) = model::ObjKind::parse(o.kind)
+                    && let Some(a) = sheet.object_anchor(model::ObjRef::new(kind, o.id))
+                {
+                    out.extend([
+                        C::section("개체 위치와 크기"),
+                        C::field("object-at", "기준 셀", a.cell.a1()),
+                        C::field("object-width", "너비 (px)", a.width),
+                        C::field("object-height", "높이 (px)", a.height),
+                    ]);
+                    if o.kind == "shape"
+                        && let Some(s) = sheet.shapes.iter().find(|s| s.id == o.id)
+                        && matches!(
+                            s.kind,
+                            model::ShapeKind::TextBox | model::ShapeKind::WordArt
+                        )
+                    {
+                        out.push(C::field("object-text", "개체 텍스트", &s.text));
+                    }
+                }
+                out.push(C::section("도형 넣기"));
+                for &(kind, label) in SHAPES {
+                    out.push(C::button(format!("shape:{kind}"), label));
+                }
                 if let Some(c) = self.active_chart() {
                     out.extend([
                         C::section("선택한 차트"),
@@ -558,8 +619,37 @@ impl Grid {
                         C::choice("chart-grid", "눈금선", c.gridlines),
                         C::button("chart-switch", "행/열 전환"),
                         C::choice("chart-labels", "데이터 레이블", c.data_labels),
-                        C::section("범례 위치"),
                     ]);
+                    if c.pivot.is_none() {
+                        out.push(C::field(
+                            "chart-range",
+                            "원본 범위",
+                            c.source.as_deref().unwrap_or_default(),
+                        ));
+                        out.push(C::field(
+                            "chart-categories",
+                            "모든 계열의 항목 범위",
+                            c.series
+                                .first()
+                                .and_then(|s| s.categories.as_deref())
+                                .unwrap_or_default(),
+                        ));
+                    }
+                    if c.supports_data_table() {
+                        out.push(C::choice(
+                            "chart-data-table",
+                            "차트 아래 데이터 표",
+                            c.data_table.is_some(),
+                        ));
+                        if let Some(table) = &c.data_table {
+                            out.push(C::choice(
+                                "chart-table-keys",
+                                "표에 범례 표지 표시",
+                                table.show_keys,
+                            ));
+                        }
+                    }
+                    out.push(C::section("범례 위치"));
                     for (id, label, pos) in [
                         ("none", "없음", model::LegendPos::None),
                         ("top", "위", model::LegendPos::Top),
@@ -583,15 +673,7 @@ impl Grid {
                 if self.object.is_some() {
                     out.push(C::button("object-delete", "개체 삭제"))
                 }
-                for (kind, name) in [
-                    ("column", "세로 막대"),
-                    ("bar", "가로 막대"),
-                    ("line", "꺾은선"),
-                    ("pie", "원형"),
-                    ("doughnut", "도넛"),
-                    ("area", "영역"),
-                    ("scatter", "분산형"),
-                ] {
+                for &(kind, name) in CHARTS {
                     out.push(C::button(format!("chart:{kind}"), name));
                 }
                 for c in sheet.charts.iter().take(80) {

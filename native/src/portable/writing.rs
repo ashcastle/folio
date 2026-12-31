@@ -1,6 +1,13 @@
 //! Opt-in writing proposals. Only the two visible boxes are serialized. Views,
 //! file names, other fields and undo journals never enter the request.
 mod adapter;
+mod captions;
+mod provider;
+mod settings;
+
+use captions::caption;
+use provider::{Connection, Service};
+use settings::Settings;
 
 use super::{
     buffer::{Buffer, utf16_range},
@@ -157,6 +164,8 @@ impl Phase {
 }
 
 pub(super) struct Panel {
+    connection: Option<Connection>,
+    settings: Option<Settings>,
     instruction: Entity<Editor>,
     snippet: Entity<Editor>,
     _watch: [Subscription; 2],
@@ -195,6 +204,8 @@ impl Panel {
         let (snippet, b) = field()?;
         w.focus(&instruction.read(cx).focus.clone(), cx);
         Ok(Self {
+            connection: Some(Connection::default()),
+            settings: None,
             instruction,
             snippet,
             _watch: [a, b],
@@ -220,6 +231,11 @@ impl Panel {
         cx: &mut Context<Portable>,
     ) -> Result<()> {
         ensure!(matches!(self.phase, Phase::Edit), "이미 요청한 내용입니다.");
+        ensure!(self.settings.is_none(), "연결 설정을 마쳐 주세요.");
+        let connection = self
+            .connection
+            .clone()
+            .context("사용할 AI 연결을 설정하세요.")?;
         if let Some((entity, snapshot)) = &self.captured {
             ensure!(Some(entity) == current, "{STALE}");
             snapshot.check(&entity.read(cx).buffer)?;
@@ -236,7 +252,7 @@ impl Panel {
         cx.spawn_in(w, async move |desk, cx| {
             let token = job.clone();
             let result = cx
-                .background_spawn(async move { adapter::propose(&instruction, &source, &token) })
+                .background_spawn(async move { connection.propose(&instruction, &source, &token) })
                 .await;
             let _ = desk.update_in(cx, |desk, _, cx| {
                 if let Some(p) = &mut desk.writing
@@ -276,6 +292,13 @@ fn check_paste(id: &str, text: &str) -> Result<()> {
 #[derive(Clone, Copy)]
 enum Op {
     Close,
+    Configure,
+    Provider(Service),
+    Models,
+    ModelPage(usize),
+    Connect,
+    Disconnect,
+    Dismiss,
     Preset(&'static str),
     Manual,
     Capture(Scope),
@@ -320,6 +343,9 @@ impl Portable {
         if !matches!(p.phase, Phase::Edit) {
             return None;
         }
+        if let Some(draft) = &p.settings {
+            return draft.focused(w, cx);
+        }
         if p.instruction.read(cx).focus.is_focused(w) {
             Some(&p.instruction)
         } else if p.captured.is_none() && p.snippet.read(cx).focus.is_focused(w) {
@@ -343,10 +369,42 @@ impl Portable {
             return Ok(());
         };
         p.notice.clear();
+        if let Some(draft) = &mut p.settings {
+            match op {
+                Models => return draft.list(w, cx),
+                ModelPage(offset) => {
+                    draft.turn_page(offset);
+                    return Ok(());
+                }
+                Provider(service) => {
+                    if service != draft.service {
+                        *draft = Settings::open(service, p.connection.as_ref(), w, cx)?;
+                    }
+                    return Ok(());
+                }
+                Connect => p.connection = Some(draft.apply(w, cx)?),
+                Disconnect => p.connection = None,
+                Dismiss => {}
+                _ => return Ok(()),
+            }
+            p.settings = None;
+            w.focus(&p.instruction.read(cx).focus.clone(), cx);
+            return Ok(());
+        }
         match (&p.phase, op) {
-            (Phase::Edit, Preset(text)) => p
-                .instruction
-                .update(cx, |e, cx| e.focus_query(Some(text), w, cx)),
+            (Phase::Edit, Configure) => {
+                let service = p
+                    .connection
+                    .as_ref()
+                    .map_or(Service::Codex, |c| c.service());
+                p.settings = Some(Settings::open(service, p.connection.as_ref(), w, cx)?);
+            }
+            (Phase::Edit, Preset(text)) => p.instruction.update(cx, |e, cx| {
+                e.commit_composition(w, cx);
+                let (range, addition) = preset_edit(e.buffer.text(), text);
+                e.replace_text_in_range(Some(range), &addition, w, cx);
+                w.focus(&e.focus, cx);
+            }),
             (Phase::Edit, Manual) => {
                 p.captured = None;
                 p.source_pages = None;
@@ -367,6 +425,11 @@ impl Portable {
                 w.focus(&self.focus, cx);
             }
             (Phase::Running(_), Cancel) | (Phase::Review(_), Edit) => {
+                if matches!(p.phase, Phase::Running(_)) {
+                    p.notice =
+                        "결과를 받지 않습니다. 이미 전송된 요청은 서버에서 처리될 수 있습니다."
+                            .into();
+                }
                 p.phase.reset();
                 p.result_pages = None;
                 p.confirm = None;
@@ -448,7 +511,22 @@ fn row() -> Div {
         .items_center()
         .gap(px(5.))
 }
-fn label(text: impl Into<String>) -> Div {
+// Only an explicit preset click inserts a translated template. The user's
+// existing request is never looked up or replaced, even if it is selected.
+fn preset_edit(current: &str, template: &'static str) -> (Range<usize>, String) {
+    let end = current.encode_utf16().count();
+    let newline = if current.is_empty() || current.ends_with('\n') {
+        ""
+    } else {
+        "\n"
+    };
+    (end..end, format!("{newline}{}", caption(template)))
+}
+
+fn label(text: &'static str) -> Div {
+    detail(caption(text))
+}
+fn detail(text: impl Into<String>) -> Div {
     div()
         .flex_none()
         .text_size(px(12.))
@@ -478,7 +556,7 @@ fn preview(id: &'static str, text: &str, height: f32, pages: Option<&Pages>) -> 
             .child(pages.render(Arc::default(), None));
     }
     view.overflow_scroll().child(if text.is_empty() {
-        "(비어 있음)".into()
+        caption("(비어 있음)").into()
     } else {
         text.to_owned()
     })
@@ -510,6 +588,15 @@ impl Portable {
         {
             return;
         }
+        if let Some(settings) = self.writing.as_ref().and_then(|p| p.settings.as_ref()) {
+            match k.key.as_str() {
+                "tab" => settings.advance(&field, k.modifiers.shift, w, cx),
+                "enter" => {}
+                _ => return,
+            }
+            cx.stop_propagation();
+            return;
+        }
         match k.key.as_str() {
             "enter" => field.update(cx, |e, cx| e.replace_text_in_range(None, "\n", w, cx)),
             "tab" => {
@@ -529,12 +616,18 @@ impl Portable {
         cx.stop_propagation();
     }
 
+    #[cfg(feature = "visual-tests")]
+    pub(super) fn writing_settings_open(&self) -> bool {
+        self.writing.as_ref().is_some_and(|p| p.settings.is_some())
+    }
+
     pub(super) fn writing_panel(&self, cx: &Context<Self>) -> Div {
         use Op::*;
         let Some(p) = &self.writing else { return div() };
         let button = |id: &'static str, title: &'static str, op: Op, primary: bool| {
-            div()
+            let b = div()
                 .id(id)
+                .debug_selector(move || id.into())
                 .cursor_pointer()
                 .rounded(px(5.))
                 .px(px(9.))
@@ -553,7 +646,7 @@ impl Portable {
                             .hover(|b| b.bg(rgb(0xd0e3fd)))
                     },
                 )
-                .child(title)
+                .child(caption(title))
                 .on_click(cx.listener(move |desk, _: &ClickEvent, w, cx| {
                     cx.stop_propagation();
                     if let Err(err) = desk.writing_action(op, w, cx)
@@ -562,7 +655,10 @@ impl Portable {
                         p.notice = err.to_string();
                     }
                     cx.notify();
-                }))
+                }));
+            #[cfg(feature = "visual-tests")]
+            let b = crate::portable::qa::check_target(b, id);
+            b
         };
         let head = row()
             .justify_between()
@@ -570,7 +666,7 @@ impl Portable {
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(px(16.))
-                    .child("AI 글쓰기"),
+                    .child(language::tr("AI 글쓰기")),
             )
             .child(button("writing-close", "닫기", Close, false));
         let editing = matches!(p.phase, Phase::Edit);
@@ -588,8 +684,7 @@ impl Portable {
             Some(Scope::Field) => "현재 항목 전체",
             _ => "직접 입력",
         };
-        let privacy =
-            "로그인된 Codex CLI를 사용합니다. 전송을 누르면 아래 요청과 원문만 OpenAI에 보냅니다.";
+        let privacy = "전송을 누르면 아래 요청과 원문만 보냅니다. 제안은 검토 후 직접 적용하세요.";
         let mut body = div()
             .id("writing-content")
             .flex()
@@ -599,9 +694,11 @@ impl Portable {
             .overflow_y_scroll()
             .gap(px(8.))
             .child(label(privacy))
-            .child(label(format!(
-                "요청  ·  {} / 12,000 바이트",
-                instruction.len()
+            .child(detail(format!(
+                "{}  ·  {} / 12,000 {}",
+                caption("요청"),
+                instruction.len(),
+                caption("바이트")
             )));
         if editing {
             let mut presets = row();
@@ -651,9 +748,12 @@ impl Portable {
         } else {
             body = body.child(preview("writing-request", instruction, 74., None));
         }
-        body = body.child(label(format!(
-            "원문  ·  {scope}  ·  {} / 200,000 바이트",
-            source.len()
+        body = body.child(detail(format!(
+            "{}  ·  {}  ·  {} / 200,000 {}",
+            caption("원문"),
+            caption(scope),
+            source.len(),
+            caption("바이트")
         )));
         if editing && p.captured.is_none() {
             body = body
@@ -672,7 +772,35 @@ impl Portable {
         let mut confirmation = None;
         match &p.phase {
             Phase::Edit => {
-                actions = actions.child(button("writing-send", "Codex로 전송", Send, true))
+                if let Some(draft) = &p.settings {
+                    body = draft.controls(&button, cx);
+                    actions = actions
+                        .child(button("writing-connect", "설정 적용", Connect, true))
+                        .child(button("writing-dismiss", "취소", Dismiss, false));
+                    if p.connection.is_some() {
+                        actions = actions.child(button(
+                            "writing-disconnect",
+                            "연결 해제",
+                            Disconnect,
+                            false,
+                        ));
+                    }
+                } else {
+                    actions = actions.child(button(
+                        "writing-settings",
+                        "AI 연결 설정",
+                        Configure,
+                        p.connection.is_none(),
+                    ));
+                    if let Some(connection) = &p.connection {
+                        let title = if connection.service() == Service::Codex {
+                            "Codex로 전송"
+                        } else {
+                            "요청 전송"
+                        };
+                        actions = actions.child(button("writing-send", title, Send, true));
+                    }
+                }
             }
             Phase::Running(_) => {
                 body = body.child(label("제안 작성 중…  최대 2분"));
@@ -680,7 +808,12 @@ impl Portable {
             }
             Phase::Review(proposal) => {
                 body = body
-                    .child(label(format!("변경 제안  ·  {} 바이트", proposal.len())))
+                    .child(detail(format!(
+                        "{}  ·  {} {}",
+                        caption("변경 제안"),
+                        proposal.len(),
+                        caption("바이트")
+                    )))
                     .child(preview(
                         "writing-result",
                         proposal,
@@ -734,10 +867,16 @@ impl Portable {
             .line_height(px(19.))
             .on_key_down(cx.listener(Self::writing_key))
             .child(head)
+            .when(p.settings.is_none(), |v| {
+                v.child(detail(p.connection.as_ref().map_or_else(
+                    || caption("AI 연결 해제됨").into(),
+                    Connection::summary,
+                )))
+            })
             .child(body)
             .children(confirmation)
             .when(!p.notice.is_empty(), |v| {
-                v.child(label(p.notice.clone()).text_color(rgb(0x944b10)))
+                v.child(detail(captions::notice(&p.notice)).text_color(rgb(0x944b10)))
             })
             .child(actions)
     }
@@ -751,6 +890,42 @@ mod tests {
         let mut doc = Document::blank(kind, 0).unwrap();
         doc.update(0, text.into());
         Buffer::new(doc)
+    }
+
+    #[test]
+    fn english_captions_preserve_authored_text_and_localize_worker_notices() {
+        let original = "AI 연결 설정 📝\n요약";
+        let mut b = sample(Kind::Text, original);
+        b.move_to(original.len(), true);
+        let request = adapter::data("요약", "선택 영역").unwrap();
+        let error = adapter::validate("", "").unwrap_err().to_string();
+        language::in_english(|| {
+            assert_eq!(caption("AI 연결 설정"), "AI connections");
+            assert!(
+                Connection::default()
+                    .summary()
+                    .contains("CLI default model")
+            );
+            assert!(captions::notice(&error).contains("nonblank"));
+            assert!(
+                captions::notice(
+                    "AI 요청이 실패했습니다 (HTTP 429). 모델과 연결 설정을 확인하세요."
+                )
+                .contains("failed (HTTP 429)")
+            );
+            assert_eq!(adapter::data("요약", "선택 영역").unwrap(), request);
+            assert_eq!(
+                adapter::parse(r#"{"replacement":"다듬기"}"#.as_bytes()).unwrap(),
+                "다듬기"
+            );
+            assert_eq!(b.text(), original);
+            let (range, addition) = preset_edit(
+                b.text(),
+                "원문에 나온 사실만 사용해 핵심을 세 문장으로 요약해 주세요.",
+            );
+            b.replace(Some(range), &addition, false, None);
+            assert!(b.text().starts_with(&format!("{original}\nSummarize")));
+        });
     }
 
     #[test]

@@ -68,6 +68,13 @@ fn picture_and_text_edits_survive_project_restore() -> Result<()> {
         let png = dir.path().join("source.png");
         deck.write(&png, "png")?;
         deck.event(Event::Files("picture".into(), vec![png]))?;
+        deck.set("shape.aspectWidth", "72".into())?;
+        let original = deck.revision();
+        deck.action("picture.compress")?;
+        assert_ne!(original, deck.revision());
+        deck.event(Event::Undo)?;
+        assert_eq!(original, deck.revision());
+        deck.event(Event::Redo)?;
         deck.set("x", "45".into())?;
         deck.action("align:left")?;
         deck.action("picture.gray")?;
@@ -103,6 +110,59 @@ fn picture_and_text_edits_survive_project_restore() -> Result<()> {
                 .flat_map(|p| &p.runs)
                 .any(|r| r.props.highlight.is_some() && r.props.strike.is_some())
         );
+        Ok(())
+    })
+}
+
+#[test]
+fn deck_show_range_and_independent_shape_bounds_survive_pptx() -> Result<()> {
+    worker(|| {
+        let mut d = Deck::open(None)?;
+        d.action("blank")?;
+        let i = d.session.doc()?.selection.slide;
+        d.action("rect")?;
+        for (key, value) in [
+            ("x", "31"),
+            ("w", "144"),
+            ("h", "72"),
+            ("shape.aspectWidth", "72"),
+            ("shape.angle", "30"),
+            ("shape.altText", "실험 결과"),
+        ] {
+            d.set(key, value.into())?;
+        }
+        d.action("ellipse")?;
+        d.set("x", "210".into())?;
+        d.set("h", "98".into())?;
+        d.action("edit.selectAll")?;
+        let before = d.revision();
+        d.set("w", "100".into())?;
+        d.event(Event::Undo)?;
+        assert_eq!(d.revision(), before);
+        d.event(Event::Redo)?;
+        assert!(d.set("show.range", "0-1".into()).is_err());
+        let page = i as u32 + 1;
+        d.set("show.range", format!("{page}-{page}"))?;
+        d.action("show.loop")?;
+        d.action("show.start")?;
+        d.action("next")?;
+        assert_eq!(d.playback.as_ref().unwrap().order, [i]);
+        d.action("stop")?;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("range.pptx");
+        d.write(&path, "pptx")?;
+        let mut opened = Deck::open(Some(&path))?;
+        let doc = &opened.session.doc()?.doc;
+        assert_eq!(doc.show.range, Some((page, page)));
+        assert!(doc.show.loop_until_esc);
+        let shapes = &doc.slides[i].shapes;
+        assert_eq!(shapes[0].descr, "실험 결과");
+        let a = shapes[0].xfrm.as_ref().unwrap();
+        let b = shapes[1].xfrm.as_ref().unwrap();
+        assert_eq!((a.x, a.w, a.h, a.rot), (31., 100., 36., 30.));
+        assert_eq!((b.x, b.w, b.h), (210., 100., 98.));
+        opened.action("show.all")?;
+        assert_eq!(opened.session.doc()?.doc.show.range, None);
         Ok(())
     })
 }
@@ -228,7 +288,9 @@ fn deck_chart_editor_preserves_series_and_portrait_layout_in_pptx() -> Result<()
                 "{action}"
             );
         }
+        d.action("chart.type:stackedColumn")?;
         d.action("chart.type:line")?;
+        d.action("chart.grid")?;
         d.set("chart.title", "분기별 비교".into())?;
         d.set("chart.categories", "봄 | 여름 | 가을 | 겨울".into())?;
         d.set("chart.name", "올해".into())?;
@@ -256,6 +318,7 @@ fn deck_chart_editor_preserves_series_and_portrait_layout_in_pptx() -> Result<()
             })
             .context("missing chart")?;
         assert_eq!(chart.kind, ChartType::Line);
+        assert!(!chart.gridlines);
         assert_eq!(chart.title.as_deref(), Some("분기별 비교"));
         assert_eq!(chart.categories, ["봄", "여름", "가을", "겨울"]);
         assert_eq!(chart.series.len(), 2);
@@ -282,11 +345,13 @@ fn deck_find_selects_table_cells_and_notes_and_replaces_in_one_undo() -> Result<
         );
         d.action("table.insertRowBelow")?;
         d.action("table.insertColumnRight")?;
+        d.action("table.insertRowAbove")?;
+        d.action("table.insertColumnLeft")?;
         let shape = d.session.doc()?.selected_shapes()[0];
         let deckcraft_model::ShapeKind::Table(t) = &shape.kind else {
             bail!("missing table")
         };
-        assert_eq!((t.n_rows(), t.n_cols()), (4, 4));
+        assert_eq!((t.n_rows(), t.n_cols()), (5, 5));
         d.run("text.edit", json!({"cell":[2,1]}))?;
         d.set("input", "행사 안내".into())?;
         d.action("blank")?;
@@ -440,6 +505,59 @@ fn deck_animation_buttons_change_selected_objects_and_clear_only_their_effects()
             d.session.doc()?.current_slide().unwrap().animations.len(),
             5
         );
+        Ok(())
+    })
+}
+
+#[test]
+fn custom_show_order_preserves_repeats_and_undo_after_reopen() -> Result<()> {
+    worker(|| {
+        let mut d = Deck::open(None)?;
+        d.action("blank")?;
+        d.action("blank")?;
+        let before = d.revision();
+        d.set("show.name", "소개".into())?;
+        for value in ["0,1", "2,1,", "1,9999", "-1"] {
+            d.set("show.order", value.into())?;
+            assert!(d.action("show.add").is_err());
+            assert_eq!(d.revision(), before);
+        }
+        d.set("show.order", "3, 1，2, 3".into())?;
+        d.action("show.add")?;
+        d.event(Event::Undo)?;
+        assert!(d.session.doc()?.doc.custom_shows.is_empty());
+        d.event(Event::Redo)?;
+        d.action("show.custom:0")?;
+        d.action("show.start")?;
+        assert_eq!(d.playback.as_ref().unwrap().order, [2, 0, 1, 2]);
+        d.action("stop")?;
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("소개.pptx");
+        d.write(&path, "pptx")?;
+        let mut d = Deck::open(Some(&path))?;
+        d.action("show.load")?;
+        assert_eq!(d.show_order, "3, 1, 2, 3");
+        assert_eq!(d.show_name, "소개");
+        assert!(d.action("show.add").is_err());
+        assert!(d.action("show.delete").is_err());
+        d.set("show.order", "1,3".into())?;
+        d.action("show.update")?;
+        assert_eq!(deckcraft_anim::show_order(&d.session.doc()?.doc), [0, 2]);
+        d.event(Event::Undo)?;
+        assert_eq!(
+            deckcraft_anim::show_order(&d.session.doc()?.doc),
+            [2, 0, 1, 2]
+        );
+        d.set("show.name", "복사".into())?;
+        d.action("show.add")?;
+        d.action("show.custom:1")?;
+        d.action("show.load")?;
+        assert_eq!(d.show_order, "3, 1, 2, 3");
+        d.action("show.all")?;
+        d.action("show.delete")?;
+        assert_eq!(d.session.doc()?.doc.custom_shows.len(), 1);
+        d.event(Event::Undo)?;
+        assert_eq!(d.session.doc()?.doc.custom_shows.len(), 2);
         Ok(())
     })
 }

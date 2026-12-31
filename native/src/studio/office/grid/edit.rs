@@ -208,14 +208,15 @@ impl Grid {
     }
     fn chart(&mut self, kind: &str) -> Result<()> {
         ensure!(
-            matches!(
-                kind,
-                "column" | "bar" | "line" | "pie" | "area" | "scatter" | "doughnut"
-            ),
+            controls::CHARTS.iter().any(|x| x.0 == kind),
             "차트 종류를 확인하세요."
         );
+        let (kind, subtype) = kind.split_once('.').unwrap_or((kind, ""));
         if let Some(Object { kind: "chart", id }) = self.object {
-            self.run("chart.set", json!({"chart":id,"type":kind}))?;
+            self.run(
+                "chart.set",
+                json!({"chart":id,"type":kind,"subtype":subtype}),
+            )?;
             return Ok(());
         }
         let r = self.selection_for_data();
@@ -227,7 +228,7 @@ impl Grid {
         } else {
             self.chart_title.clone()
         };
-        let out=self.run("insert.chart",json!({"range":r.a1(),"type":kind,"title":title,"at":place.a1(),"width":320,"height":208}))?;
+        let out=self.run("insert.chart",json!({"range":r.a1(),"type":kind,"subtype":subtype,"title":title,"at":place.a1(),"width":320,"height":208}))?;
         self.select_inserted("chart", &out);
         self.reveal_cell(place);
         Ok(())
@@ -327,6 +328,19 @@ impl Grid {
                 "goto-name" => self.value("address", arg)?,
                 "tab" => self.select_sheet(arg.parse()?)?,
                 "chart" => self.chart(arg)?,
+                "shape" if controls::SHAPES.iter().any(|s| s.0 == arg) => {
+                    ensure!(!self.sheet().is_protected(), "보호된 시트입니다.");
+                    let params = if arg == "textBox" {
+                        json!({"kind":arg,"text":"텍스트","height":40})
+                    } else {
+                        json!({"kind":arg,"height":80})
+                    };
+                    let reply = self.run("insert.shape", params)?;
+                    self.select_inserted("shape", &reply);
+                    if arg == "textBox" {
+                        self.focus = Some("object-text".into());
+                    }
+                }
                 "object" => {
                     let id = arg.parse::<u32>()?;
                     ensure!(
@@ -475,6 +489,18 @@ impl Grid {
                     json!({"range":self.selection_for_data().a1()}),
                 )?;
             }
+            "filter-above" | "filter-below" | "filter-clear-column" => {
+                if id == "filter-clear-column" && self.sheet().autofilter.is_none() {
+                    return Ok(());
+                }
+                let col = col_to_letters(self.cell().col);
+                let args = if id == "filter-clear-column" {
+                    json!({"column":col,"clear":true})
+                } else {
+                    json!({"column":col,"aboveAverage":id=="filter-above"})
+                };
+                self.run("data.filterBy", args)?;
+            }
             "dedup" => {
                 self.run(
                     "data.removeDuplicates",
@@ -522,6 +548,16 @@ impl Grid {
                     self.run("object.delete", json!({"kind":o.kind,"id":o.id}))?;
                     self.object = None;
                 }
+            }
+            "chart-data-table" | "chart-table-keys" => {
+                let c = self.active_chart().context("차트를 선택하세요.")?;
+                let args = if id == "chart-data-table" {
+                    json!({"chart":c.id,"dataTable":c.data_table.is_none()})
+                } else {
+                    let t = c.data_table.as_ref().context("차트 데이터 표를 켜세요.")?;
+                    json!({"chart":c.id,"dataTableKeys":!t.show_keys})
+                };
+                self.run("chart.set", args)?;
             }
             "chart-switch" | "chart-grid" => {
                 let c = self.active_chart().context("차트를 선택하세요.")?;
@@ -695,6 +731,58 @@ impl Grid {
                 let col = col_to_letters(self.cell().col);
                 let values: Vec<_> = value.split(',').map(str::trim).collect();
                 self.run("data.filterBy", json!({"column":col,"values":values}))?;
+            }
+            "filter-min" | "filter-max" => {
+                ensure!(value.parse::<f64>()?.is_finite(), "숫자를 확인하세요.");
+                let op = if id == "filter-min" { ">=" } else { "<=" };
+                self.run("data.filterBy",json!({"column":col_to_letters(self.cell().col),"custom":{"op":op,"value":value}}))?;
+            }
+            "object-text" => {
+                let o = self
+                    .object
+                    .filter(|o| o.kind == "shape")
+                    .context("텍스트 상자를 선택하세요.")?;
+                self.run("shape.setText", json!({"id":o.id,"text":text}))?;
+            }
+            "object-at" | "object-width" | "object-height" => {
+                let o = self.object.context("개체를 선택하세요.")?;
+                let mut args = json!({"kind":o.kind,"id":o.id});
+                let target = if id == "object-at" {
+                    let at = CellRef::parse(value).context("셀 주소를 확인하세요.")?;
+                    args["at"] = json!(at.a1());
+                    Some(at)
+                } else {
+                    let n = number()?;
+                    ensure!((1.0..=10_000.0).contains(&n), "크기는 1~10000 사이입니다.");
+                    args[&id[7..]] = json!(n);
+                    None
+                };
+                self.run("object.move", args)?;
+                if let Some(at) = target {
+                    self.reveal_cell(at);
+                }
+            }
+            "chart-range" | "chart-categories" => {
+                let c = self.active_chart().context("차트를 선택하세요.")?;
+                ensure!(c.pivot.is_none(), "피벗 차트는 피벗 테이블에서 편집하세요.");
+                let params = if id == "chart-range" {
+                    json!({"chart":c.id,"range":value,"byRows":c.by_rows})
+                } else {
+                    if !value.is_empty() {
+                        let area = value
+                            .trim_start_matches('=')
+                            .rsplit('!')
+                            .next()
+                            .unwrap_or_default();
+                        let r = RangeRef::parse(area).context("항목 범위를 확인하세요.")?;
+                        ensure!(
+                            (r.width() == 1 || r.height() == 1) && r.count() <= 1_000_000,
+                            "한 행 또는 한 열의 항목 범위를 입력하세요."
+                        );
+                    }
+                    json!({"chart":c.id,"categories":value})
+                };
+                self.run("chart.selectData", params)?;
             }
             "pivot-rows" => self.pivot.row = value.into(),
             "pivot-columns" => self.pivot.column = value.into(),

@@ -5396,6 +5396,7 @@ dependencies = [
  "tokio",
  "ttf-parser",
  "unicode-segmentation",
+ "ureq",
  "url",
  "vectorcraft-doc",
  "vectorcraft-engine",
@@ -5405,6 +5406,7 @@ dependencies = [
  "wordcraft-engine",
  "wordcraft-fonts",
  "wordcraft-render",
+ "zeroize",
  "zip 8.6.0",
 ]
 

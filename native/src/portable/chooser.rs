@@ -11,6 +11,7 @@ pub(super) enum List {
 
 enum Choice {
     Tool(&'static str),
+    Document(Kind),
     Template(usize),
     File(PathBuf),
 }
@@ -24,10 +25,125 @@ impl Row {
     fn icon(&self) -> gpui::Img {
         match &self.choice {
             Choice::Tool(id) => home::art(id),
+            Choice::Document(kind) => icons::app(kind.ext(), 32.),
             Choice::Template(_) => home::art("new-template"),
             Choice::File(path) => icons::path_icon(path, 32.),
         }
     }
+}
+
+// These short examples make suffix search discoverable. Actual routing and
+// import compatibility come from the same pure extension checks as Open/Drop.
+fn examples(id: &str) -> &'static str {
+    match id {
+        "solid" => "STEP · STL · 3MF",
+        "cad" => "DWG · DXF",
+        "texture" => "TCRAFT · FBX · GLB",
+        "material" => "MCRAFT · SBS",
+        "photo" => "PSD · PNG · JPG",
+        "light" => "DNG · NEF · CR3",
+        "vector" => "SVG · EPS · AI",
+        "fig" => "FIG · SKETCH",
+        "design" => "INDD · IDML",
+        "film" => "MP4 · MOV · MKV",
+        "ani" => "FLA · XFL",
+        "effect" => "AEP · AEPX",
+        "sound" => "WAV · MP3 · FLAC",
+        "batch" => "FBATCH · JPG · PNG",
+        "hwp" => "HWP · HWPX",
+        "word" => "DOCX · DOC · ODT",
+        "grid" => "XLSX · XLS · CSV",
+        "deck" => "PPTX · PPT · ODP",
+        "pdf" => "PDF",
+        _ => "",
+    }
+}
+
+fn tools(query: &str) -> Vec<Row> {
+    // Only static launcher metadata is shared between searches. Keep fields
+    // separate so a suffix of the name cannot join the start of a description.
+    static INDEX: std::sync::LazyLock<Vec<(&str, String)>> = std::sync::LazyLock::new(|| {
+        home::tools()
+            .map(|id| {
+                let title = home::title(id);
+                let tag = home::description(id);
+                let keys = [
+                    id,
+                    title,
+                    tag,
+                    language::translate(title),
+                    language::translate(tag),
+                    examples(id),
+                ]
+                .map(search::terms)
+                .join(" ");
+                (id, keys)
+            })
+            .collect()
+    });
+    let query = query.to_lowercase();
+    let words = query
+        .split_whitespace()
+        .map(|s| s.trim_start_matches(['*', '.']))
+        .filter_map(|word| {
+            // Route the original suffix first, including names like kicad_pcb.
+            let path = PathBuf::from(format!("tool.{word}"));
+            let key = search::compact(word);
+            (!key.is_empty()).then(|| (key, engines::for_path(&path), path))
+        })
+        .collect::<Vec<_>>();
+    let mut rows = vec![];
+    for &(id, ref names) in INDEX.iter() {
+        let mut rank = 0;
+        let found = words.iter().all(|(word, opener, path)| {
+            if *opener == Some(id) {
+                return true;
+            }
+            if search::matches(names, std::slice::from_ref(word)) {
+                if opener.is_some() {
+                    rank = 1;
+                }
+                return true;
+            }
+            if engines::can_import_drop(id, std::slice::from_ref(path)) {
+                rank = 2;
+                return true;
+            }
+            false
+        });
+        if found {
+            rows.push((
+                rank,
+                Row {
+                    choice: Choice::Tool(id),
+                    title: tr(home::title(id)).into(),
+                    detail: format!("{}   ·   {}", tr(home::description(id)), examples(id)),
+                },
+            ));
+        }
+    }
+    if !words.is_empty() {
+        for (kind, title) in [
+            (Kind::Markdown, "새 Markdown 문서"),
+            (Kind::Text, "새 텍스트 파일"),
+        ] {
+            let names = [title, language::translate(title), kind.ext()]
+                .map(search::terms)
+                .join(" ");
+            if words.iter().all(|(word, _, _)| names.contains(word)) {
+                rows.push((
+                    0,
+                    Row {
+                        choice: Choice::Document(kind),
+                        title: tr(title).into(),
+                        detail: kind.ext().to_uppercase(),
+                    },
+                ));
+            }
+        }
+    }
+    rows.sort_by_key(|(rank, _)| *rank);
+    rows.into_iter().map(|(_, row)| row).collect()
 }
 
 pub(super) struct Chooser {
@@ -50,27 +166,16 @@ impl Chooser {
             List::Templates => FORMS
                 .iter()
                 .enumerate()
-                .filter(|(_, (name, desc))| matches(format!("{name} {desc}")))
+                .filter(|(_, (name, desc))| {
+                    matches(format!("{name} {desc} {} {}", tr(name), tr(desc)))
+                })
                 .map(|(i, &(name, desc))| Row {
                     choice: Choice::Template(i),
-                    title: name.into(),
-                    detail: desc.into(),
+                    title: tr(name).into(),
+                    detail: tr(desc).into(),
                 })
                 .collect(),
-            List::Tools => home::tools()
-                .filter(|id| {
-                    matches(format!(
-                        "{id} {} {}",
-                        home::title(id),
-                        home::description(id)
-                    ))
-                })
-                .map(|id| Row {
-                    choice: Choice::Tool(id),
-                    title: home::title(id).into(),
-                    detail: home::description(id).into(),
-                })
-                .collect(),
+            List::Tools => tools(&query),
             // Only use stored text on the UI thread. Resolving a network path
             // belongs to History::lookup, after the file has been chosen.
             List::Recent => history
@@ -92,6 +197,9 @@ impl Chooser {
     }
 
     pub fn render(&self, history: &History, cx: &Context<Portable>) -> Div {
+        let back = button("back-home", Command::Home, cx);
+        #[cfg(feature = "visual-tests")]
+        let back = crate::portable::qa::check_target(back, "back-home");
         let mut entries = div()
             .id("choice-list")
             .track_scroll(&self.scroll)
@@ -103,9 +211,9 @@ impl Chooser {
         if items.is_empty() {
             entries = entries.child(div().p(px(12.)).child(
                 if self.list == List::Recent && history.entries.is_empty() {
-                    "최근에 연 문서가 없습니다."
+                    tr("최근에 연 문서가 없습니다.")
                 } else {
-                    "검색 결과가 없습니다."
+                    tr("검색 결과가 없습니다.")
                 },
             ));
         }
@@ -148,10 +256,10 @@ impl Chooser {
                     .child(
                         div()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .w(px(if self.list == List::Recent {
-                                225.
-                            } else {
-                                145.
+                            .w(px(match self.list {
+                                List::Recent => 225.,
+                                List::Tools => 166.,
+                                List::Templates => 145.,
                             }))
                             .truncate()
                             .id(("choice-title", index))
@@ -193,16 +301,15 @@ impl Chooser {
                             .text_size(px(19.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(match self.list {
-                                List::Templates => "양식으로 새 문서 만들기",
-                                List::Tools => "작업 찾기",
-                                List::Recent => "최근 문서 열기",
+                                List::Templates => tr("양식으로 새 문서 만들기"),
+                                List::Tools => tr("작업 찾기"),
+                                List::Recent => tr("최근 문서 열기"),
                             }),
                     )
                     .child(
-                        button("back-home", Command::Home, cx)
-                            .gap(px(5.))
+                        back.gap(px(5.))
                             .child(icons::app("home", 17.))
-                            .child("시작 화면"),
+                            .child(tr("시작 화면")),
                     ),
             )
             .child(
@@ -212,7 +319,11 @@ impl Chooser {
                     .items_center()
                     .gap(px(10.))
                     .child(icons::app("find", 18.))
-                    .child("검색")
+                    .child(tr(if self.list == List::Tools {
+                        "이름 또는 확장자"
+                    } else {
+                        "검색"
+                    }))
                     .child(
                         div()
                             .flex_1()
@@ -262,6 +373,10 @@ impl Portable {
         let result = match choice {
             Choice::Template(i) => templates::open(*i).and_then(|doc| self.add(doc, w, cx)),
             Choice::Tool(id) => self.mount(id, Source::New, false, w, cx),
+            Choice::Document(kind) => {
+                self.run(Command::New(*kind), w, cx);
+                return;
+            }
             Choice::File(path) => {
                 if let Some(i) = self.history.entries.iter().position(|e| e.path() == path) {
                     self.home_action(Action::Recent(i), w, cx);
@@ -313,5 +428,70 @@ impl Portable {
         }
         cx.stop_propagation();
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ids(query: &str) -> Vec<&'static str> {
+        tools(query)
+            .into_iter()
+            .filter_map(|row| match row.choice {
+                Choice::Tool(id) => Some(id),
+                Choice::Document(kind) => Some(kind.ext()),
+                _ => None,
+            })
+            .collect()
+    }
+    #[test]
+    fn tool_search_uses_openers_before_compatible_importers_and_keeps_home_order() {
+        assert_eq!(ids(""), home::tools().collect::<Vec<_>>());
+        for (query, primary) in [
+            (".PcRaFt", "photo"),
+            ("*.psd", "photo"),
+            ("jpg", "photo"),
+            ("midi", "sound"),
+            (".CR3", "light"),
+            ("dxf", "cad"),
+            ("STEP", "solid"),
+            (".KICAD_PCB", "solid"),
+            ("docx", "word"),
+            ("HWPX", "hwp"),
+            ("XLSX", "grid"),
+            ("pptx", "deck"),
+            (".md", "md"),
+            ("txt", "txt"),
+        ] {
+            assert_eq!(ids(query).first(), Some(&primary), "{query}");
+        }
+        assert!(ids("jpg").contains(&"batch"));
+        assert!(ids("jpg").contains(&"light"));
+        assert!(ids("photo .xlsx").is_empty());
+        assert!(ids("unsupported-ext-123").is_empty());
+    }
+
+    #[test]
+    fn tool_search_is_bilingual_in_either_display_language() {
+        let cases = [
+            ("사진편집 .png", "photo"),
+            ("Photo EDITOR", "photo"),
+            ("ㅅㅈㅍㅈ .PSD", "photo"),
+            ("ㅅㅈ·ㅍㅈ photo-editor *.pSd", "photo"),
+            ("ㅅㅈ ㅎㅅ RAW_developer", "light"),
+            ("ㅎㄱㅍㅈ Hangul .hWpX", "hwp"),
+            ("RAW developer", "light"),
+            ("한글 편집 .hwpx", "hwp"),
+            ("CAD 도면 .DWG", "cad"),
+            ("motion graphics", "effect"),
+        ];
+        let check = || {
+            for (query, tool) in cases {
+                assert_eq!(ids(query), [tool], "{query}");
+            }
+        };
+        check();
+        language::in_english(check);
     }
 }

@@ -51,6 +51,8 @@ struct Deck {
     clipboard: Option<String>,
     focus: Option<String>,
     search: find::Search,
+    show_name: String,
+    show_order: String,
     series: usize,
 }
 
@@ -150,6 +152,8 @@ impl Deck {
             clipboard: None,
             focus: None,
             search: Default::default(),
+            show_name: String::new(),
+            show_order: String::new(),
             series: 0,
         })
     }
@@ -187,6 +191,81 @@ impl Deck {
         let result = self.session.execute(cmd, &args);
         self.sync();
         Ok(result?)
+    }
+
+    // Keep the draft local until an explicit command. The engine records
+    // each list edit as one undo step and stores stable slide IDs in PPTX.
+    fn edit_show(&mut self, id: &str) -> Result<()> {
+        let doc = &self.session.doc()?.doc;
+        if id == "show.load" {
+            let show = doc
+                .custom_shows
+                .iter()
+                .find(|c| Some(&c.name) == doc.show.custom_show.as_ref())
+                .context("발표 목록을 선택하세요.")?;
+            let numbers: std::collections::HashMap<_, _> = doc
+                .slides
+                .iter()
+                .enumerate()
+                .map(|(i, s)| (s.id, i + 1))
+                .collect();
+            self.show_order = show
+                .slides
+                .iter()
+                .map(|s| {
+                    numbers
+                        .get(s)
+                        .map(usize::to_string)
+                        .context("목록의 슬라이드가 없습니다.")
+                })
+                .collect::<Result<Vec<_>>>()?
+                .join(", ");
+            self.show_name.clone_from(&show.name);
+            return Ok(());
+        }
+        let name = self.show_name.trim();
+        ensure!(
+            !name.is_empty() && !name.chars().any(char::is_control),
+            "목록 이름을 입력하세요."
+        );
+        let count = doc.custom_shows.iter().filter(|c| c.name == name).count();
+        if id == "show.add" {
+            ensure!(count == 0, "같은 이름의 발표 목록이 있습니다.");
+        } else {
+            ensure!(count == 1, "고유한 발표 목록 이름을 확인하세요.");
+        }
+        let args = if id == "show.delete" {
+            ensure!(
+                doc.show.custom_show.as_deref() != Some(name),
+                "전체 슬라이드를 선택한 뒤 목록을 삭제하세요."
+            );
+            json!({"name": name, "delete": true})
+        } else {
+            let order = if self.show_order.trim().is_empty() {
+                deckcraft_anim::show_order(doc)
+            } else {
+                self.show_order
+                    .split([',', '，'])
+                    .map(|part| {
+                        part.trim()
+                            .parse::<usize>()
+                            .ok()
+                            .filter(|i| (1..=doc.slides.len()).contains(i))
+                            .map(|i| i - 1)
+                            .context("슬라이드 번호를 쉼표로 구분하세요.")
+                    })
+                    .collect::<Result<Vec<_>>>()?
+            };
+            ensure!(
+                order.iter().any(|&i| !doc.slides[i].hidden),
+                "숨기지 않은 슬라이드를 포함하세요."
+            );
+            json!({"name": name, "slides": order})
+        };
+        self.run("show.customShow", args)?;
+        self.show_order.clear();
+        self.show_name.clear();
+        Ok(())
     }
 
     fn play(&mut self, mode: &str) -> Result<()> {
@@ -367,6 +446,7 @@ impl Deck {
             "find" | "find-close" | "next-match" | "prev-match" | "replace-all" => {
                 return self.find_action(id);
             }
+            "show.add" | "show.update" | "show.delete" | "show.load" => return self.edit_show(id),
             id if id.starts_with("chart.") => return self.chart_action(id),
             _ => {}
         }
@@ -405,6 +485,18 @@ impl Deck {
             | "shape:cloud" => ("shape.insert", json!({"preset":&id[6..]})),
             "shape.noFill" => ("shape.fill", json!({"none":true})),
             "shape.noLine" => ("shape.line", json!({"none":true})),
+            "picture.compress" => {
+                ensure!(
+                    st.selection.target == Target::Slides,
+                    "슬라이드 그림을 선택하세요."
+                );
+                let result = self.run(id, json!({"ppi":150,"deleteCropped":false}))?;
+                ensure!(
+                    result["pictures"].as_u64().unwrap_or_default() > 0,
+                    "150 ppi로 더 줄일 수 있는 그림이 없습니다."
+                );
+                return Ok(());
+            }
             "picture.gray" => {
                 let selected = st.selected_shapes();
                 let Some(deckcraft_model::ShapeKind::Picture { fill }) =
@@ -435,8 +527,9 @@ impl Deck {
                     json!({"w":size.width,"h":size.height,"orientation":id,"scale":"ensureFit"}),
                 )
             }
-            "table.insertColumnRight" => (id, json!({"keepWidth":true})),
-            "table.insertRowBelow"
+            "table.insertColumnRight" | "table.insertColumnLeft" => (id, json!({"keepWidth":true})),
+            "table.insertRowAbove"
+            | "table.insertRowBelow"
             | "table.deleteColumn"
             | "table.deleteRow"
             | "table.merge"
@@ -463,6 +556,16 @@ impl Deck {
                 ("slide.go", json!({"index":i}))
             }
             "show.timings" => ("show.setup", json!({"useTimings":!st.doc.show.use_timings})),
+            "show.all" => ("show.setup", json!({"all":true})),
+            "show.loop" => ("show.setup", json!({"loop":!st.doc.show.loop_until_esc})),
+            key if key.starts_with("show.custom:") => {
+                let custom = st
+                    .doc
+                    .custom_shows
+                    .get(key[12..].parse::<usize>()?)
+                    .context("발표 목록이 없습니다.")?;
+                ("show.setup", json!({"custom":custom.name}))
+            }
             "slide.new" => ("slide.new", json!({"layout":"titleAndContent"})),
             "blank" => ("slide.new", json!({"layout":"blank"})),
             "master" => {
@@ -579,6 +682,14 @@ impl Deck {
                 self.search.replacement = value;
                 return Ok(());
             }
+            "show.name" => {
+                self.show_name = value;
+                return Ok(());
+            }
+            "show.order" => {
+                self.show_order = value;
+                return Ok(());
+            }
             id if id.starts_with("chart.") => return self.chart_field(id, value),
             "input" => {
                 if !value.is_empty() {
@@ -664,6 +775,22 @@ impl Deck {
                 )
             }
             "notes" | "slide.notes" => ("slide.notes", json!({"text":value})),
+            "show.range" => {
+                let (a, b) = value
+                    .trim()
+                    .split_once(['-', '–'])
+                    .context("시작-끝 순으로 입력하세요.")?;
+                let (from, to) = (a.trim().parse::<usize>()?, b.trim().parse::<usize>()?);
+                let slides = &self.session.doc()?.doc.slides;
+                ensure!(
+                    from > 0
+                        && from <= to
+                        && to <= slides.len()
+                        && slides[from - 1..to].iter().any(|s| !s.hidden),
+                    "숨기지 않은 슬라이드가 포함된 범위를 입력하세요."
+                );
+                ("show.setup", json!({"from":from,"to":to,"custom":""}))
+            }
             "text" => ("text.set", json!({"text":value})),
             "theme" => ("design.theme", json!({"name":value})),
             "font" => ("format.font", json!({"name":value})),
@@ -672,19 +799,29 @@ impl Deck {
             "fill" => ("shape.fill", json!({"color":value})),
             "background" => ("design.background", json!({"color":value})),
             "name" => ("shape.rename", json!({"name":value})),
-            "x" | "y" | "w" | "h" => {
-                let st = self.session.doc()?;
-                let selected = st.selected_shapes();
-                let shape = selected.first().context("도형을 먼저 선택하세요.")?;
-                let t = cmd::xfrm_of(&st.doc, &st.selection, shape);
-                let mut bounds = json!({"x":t.x,"y":t.y,"w":t.w,"h":t.h});
-                let number = value.parse::<f64>()?;
+            "shape.altText" => (id, json!({"text":value})),
+            "shape.angle" => {
+                let deg = value.trim().parse::<f64>()?;
                 ensure!(
-                    number.is_finite() && number.abs() < 100_000.,
+                    deg.is_finite() && deg.abs() <= 360.,
+                    "회전 각도를 확인하세요."
+                );
+                ("shape.rotate", json!({"deg":deg}))
+            }
+            "x" | "y" | "w" | "h" | "shape.aspectWidth" => {
+                let number = value.trim().parse::<f64>()?;
+                ensure!(
+                    number.is_finite()
+                        && number.abs() < 100_000.
+                        && (matches!(id, "x" | "y") || number > 0.),
                     "도형 크기와 위치를 확인하세요."
                 );
-                bounds[id] = json!(number);
-                ("shape.setBounds", bounds)
+                // Unspecified coordinates stay local to each selected shape.
+                if id == "shape.aspectWidth" {
+                    ("shape.resize", json!({"w":number,"lockAspect":true}))
+                } else {
+                    ("shape.setBounds", json!({(id):number}))
+                }
             }
             _ => return Ok(()),
         };

@@ -8,29 +8,26 @@ use gpui::{ExternalPaths, FileDropEvent, InputEvent, Keystroke, point};
 // a button hidden behind a scroll boundary cannot count as a successful hit.
 thread_local! {
     static WANT: std::cell::Cell<Option<&'static str>> = const {std::cell::Cell::new(None)};
-    static PROBE: std::cell::Cell<Option<usize>>=const{std::cell::Cell::new(None)};
+    static PROBE: std::cell::Cell<Option<(bool, usize)>>=const{std::cell::Cell::new(None)};
     static HANDLED: std::cell::Cell<Option<(bool,usize)>>=const{std::cell::Cell::new(None)};
     static HIT: std::cell::Cell<Option<gpui::Point<gpui::Pixels>>> = const {std::cell::Cell::new(None)};
 }
-pub(in crate::portable) fn target(
-    b: gpui::Stateful<gpui::Div>,
-    id: &str,
-) -> gpui::Stateful<gpui::Div> {
+pub(crate) fn target(b: gpui::Stateful<gpui::Div>, id: &str) -> gpui::Stateful<gpui::Div> {
     if WANT.get() != Some(id) {
         return b;
     }
     marker(b)
 }
 
-pub(in crate::portable) fn toolbar_target(
+pub(in crate::portable) fn action_target(
     b: gpui::Stateful<gpui::Div>,
-    id: &str,
+    side: bool,
     index: usize,
 ) -> gpui::Stateful<gpui::Div> {
-    if PROBE.get() == Some(index) {
+    if PROBE.get() == Some((side, index)) {
         marker(b)
     } else {
-        target(b, id)
+        b
     }
 }
 
@@ -107,6 +104,105 @@ fn dispatch(handle: Handle, cx: &mut AsyncApp, position: gpui::Point<gpui::Pixel
     Ok(())
 }
 
+pub(super) async fn check_properties(
+    handle: Handle,
+    cx: &mut AsyncApp,
+    out: &Path,
+    tool: &str,
+) -> Result<()> {
+    use crate::studio::api::Control;
+    let (properties, items) = handle.read_with(cx, |d, cx| -> Result<_> {
+        let pane = d.pane().context("도구 누락")?.read(cx);
+        let view = &pane.frame.as_ref().context("화면 누락")?.view;
+        let mut items = Vec::new();
+        let mut section = String::new();
+        for (index, item) in view.side.iter().enumerate() {
+            match item {
+                Control::Section(title) => section = title.clone(),
+                Control::Button { id, label, .. }
+                | Control::Files { id, label, .. }
+                | Control::Export { id, label, .. }
+                | Control::Field { id, label, .. } => {
+                    ensure!(!label.trim().is_empty(), "{tool} {id} 속성 이름 누락");
+                    items.push((
+                        index,
+                        id.clone(),
+                        label.clone(),
+                        section.clone(),
+                        matches!(item, Control::Field { .. }),
+                        icons::action(tool, item, 17.).is_some() || icons::swatch(item).is_some(),
+                    ));
+                }
+                _ => {}
+            }
+        }
+        ensure!(
+            items.is_empty() || pane.inspector,
+            "{tool} 속성 창이 닫혀 있습니다."
+        );
+        Ok((pane.properties.clone(), items))
+    })??;
+    let initial = properties.logical_scroll_top();
+    let mut hits = Vec::new();
+    let mut page = 0;
+    for (index, id, label, section, field, icon) in items {
+        ensure!(field || icon, "{tool} {id} 속성 아이콘 누락");
+        let point = match probe(handle, cx, true, index)? {
+            Some(point) => point,
+            None => {
+                properties.scroll_to(gpui::ListOffset {
+                    item_ix: index,
+                    offset_in_item: px(0.),
+                });
+                page += 1;
+                capture(handle, cx, out, &format!("{tool}-panel-{page}")).await?;
+                probe(handle, cx, true, index)?
+                    .with_context(|| format!("{tool} {id} 속성이 보이지 않습니다."))?
+            }
+        };
+        hits.push(serde_json::json!({
+            "index": index, "id": id, "label": label, "page": page,
+            "section": section, "field": field, "icon": icon,
+            "x": f32::from(point.x), "y": f32::from(point.y),
+        }));
+    }
+    properties.scroll_to(initial);
+    draw(handle, cx)?;
+    std::fs::write(
+        out.join(format!("{tool}-properties.json")),
+        serde_json::to_vec_pretty(&hits)?,
+    )?;
+    eprintln!("Folio properties hit {tool} {} controls OK", hits.len());
+    Ok(())
+}
+
+fn probe(
+    handle: Handle,
+    cx: &mut AsyncApp,
+    side: bool,
+    index: usize,
+) -> Result<Option<gpui::Point<gpui::Pixels>>> {
+    PROBE.set(Some((side, index)));
+    HIT.set(None);
+    HANDLED.set(None);
+    let drawn = draw(handle, cx);
+    let point = HIT.take();
+    let event = drawn.and_then(|()| match point {
+        Some(pos) => dispatch(handle, cx, pos),
+        None => Ok(()),
+    });
+    PROBE.set(None);
+    event?;
+    if point.is_some() {
+        let actual = HANDLED.take();
+        ensure!(
+            actual == Some((side, index)),
+            "클릭 대상 불일치 · {side} {index} → {actual:?}"
+        );
+    }
+    Ok(point)
+}
+
 pub(super) async fn check_commands(
     handle: Handle,
     cx: &mut AsyncApp,
@@ -119,23 +215,9 @@ pub(super) async fn check_commands(
     let mut page = 0;
     for (index, id, label) in items {
         loop {
-            PROBE.set(Some(*index));
-            HIT.set(None);
-            HANDLED.set(None);
-            let drawn = draw(handle, cx);
-            let position = HIT.take();
-            let event = drawn.and_then(|()| match position {
-                Some(pos) => dispatch(handle, cx, pos),
-                None => Ok(()),
-            });
-            PROBE.set(None);
-            event?;
-            if let Some(point) = position {
-                let actual = HANDLED.take();
-                ensure!(
-                    actual == Some((false, *index)),
-                    "{tool} {id} 클릭 대상 불일치 · {actual:?}"
-                );
+            if let Some(point) = probe(handle, cx, false, *index)
+                .with_context(|| format!("{tool} {id} 도구 모음"))?
+            {
                 hits.push(serde_json::json!({
                     "index": index, "id": id, "label": label, "page": page,
                     "x": f32::from(point.x), "y": f32::from(point.y),
@@ -166,6 +248,50 @@ pub(super) async fn check_commands(
         serde_json::to_vec_pretty(&hits)?,
     )?;
     eprintln!("Folio toolbar hit {tool} {} commands OK", items.len());
+    Ok(())
+}
+
+/// Each formatting action must edit the source and round-trip through the
+/// actual undo and redo buttons. Use the new, unsaved Markdown tab only.
+pub(super) async fn markdown(handle: Handle, cx: &mut AsyncApp, out: &Path) -> Result<()> {
+    let editor = handle
+        .read_with(cx, |d, _| d.current().cloned())?
+        .context("Markdown 탭이 없습니다.")?;
+    let source = |cx: &mut AsyncApp| editor.read_with(cx, |e, _| e.buffer.text().to_string());
+    let initial = source(cx);
+    for &(id, _, _) in toolbar::MARKDOWN {
+        click(handle, cx, id)?;
+        let applied = source(cx);
+        ensure!(applied != initial, "{id} 서식이 적용되지 않았습니다.");
+        if id == "table" {
+            capture(handle, cx, out, "markdown-table").await?;
+        }
+        for (op, expected) in [("undo", &initial), ("redo", &applied), ("undo", &initial)] {
+            click(handle, cx, op)?;
+            ensure!(&source(cx) == expected, "{id} {op} 결과가 다릅니다.");
+        }
+    }
+    for (id, mode) in [
+        ("read", MarkdownView::Read),
+        ("edit", MarkdownView::Edit),
+        ("split", MarkdownView::Split),
+    ] {
+        click(handle, cx, id)?;
+        ensure!(editor.read_with(cx, |e, _| e.markdown_view() == mode));
+    }
+    for (id, zoom) in [("larger", 110), ("smaller", 100)] {
+        click(handle, cx, id)?;
+        ensure!(editor.read_with(cx, |e, _| e.zoom == zoom));
+    }
+    click(handle, cx, "find")?;
+    ensure!(handle.read_with(cx, |d, _| d.query.is_some())?);
+    capture(handle, cx, out, "markdown-find").await?;
+    click(handle, cx, "hide-find")?;
+    ensure!(handle.read_with(cx, |d, _| d.query.is_none())?);
+    eprintln!(
+        "Folio GPUI Markdown {} formats, undo, redo, views, zoom and find OK",
+        toolbar::MARKDOWN.len()
+    );
     Ok(())
 }
 
@@ -394,5 +520,114 @@ pub(super) async fn print_preview(
         "인쇄 미리 보기로 원본 상태가 바뀌었습니다."
     );
     eprintln!("Folio GPUI {source} print preview {count} sheets OK");
+    Ok(())
+}
+
+// These checks operate on a disposable copy of the design using only
+// camera and grid controls. No file prompts, input devices or clipboard.
+pub(super) async fn sequences(handle: Handle, cx: &mut AsyncApp, out: &Path) -> Result<()> {
+    use gpui::EntityInputHandler;
+    let type_query = |text: &str, cx: &mut AsyncApp| -> Result<()> {
+        handle.update(cx, |desk, w, cx| -> Result<()> {
+            let pane = desk.pane().context("설계 탭이 없습니다.")?.read(cx);
+            ensure!(pane.searching_commands(), "명령 찾기 창이 닫혔습니다.");
+            let input = pane.editing().context("입력란 누락")?.clone();
+            input.update(cx, |e, cx| e.replace_text_in_range(None, text, w, cx));
+            Ok(())
+        })?
+    };
+    let grid = |cx: &mut AsyncApp| -> Result<bool> {
+        handle.read_with(cx, |desk, cx| -> Result<_> {
+            let pane = desk.pane().context("설계 탭 누락")?.read(cx);
+            ensure!(pane.error.is_none(), "{:?}", pane.error);
+            let frame = pane.frame.as_ref().context("프레임 누락")?;
+            frame
+                .view
+                .toolbar
+                .iter()
+                .find_map(|item| match item {
+                    crate::studio::api::Control::Button { id, active, .. } if id == "grid" => {
+                        Some(*active)
+                    }
+                    _ => None,
+                })
+                .context("격자 버튼 누락")
+        })?
+    };
+    let initial = grid(cx)?;
+    shortcut(handle, cx, "ctrl-k")?;
+    settle(handle, cx).await?;
+    click(handle, cx, "start-recording")?;
+    for (query, name) in [("격자 grid", "grid-search"), ("ㅈㅊㅁㅊ", "fit-search")] {
+        shortcut(handle, cx, "ctrl-k")?;
+        settle(handle, cx).await?;
+        type_query(query, cx)?;
+        settle(handle, cx).await?;
+        click(handle, cx, "favorite-0")?;
+        capture(handle, cx, out, name).await?;
+        click(handle, cx, "command-0")?;
+        settle(handle, cx).await?;
+        ensure!(grid(cx)? != initial, "검색된 격자를 적용하지 못했습니다.");
+    }
+    shortcut(handle, cx, "ctrl-k")?;
+    settle(handle, cx).await?;
+    click(handle, cx, "end-recording")?;
+    settle(handle, cx).await?;
+    type_query("격자 전환과 전체 맞춤", cx)?;
+    capture(handle, cx, out, "sequence-name").await?;
+    click(handle, cx, "save-sequence")?;
+    capture(handle, cx, out, "sequence-list").await?;
+    click(handle, cx, "command-0")?;
+    settle(handle, cx).await?;
+    ensure!(grid(cx)? == initial, "저장한 작업 순서 재생 실패");
+    if std::env::var_os("FOLIO_CHECK_NARROW").is_none() {
+        click(handle, cx, "pinned-0")?;
+        settle(handle, cx).await?;
+        ensure!(
+            grid(cx)? == initial,
+            "고정한 전체 맞춤이 다른 명령으로 바뀌었습니다."
+        );
+    }
+    shortcut(handle, cx, "ctrl-k")?;
+    settle(handle, cx).await?;
+    for (id, name) in [
+        ("command-recent", "recent-tools"),
+        ("command-favorites", "favorites"),
+        ("command-all", "design-commands"),
+    ] {
+        click(handle, cx, id)?;
+        capture(handle, cx, out, name).await?;
+    }
+    click(handle, cx, "command-sequences")?;
+    settle(handle, cx).await?;
+    for _ in 0..2 {
+        click(handle, cx, "forget-sequence-0")?;
+        settle(handle, cx).await?;
+    }
+    capture(handle, cx, out, "sequences-empty").await?;
+    click(handle, cx, "command-favorites")?;
+    settle(handle, cx).await?;
+    for _ in 0..2 {
+        click(handle, cx, "favorite-0")?;
+        settle(handle, cx).await?;
+    }
+    capture(handle, cx, out, "favorites-empty").await?;
+    click(handle, cx, "start-recording")?;
+    shortcut(handle, cx, "ctrl-k")?;
+    settle(handle, cx).await?;
+    click(handle, cx, "end-recording")?;
+    settle(handle, cx).await?;
+    click(handle, cx, "resume-recording")?;
+    settle(handle, cx).await?;
+    shortcut(handle, cx, "ctrl-k")?;
+    settle(handle, cx).await?;
+    click(handle, cx, "end-recording")?;
+    settle(handle, cx).await?;
+    click(handle, cx, "discard-recording")?;
+    settle(handle, cx).await?;
+    ensure!(grid(cx)? == initial, "격자 상태 불일치");
+    eprintln!(
+        "Folio GPUI favorites, initials, recent commands, record, play, delete and discard OK"
+    );
     Ok(())
 }

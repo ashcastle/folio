@@ -17,6 +17,9 @@ use gpui::{
 };
 use std::{ops::Range, time::Duration};
 use unicode_segmentation::UnicodeSegmentation;
+use zeroize::Zeroizing;
+
+const MAX_SECRET_BYTES: usize = 16_384;
 
 pub(super) struct Changed;
 
@@ -31,7 +34,7 @@ pub(super) struct Editor {
     query: bool,
     // Password characters never enter a document, a text run, a system text
     // query, clipboard copy, undo stack, draft or tab title.
-    secret: Option<String>,
+    secret: Option<Zeroizing<String>>,
     layout: Option<Visible>,
     pages: Option<Pages>,
     preview_pages: Option<Pages>,
@@ -78,11 +81,15 @@ impl Editor {
 
     pub fn mask(&mut self) {
         debug_assert!(self.query && self.buffer.text().is_empty());
-        self.secret = Some(String::new());
+        self.secret = Some(Zeroizing::default());
     }
     pub fn take_value(&mut self) -> String {
         match self.secret.as_mut() {
-            Some(s) => std::mem::take(s),
+            Some(secret) => {
+                let count = self.buffer.text().encode_utf16().count();
+                self.buffer.replace(Some(0..count), "", false, None);
+                std::mem::take(&mut **secret)
+            }
             None => self.buffer.text().to_owned(),
         }
     }
@@ -97,7 +104,7 @@ impl Editor {
             self.buffer.replace(explicit, text, composing, selected);
             return;
         };
-        if text.contains(['\n', '\r', '\0']) || secret.len() + text.len() > 16384 {
+        if text.len() > MAX_SECRET_BYTES || text.contains(['\n', '\r', '\0']) {
             return;
         }
         // Use one bullet per Unicode scalar. Platform positions refer to the
@@ -119,6 +126,15 @@ impl Editor {
         };
         let from = offset(range.start);
         let to = offset(range.end).max(from);
+        if secret.len() - (to - from) > MAX_SECRET_BYTES - text.len() {
+            return;
+        }
+        // Keep one allocation while typing. Cancelling the input drops and
+        // clears that allocation, including bytes left by shorter edits.
+        if secret.capacity() < MAX_SECRET_BYTES {
+            let extra = MAX_SECRET_BYTES - secret.len();
+            secret.reserve_exact(extra);
+        }
         secret.replace_range(from..to, text);
         let selected = selected.map(|units| {
             let bytes = utf8_range(text, units);
@@ -298,6 +314,23 @@ impl Editor {
         } else {
             "저장됨"
         };
+        if super::language::english() {
+            let count = b.text().chars().count();
+            let field = match b.doc.kind {
+                Kind::Text | Kind::Markdown if label == "본문" => "Body",
+                _ => label,
+            };
+            return format!(
+                "{}    ·    {field}    ·    {count} {}    ·    {}",
+                super::tr(b.doc.kind.name()),
+                if count == 1 {
+                    "character"
+                } else {
+                    "characters"
+                },
+                super::tr(state),
+            );
+        }
         format!(
             "{}    ·    {label}    ·    {}자    ·    {state}",
             b.doc.kind.name(),

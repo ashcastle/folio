@@ -2,7 +2,9 @@
 mod canvas;
 mod commands;
 mod input;
-use super::{Command, Document, Editor, Kind, home, icons};
+mod personal;
+mod shortcuts;
+use super::{Command, Document, Editor, Kind, home, icons, language, tr};
 use crate::studio::{
     api::{self, Control, Event},
     exchange::{self, CopyTo},
@@ -60,6 +62,7 @@ pub(super) struct Pane {
     pub(super) error: Option<String>,
     field: Option<Field>,
     commands: Option<commands::Search>,
+    shortcuts: shortcuts::Shortcuts,
     caret: Option<api::Rect>,
     composition: input::Composition,
     geometry: Rc<Cell<(Bounds<Pixels>, f32)>>,
@@ -84,6 +87,17 @@ fn inspector_width(width: f32) -> f32 {
 }
 
 impl Pane {
+    pub(super) fn language_changed(&mut self, cx: &mut Context<Self>) {
+        self.commands = None;
+        // Labels can change width and property rows can wrap after a switch.
+        let top = self.properties.logical_scroll_top();
+        self.properties
+            .reset_with_uniform_height(self.properties.item_count(), px(34.));
+        if self.properties.item_count() != 0 {
+            self.properties.scroll_to(top);
+        }
+        cx.notify();
+    }
     pub fn open(
         id: &'static str,
         source: Source,
@@ -163,7 +177,7 @@ impl Pane {
                 opening,
                 target: None,
                 failed_source: None,
-                summary: "불러오는 중…".into(),
+                summary: tr("불러오는 중…").into(),
                 ext: "",
                 // The only surviving copy must not be discarded by Close
                 // while the worker is still reading it.
@@ -178,6 +192,7 @@ impl Pane {
                 error: None,
                 field: None,
                 commands: None,
+                shortcuts: shortcuts::Shortcuts::open(id),
                 caret: None,
                 composition: Default::default(),
                 geometry: Default::default(),
@@ -208,7 +223,7 @@ impl Pane {
         self.failed = true;
         self.progress = None;
         self.error = Some(message.clone());
-        self.summary = "작업을 계속할 수 없습니다.".into();
+        self.summary = tr("작업을 계속할 수 없습니다.").into();
         self.processed = self.submitted;
         self.tick = None;
         cx.emit(Signal::Failed(message));
@@ -270,6 +285,7 @@ impl Pane {
         self.opening = None;
         let first = !self.ready;
         let before = (self.dirty, self.pending());
+        let failed_step = reply.message.is_some() || reply.focus.is_some();
         self.processed = reply.processed;
         if self.processed >= self.submitted {
             self.notice = None;
@@ -337,6 +353,7 @@ impl Pane {
         } else if !first && before != (self.dirty, self.pending()) {
             cx.emit(Signal::Refresh);
         }
+        self.finish_step(failed_step, w, cx);
         self.animate(cx);
         cx.notify();
     }
@@ -450,6 +467,7 @@ impl Pane {
         if !visible {
             self.commit(w, cx);
             self.commands = None;
+            self.shortcuts.stop();
             self.last = None;
             self.pressed = api::Button::None;
             self.tick = None;
@@ -481,6 +499,17 @@ impl Pane {
     pub fn input(&mut self, event: Event, cx: &mut Context<Self>) {
         if self.failed || !self.ready && !matches!(event, Event::Visible(_)) {
             return;
+        }
+        if !matches!(
+            &event,
+            Event::Tick
+                | Event::Pointer(api::Pointer {
+                    phase: api::Phase::Move,
+                    button: api::Button::None,
+                    ..
+                })
+        ) {
+            self.shortcuts.stop();
         }
         let event = match event {
             Event::Action(id)
@@ -618,6 +647,11 @@ impl Pane {
             // Text and menu shortcuts belong to the query field while open.
             return;
         }
+        if key == "escape" && self.shortcuts.stop() {
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         if key == "escape" && self.can_cancel_open() {
             cx.stop_propagation();
             cx.emit(Signal::CancelOpen);
@@ -683,6 +717,7 @@ impl Pane {
     fn activate(&mut self, control: Control, w: &mut Window, cx: &mut Context<Self>) {
         self.commit(w, cx);
         w.focus(&self.focus, cx);
+        self.note_activation(&control, cx);
         match control {
             Control::Button { id, panel, .. } => {
                 if panel {
@@ -705,7 +740,7 @@ impl Pane {
                     files: true,
                     directories: false,
                     multiple,
-                    prompt: Some("가져오기".into()),
+                    prompt: Some(tr("가져오기").into()),
                 });
                 cx.spawn_in(w, async move |pane, cx| {
                     let picked = answer.await;
@@ -780,7 +815,7 @@ impl Pane {
                 .h(px(27.))
                 .bg(rgb(0xe7f0fc))
                 .child(icons::app(key, 16.))
-                .tooltip(icons::hint(label));
+                .tooltip(icons::hint(tr(label)));
                 #[cfg(feature = "visual-tests")]
                 let button = super::qa::interactions::target(
                     button,
@@ -853,6 +888,10 @@ impl Pane {
                 pane.activate(intent.clone(), w, cx);
             };
         let mut button = chip((tag, index)).on_click(cx.listener(activate));
+        #[cfg(feature = "visual-tests")]
+        {
+            button = super::qa::interactions::action_target(button, side, index);
+        }
         match control {
             Control::Separator => {
                 return if side {
@@ -867,7 +906,14 @@ impl Pane {
                     .mb(px(2.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(0x16499b))
-                    .child(title.clone());
+                    .child(
+                        language::section(
+                            self.id,
+                            title,
+                            self.frame.as_ref().and_then(|f| f.view.side.get(index + 1)),
+                        )
+                        .to_owned(),
+                    );
             }
             Control::Note(note) => {
                 return row
@@ -883,12 +929,14 @@ impl Pane {
                     );
             }
             Control::Field { id, label, value } => {
+                let label = language::control(id, label);
                 row = row.child(
                     div()
                         .max_w(px(112.))
                         .min_w_0()
-                        .truncate()
-                        .child(label.clone()),
+                        .when(!language::english(), |d| d.truncate())
+                        .when(language::english(), |d| d.whitespace_normal())
+                        .child(label.to_owned()),
                 );
                 let col = div()
                     .min_w_0()
@@ -918,16 +966,17 @@ impl Pane {
                             .border_1()
                             .border_color(rgb(0xc6d5e9))
                             .child(div().min_w_0().truncate().child(if value.is_empty() {
-                                "입력…".into()
+                                tr("입력…").into()
                             } else {
                                 value.clone()
                             })),
                     ),
                 );
             }
-            Control::Button { label, .. }
-            | Control::Files { label, .. }
-            | Control::Export { label, .. } => {
+            Control::Button { id, label, .. }
+            | Control::Files { id, label, .. }
+            | Control::Export { id, label, .. } => {
+                let label = language::control(id, label);
                 let active = matches!(control, Control::Button { active: true, .. });
                 let icon = icons::action(
                     self.id,
@@ -942,7 +991,7 @@ impl Pane {
                 );
                 let swatch = icons::swatch(control);
                 let illustrated = icon.is_some() || swatch.is_some();
-                button = button.gap(px(6.)).tooltip(icons::hint(label.clone()));
+                button = button.gap(px(6.)).tooltip(icons::hint(label));
                 if active {
                     button = button
                         .bg(rgb(0xd6e9ff))
@@ -985,7 +1034,7 @@ impl Pane {
                     button = button.child(icon);
                 }
                 if side || panel || !illustrated || !compact {
-                    button = button.child(div().min_w_0().truncate().child(label.clone()));
+                    button = button.child(div().min_w_0().truncate().child(label.to_owned()));
                 }
             }
         }
@@ -995,7 +1044,7 @@ impl Pane {
             | Control::Files { id, .. }
             | Control::Export { id, .. } = control
         {
-            button = super::qa::interactions::toolbar_target(button, id, index);
+            button = super::qa::interactions::target(button, id);
         }
         row.child(button.when(side, |d| {
             d.w_full().justify_start().when(
@@ -1061,7 +1110,7 @@ impl Render for Pane {
                     .pl(px(4.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(0x15458e))
-                    .child(home::title(self.id)),
+                    .child(tr(home::title(self.id))),
             );
         let live = self.ready && !self.failed;
         for (tag, label, command, enabled) in [
@@ -1086,10 +1135,10 @@ impl Render for Pane {
                 .flex_none()
                 .px(px(6.))
                 .gap(px(5.))
-                .tooltip(icons::hint(label))
+                .tooltip(icons::hint(tr(label)))
                 .child(icons::app(tag, 16.))
                 .when(width > 870.0 && matches!(tag, "open" | "save"), |b| {
-                    b.child(label)
+                    b.child(tr(label))
                 });
             header = header.child(if enabled {
                 item.on_click(
@@ -1110,7 +1159,7 @@ impl Render for Pane {
                 header = header.child(
                     b.flex_none()
                         .px(px(5.))
-                        .tooltip(icons::hint(label))
+                        .tooltip(icons::hint(tr(label)))
                         .child(icons::app(id, 16.))
                         .on_click(
                             cx.listener(move |_, _, _, cx| cx.emit(Signal::Command(command))),
@@ -1123,9 +1172,9 @@ impl Render for Pane {
                 chip("simple")
                     .flex_none()
                     .gap(px(4.))
-                    .tooltip(icons::hint("원본의 문단과 셀을 간편 편집기로 열기"))
+                    .tooltip(icons::hint(tr("원본의 문단과 셀을 간편 편집기로 열기")))
                     .child(icons::app("simple", 18.))
-                    .when(width > 940., |b| b.child("간편 편집"))
+                    .when(width > 940., |b| b.child(tr("간편 편집")))
                     .on_click(
                         cx.listener(|_, _, _, cx| cx.emit(Signal::Command(Command::SimpleEditor))),
                     ),
@@ -1149,7 +1198,7 @@ impl Render for Pane {
                     chip(name)
                         .flex_none()
                         .px(px(5.))
-                        .tooltip(icons::hint(label))
+                        .tooltip(icons::hint(tr(label)))
                         .child(icons::app(name, 18.))
                         .on_click(cx.listener(move |pane, _, w, cx| {
                             pane.activate(Control::button(key, label), w, cx);
@@ -1166,9 +1215,12 @@ impl Render for Pane {
                 send.flex_none()
                     .px(px(6.))
                     .gap(px(4.))
-                    .tooltip(icons::hint(dest.label()))
+                    .tooltip(icons::hint(tr(dest.label())))
                     .child(icons::studio(dest.editor(), 19.))
-                    .when(width >= 1160., |b| b.child(dest.label()))
+                    .when(
+                        width >= if language::english() { 1270. } else { 1160. },
+                        |b| b.child(tr(dest.label())),
+                    )
                     .on_click(cx.listener(move |_, _, _, cx| {
                         cx.emit(Signal::Command(Command::SendTo(dest)))
                     })),
@@ -1184,9 +1236,9 @@ impl Render for Pane {
                     .pl(px(10.))
                     .text_color(rgb(0x15458e))
                     .child(if self.id == "solid" {
-                        "3D 계산 중…"
+                        tr("3D 계산 중…")
                     } else {
-                        "작업 적용 중…"
+                        tr("작업 적용 중…")
                     }),
             );
         }
@@ -1199,23 +1251,26 @@ impl Render for Pane {
                     .flex_none()
                     .bg(rgb(0xdce9fb))
                     .text_color(rgb(0x0b468f))
-                    .child("열기 취소")
+                    .child(tr("열기 취소"))
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(Signal::CancelOpen))),
             );
         }
         if live {
+            header = self.shortcuts_bar(header, width, cx);
             header = header.child(div().flex_1()).child(
                 chip("command-search")
                     .flex_none()
                     .bg(rgb(0xe6effc))
                     .gap(px(6.))
                     .tooltip(icons::hint(if cfg!(target_os = "macos") {
-                        "명령 찾기  ⌘K"
+                        tr("명령 찾기  ⌘K")
                     } else {
-                        "명령 찾기  Ctrl+K"
+                        tr("명령 찾기  Ctrl+K")
                     }))
                     .child(icons::app("find", 16.))
-                    .when(width > 730., |d| d.child("명령 찾기"))
+                    .when(width > if language::english() { 870. } else { 730. }, |d| {
+                        d.child(tr("명령 찾기"))
+                    })
                     .on_click(cx.listener(|pane, _, w, cx| pane.toggle_commands(w, cx))),
             );
         }
@@ -1228,8 +1283,10 @@ impl Render for Pane {
                     })
                     .gap(px(5.))
                     .child(icons::app("inspector", 16.))
-                    .when(width > 655., |b| b.child("속성"))
-                    .tooltip(icons::hint("속성 창 표시 또는 숨기기"))
+                    .when(width > if language::english() { 750. } else { 655. }, |b| {
+                        b.child(tr("속성"))
+                    })
+                    .tooltip(icons::hint(tr("속성 창 표시 또는 숨기기")))
                     .on_click(cx.listener(|pane, _: &ClickEvent, w, cx| {
                         pane.toggle_inspector(w, cx);
                     })),
@@ -1266,7 +1323,7 @@ impl Render for Pane {
                             .child(error.clone()),
                     )
                     .when(!self.failed, |d| {
-                        d.child(chip("dismiss").child("닫기").on_click(cx.listener(
+                        d.child(chip("dismiss").child(tr("닫기")).on_click(cx.listener(
                             |pane, _, _, cx| {
                                 pane.error = None;
                                 cx.notify();
@@ -1292,14 +1349,19 @@ impl Render for Pane {
                             .child(self.title.clone()),
                     )
                     .child(div().text_color(rgb(0x486181)).child(if self.failed {
-                        "다른 파일을 열거나 시작 화면에서 새 작업을 선택하세요.".to_string()
+                        tr("다른 파일을 열거나 시작 화면에서 새 작업을 선택하세요.").to_string()
                     } else {
                         self.summary.clone()
                     }))
                     .when(self.failed, |d| {
-                        d.child(chip("back").bg(rgb(0xffffff)).child("시작 화면").on_click(
-                            cx.listener(|_, _, _, cx| cx.emit(Signal::Command(Command::Home))),
-                        ))
+                        d.child(
+                            chip("back")
+                                .bg(rgb(0xffffff))
+                                .child(tr("시작 화면"))
+                                .on_click(cx.listener(|_, _, _, cx| {
+                                    cx.emit(Signal::Command(Command::Home))
+                                })),
+                        )
                     }),
             );
         };

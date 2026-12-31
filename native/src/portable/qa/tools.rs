@@ -361,6 +361,9 @@ pub(super) async fn verify(
     if std::env::var_os("FOLIO_CHECK_BUTTONS").is_some() {
         super::interactions::check_commands(handle, cx, out, id, &scroll, &targets).await?;
     }
+    if std::env::var_os("FOLIO_CHECK_PROPERTIES").is_some() {
+        super::interactions::check_properties(handle, cx, out, id).await?;
+    }
     if scroll.max_offset().y > px(0.) {
         super::interactions::click(handle, cx, "tools-down")?;
         capture(handle, cx, out, &format!("{id}-more")).await?;

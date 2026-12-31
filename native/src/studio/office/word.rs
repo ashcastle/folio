@@ -328,6 +328,13 @@ impl Word {
             "format.highlight" => self.run(id, json!({"color":"yellow"}))?,
             "format.unhighlight" => self.run("format.highlight", json!({"color":"none"}))?,
             "table.autofit" => self.run(id, json!({"mode":"window"}))?,
+            "table.contents" | "table.fixed" => {
+                self.run("table.autofit", json!({"mode":&id[6..]}))?
+            }
+            "table.borders.all" | "table.borders.outside" | "table.borders.none" => {
+                self.run("table.borders", json!({"kind":&id[14..]}))?
+            }
+            "table.clearShading" => self.run("table.shading", json!({"color":null}))?,
             "table.cellAlign" => self.run(id, json!({"value":"center"}))?,
             "picture.original" => self.run("picture.size", json!({"original":true}))?,
             "format.subscript"
@@ -337,6 +344,11 @@ impl Word {
             | "para.keepNext"
             | "para.keepLines"
             | "table.selectRow"
+            | "table.selectColumn"
+            | "table.selectTable"
+            | "table.splitTable"
+            | "table.distributeRows"
+            | "table.textDirection"
             | "table.merge"
             | "table.split"
             | "table.insertRowAbove"
@@ -386,6 +398,9 @@ impl Word {
             | "format.growFont"
             | "format.shrinkFont"
             | "review.trackChanges"
+            | "review.markup"
+            | "review.acceptAll"
+            | "review.rejectAll"
             | "review.accept"
             | "review.reject"
             | "review.nextChange"
@@ -554,6 +569,22 @@ impl Word {
                     .map_err(|e| anyhow::anyhow!("{e}"))?;
                 self.run(id, json!({"id":target,"text":text}))?;
             }
+            _ if id.starts_with("review.editComment:") => {
+                let target = id["review.editComment:".len()..].parse::<u32>()?;
+                let c = self
+                    .session
+                    .doc
+                    .comments
+                    .get(&target)
+                    .context("메모가 없습니다.")?;
+                ensure!(
+                    !c.resolved && !text.trim().is_empty(),
+                    "열린 메모에 내용을 입력하세요."
+                );
+                if self.session.doc.plain_text(StoryRef::Part(c.part)) != text {
+                    self.run("review.editComment", json!({"id":target,"text":text}))?;
+                }
+            }
             "page" => self.turn(text.parse::<usize>()?.saturating_sub(1), false),
             "search" => {
                 self.query = text;
@@ -717,16 +748,27 @@ impl Word {
         if !self.session.sel.focus.path.parent().is_empty() {
             side.extend([
                 C::section("표"),
+                C::button("table.selectTable", "표 전체 선택"),
                 C::button("table.selectRow", "행 선택"),
+                C::button("table.selectColumn", "열 선택"),
                 C::button("table.merge", "선택한 셀 병합"),
                 C::button("table.split", "두 열로 나누기"),
                 C::field("table.splitSize", "셀 나누기 (행 × 열)", ""),
+                C::button("table.splitTable", "현재 행부터 표 나누기"),
                 C::field("table.columnWidth", "열 너비 (pt)", ""),
                 C::field("table.rowHeight", "최소 행 높이 (pt)", ""),
                 C::field("table.shading", "셀 배경 (HEX)", ""),
+                C::button("table.clearShading", "셀 배경 지우기"),
+                C::button("table.borders.all", "모든 테두리"),
+                C::button("table.borders.outside", "바깥쪽 테두리"),
+                C::button("table.borders.none", "테두리 없애기"),
                 C::button("table.cellAlign", "셀 중앙 정렬"),
+                C::button("table.textDirection", "셀 글자 방향 전환"),
                 C::button("table.autofit", "창에 맞춤"),
+                C::button("table.contents", "내용에 맞춤"),
+                C::button("table.fixed", "열 너비 고정"),
                 C::button("table.distributeColumns", "열 너비 균등하게"),
+                C::button("table.distributeRows", "행 높이 균등하게"),
                 C::button("table.repeatHeader", "제목 행 반복"),
                 C::button("table.insertRowAbove", "위에 행 추가"),
                 C::button("table.insertColumnLeft", "왼쪽에 열 추가"),
@@ -759,6 +801,13 @@ impl Word {
             C::button("review.reject", "변경 거절"),
             C::button("review.acceptAndNext", "적용 후 다음 변경"),
             C::button("review.rejectAndNext", "거절 후 다음 변경"),
+            C::choice(
+                "review.markup",
+                "변경 내용 표시",
+                self.session.view.show_markup,
+            ),
+            C::button("review.acceptAll", "모든 변경 적용"),
+            C::button("review.rejectAll", "모든 변경 거절"),
         ]);
         let doc = &self.session.doc;
         if !doc.comments.is_empty() {
@@ -769,20 +818,26 @@ impl Word {
             if let Ok(id) = review::resolve_comment_target(&self.session, &Value::Null) {
                 let root = review::discussion_root(doc, id);
                 let c = &doc.comments[&root];
-                side.push(C::note(format!(
-                    "{}  {}",
-                    c.author,
-                    doc.plain_text(StoryRef::Part(c.part))
-                )));
-                for reply in doc.comments.values().filter(|c| c.parent == Some(root)) {
-                    side.push(C::note(format!(
-                        "↳ {}  {}",
-                        reply.author,
-                        doc.plain_text(StoryRef::Part(reply.part))
-                    )));
+                let replies = doc.comments.iter().filter(|(_, r)| r.parent == Some(root));
+                for (&key, item) in std::iter::once((&root, c)).chain(replies) {
+                    let text = doc.plain_text(StoryRef::Part(item.part));
+                    side.push(C::note(format!("{}  {text}", item.author)));
+                    if !c.resolved {
+                        side.push(C::field(
+                            format!("review.editComment:{key}"),
+                            if key == root {
+                                "메모 수정"
+                            } else {
+                                "답글 수정"
+                            },
+                            text,
+                        ));
+                    }
+                }
+                if !c.resolved {
+                    side.push(C::field("review.reply", "답글", ""));
                 }
                 side.extend([
-                    C::field("review.reply", "답글", ""),
                     C::button(
                         "review.resolveComment",
                         if c.resolved {
@@ -1035,10 +1090,18 @@ impl Editor for Word {
         let zoom = ((size.w - 48.) / page.w).clamp(0.1, 1.35) * self.zoom;
         let scale = raster_scale(page.w, page.h, zoom, size.scale)?;
         self.scale = zoom;
-        let stamp = (self.session.rev(), self.page, scale.to_bits(), 0);
+        let markup = self.session.view.show_markup;
+        let stamp = (
+            self.session.rev(),
+            self.page,
+            scale.to_bits(),
+            u32::from(markup),
+        );
         let image = self.cache.get(stamp, || {
-            let rgba =
-                wordcraft_render::render_page(&self.session.doc, page, scale, &Default::default());
+            let mut opts = wordcraft_render::RenderOptions::default();
+            opts.display.markup = markup;
+            opts.display.revisions = self.session.prefs.markup.clone();
+            let rgba = wordcraft_render::render_page(&self.session.doc, page, scale, &opts);
             image::RgbaImage::from_raw(rgba.width, rgba.height, rgba.to_straight())
                 .context("문서 화면을 그릴 수 없습니다.")
         })?;
@@ -1066,11 +1129,15 @@ impl Editor for Word {
         let mut scene = Scene::new(0xe5ebf3);
         scene.rect([x + 1., y + 2., width + 1., height + 1.], 0xcdd9e6);
         scene.image([x, y, width, height], image);
-        if !self.session.sel.is_collapsed() {
+        let cells = self.session.cell_range();
+        if cells.is_some() || !self.session.sel.is_collapsed() {
             let sel = &self.session.sel;
-            for (i, r) in
+            let rects = if let Some(range) = cells {
+                wordcraft_engine::cmd::table_mouse::cell_rects(&layout, &self.session.doc, range)
+            } else {
                 layout.selection_rects(&self.session.doc, &sel.anchor, &sel.focus, self.page)
-            {
+            };
+            for (i, r) in rects {
                 if i == self.page {
                     scene.tint(
                         [x + r.x * zoom, y + r.y * zoom, r.w * zoom, r.h * zoom],
@@ -1089,6 +1156,7 @@ impl Editor for Word {
             ]
         });
         if let Some(r) = insertion
+            && cells.is_none()
             && self.session.sel.is_collapsed()
         {
             scene.rect(r, 0x154f9f);
@@ -1391,6 +1459,29 @@ mod tests {
     }
 
     #[test]
+    fn word_table_column_and_row_tools_survive_save() -> Result<()> {
+        let mut w = Word::new(Document::new());
+        w.set("insert.tableSize", "3x2".into())?;
+        let rev = w.revision();
+        w.action("table.selectColumn")?;
+        assert_eq!(rev, w.revision());
+        w.set("table.shading", "123456".into())?;
+        w.action("table.clearShading")?;
+        w.undo(false);
+        w.action("table.selectTable")?;
+        w.action("table.borders.all")?;
+        w.action("table.distributeRows")?;
+        let doc = reopen(&w);
+        let table = doc.body.iter().find_map(|b| b.as_table()).unwrap();
+        for row in &table.rows {
+            assert!(row.props.height.is_some());
+            assert!(row.cells[0].props.shading.is_some());
+            assert!(row.cells[1].props.shading.is_none());
+        }
+        Ok(())
+    }
+
+    #[test]
     fn pasted_picture_size_and_description() -> Result<()> {
         let mut w = Word::new(Document::new());
         w.paste("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC")?;
@@ -1439,12 +1530,30 @@ mod tests {
         w.action("review.previousComment")?;
         assert_eq!(w.revision(), mark);
         w.set("review.reply", "answer".into())?;
+        let reply = *w
+            .session
+            .doc
+            .comments
+            .iter()
+            .find(|(_, c)| c.parent.is_some())
+            .unwrap()
+            .0;
+        let field = format!("review.editComment:{reply}");
+        w.set(&field, "수정한 답글".into())?;
+        w.undo(false);
+        let part = StoryRef::Part(w.session.doc.comments[&reply].part);
+        assert_eq!(w.session.doc.plain_text(part), "answer");
+        w.undo(true);
         w.action("review.resolveComment")?;
+        assert!(w.set(&field, "이미 해결됨".into()).is_err());
         let doc = reopen(&w);
         assert_eq!(doc.comments.len(), 2);
-        assert!(doc.comments.values().any(
-            |c| c.parent.is_some() && doc.plain_text(StoryRef::Part(c.part)).contains("answer")
-        ));
+        assert!(doc.comments.values().any(|c| {
+            c.parent.is_some()
+                && doc
+                    .plain_text(StoryRef::Part(c.part))
+                    .contains("수정한 답글")
+        }));
         assert!(doc.comments.values().all(|c| c.resolved));
         w.action("review.deleteComment")?;
         assert!(w.session.doc.comments.is_empty());
@@ -1464,6 +1573,28 @@ mod tests {
         assert_eq!(w.session.selected_clipboard_text(), "new");
         w.action("review.rejectAndNext")?;
         assert!(!reopen(&w).plain_text(StoryRef::Body).contains("new"));
+        Ok(())
+    }
+
+    #[test]
+    fn word_bulk_review_preserves_tracking_and_undo() -> Result<()> {
+        let mut w = Word::new(Document::new());
+        w.action("review.trackChanges")?;
+        w.set("input", "변경 기록".into())?;
+        let rev = w.revision();
+        let markup = w.session.view.show_markup;
+        w.action("review.markup")?;
+        assert_ne!(markup, w.session.view.show_markup);
+        assert_eq!(rev, w.revision());
+        w.action("review.acceptAll")?;
+        assert_eq!(reopen(&w).plain_text(StoryRef::Body), "변경 기록");
+        w.undo(false);
+        w.action("review.rejectAll")?;
+        let doc = reopen(&w);
+        assert!(doc.settings.track_changes);
+        assert!(doc.plain_text(StoryRef::Body).is_empty());
+        w.undo(false);
+        assert_eq!(reopen(&w).plain_text(StoryRef::Body), "변경 기록");
         Ok(())
     }
 }

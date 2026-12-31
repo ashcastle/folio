@@ -2,6 +2,7 @@
 //! desktop. Engine entries refer to current UI controls, including file
 //! pickers and editable values, rather than synthesising engine commands.
 use super::{Command, CopyTo, Kind, MarkdownView, Portable, chooser::List, home, icons, toolbar};
+use super::{language, tr};
 use crate::studio::api::Control;
 use gpui::{
     Context, Div, KeyDownEvent, MouseButton, PromptLevel, ScrollHandle, div, prelude::*, px, rgb,
@@ -37,6 +38,15 @@ impl Group {
         }
     }
     fn width(self) -> f32 {
+        if language::english() {
+            return match self {
+                Window => 66.,
+                Format | Export => 58.,
+                Insert | Tools => 51.,
+                File | Edit => 40.,
+                _ => 46.,
+            };
+        }
         match self {
             Window => 36.,
             Export => 76.,
@@ -68,6 +78,14 @@ struct Item {
     action: Action,
 }
 impl Item {
+    fn caption(&self) -> &str {
+        match &self.action {
+            Action::App(Command::Tab(_)) => &self.label,
+            Action::Control { id, .. } => language::control(id, &self.label),
+            _ => tr(&self.label),
+        }
+    }
+
     fn new(label: impl Into<String>, icon: &'static str, command: Command) -> Self {
         Self {
             label: label.into(),
@@ -463,7 +481,22 @@ impl Portable {
                 } else {
                     "Ctrl+"
                 };
-                drop(w.prompt(PromptLevel::Info,"키보드 단축키",Some(&format!("{key}O  열기     {key}S  저장     {key}W  탭 닫기\n{key}Z  실행 취소     {key}Shift+Z  다시 실행\n{key}Shift+O  최근 문서     {key}Alt+O  간편 편집\n{key}K  명령 찾기     {key}Shift+P  작업 찾기\n{key}F  찾기     Ctrl+Tab  다음 탭\nEnter  입력 적용     Esc  취소")), &["확인"],cx));
+                let body = if language::english() {
+                    format!(
+                        "{key}O  Open     {key}S  Save     {key}W  Close tab\n{key}Z  Undo     {key}Shift+Z  Redo\n{key}Shift+O  Recent     {key}Alt+O  Simple edit\n{key}K  Commands     {key}Shift+P  Find a tool\n{key}F  Find     Ctrl+Tab  Next tab\nEnter  Apply     Esc  Cancel"
+                    )
+                } else {
+                    format!(
+                        "{key}O  열기     {key}S  저장     {key}W  탭 닫기\n{key}Z  실행 취소     {key}Shift+Z  다시 실행\n{key}Shift+O  최근 문서     {key}Alt+O  간편 편집\n{key}K  명령 찾기     {key}Shift+P  작업 찾기\n{key}F  찾기     Ctrl+Tab  다음 탭\nEnter  입력 적용     Esc  취소"
+                    )
+                };
+                drop(w.prompt(
+                    PromptLevel::Info,
+                    tr("키보드 단축키"),
+                    Some(&body),
+                    &[tr("확인")],
+                    cx,
+                ));
             }
         }
         cx.notify();
@@ -570,7 +603,7 @@ impl Portable {
                         d.bg(rgb(0xcde4ff))
                     })
                     .hover(|d| d.bg(rgb(0xdcecff)))
-                    .child(group.label())
+                    .child(tr(group.label()))
                     .on_click(cx.listener(move |desk, _, _, cx| {
                         if desk.menu.as_ref().is_some_and(|m| m.group == group) {
                             desk.menu = None;
@@ -600,9 +633,9 @@ impl Portable {
                 .cursor_pointer()
                 .when(self.writing.is_some(), |b| b.bg(rgb(0xcde4ff)))
                 .hover(|b| b.bg(rgb(0xdcecff)))
-                .tooltip(icons::hint("AI 글쓰기 열기 또는 닫기"))
+                .tooltip(icons::hint(tr("AI 글쓰기 열기 또는 닫기")))
                 .child(icons::app("writing", 16.))
-                .child("AI 글쓰기")
+                .child(tr("AI 글쓰기"))
                 .on_click(cx.listener(|d, _, w, cx| {
                     d.menu = None;
                     d.toggle_writing(w, cx);
@@ -621,9 +654,10 @@ impl Portable {
                 .take_while(|&&g| g != menu.group)
                 .map(|g| g.width())
                 .sum::<f32>();
+        let panel_width = if language::english() { 310. } else { 242. };
         let mut panel = div()
             .id("menu-entries")
-            .w(px(242.))
+            .w(px(panel_width))
             .max_h(gpui::relative(0.97))
             .p(px(4.))
             .overflow_y_scroll()
@@ -664,7 +698,7 @@ impl Portable {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .child(item.label.clone()),
+                            .child(item.caption().to_owned()),
                     )
                     .on_click(cx.listener(move |desk, _, w, cx| desk.invoke_menu(&item, w, cx))),
             );
@@ -674,7 +708,7 @@ impl Portable {
                 .absolute()
                 .inset_0()
                 .top(px(65.))
-                .pl(px(left.min(width - 253.)))
+                .pl(px(left.min(width - panel_width - 11.)))
                 .occlude()
                 .on_mouse_down(
                     MouseButton::Left,
