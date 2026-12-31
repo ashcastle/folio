@@ -20,6 +20,10 @@ use std::{
 const MAX_HEADER: usize = 16 << 20;
 const MAX_MODEL: usize = 512 << 20;
 const NO_INDEX: u32 = u32::MAX;
+const POINT_BYTES: usize = 3 * 8;
+const VERTEX_BYTES: usize = POINT_BYTES + 3 * 4;
+const FACET_BYTES: usize = 4 * 4;
+const EDGE_HEADER: usize = 2 * 4;
 
 #[derive(Default, Deserialize)]
 pub(super) struct Model {
@@ -110,6 +114,43 @@ pub(super) struct Edge {
     pub path: Vec<P3>,
 }
 
+impl Body {
+    fn read_drawing(&mut self, data: &mut Cursor<'_>) -> Result<()> {
+        self.points = data.read_many(self.vertices, VERTEX_BYTES, |data| {
+            let at = data.point()?;
+            let normal = [data.float()?, data.float()?, data.float()?];
+            ensure!(normal.iter().all(|n| n.is_finite()), "잘못된 면 방향");
+            Ok(Vertex { at, normal })
+        })?;
+        self.facets = data.read_many(self.triangles, FACET_BYTES, |data| {
+            let vertices = [data.word()?, data.word()?, data.word()?];
+            ensure!(
+                vertices.iter().all(|&i| (i as usize) < self.vertices),
+                "잘못된 면 정보"
+            );
+            Ok(Facet {
+                vertices,
+                face: data.word()?,
+            })
+        })?;
+        self.outlines = data.read_many(self.edges, EDGE_HEADER, |data| {
+            let id = data.word()?;
+            Ok(Edge {
+                index: (id != NO_INDEX).then_some(id),
+                path: data.line()?,
+            })
+        })?;
+        self.bounds = super::math::bounds(
+            self.points
+                .iter()
+                .map(|v| v.at)
+                .chain(self.outlines.iter().flat_map(|e| e.path.iter().copied())),
+        );
+
+        Ok(())
+    }
+}
+
 impl Model {
     pub fn body(&self, name: &str) -> Option<&Body> {
         self.bodies.iter().find(|b| b.name == name)
@@ -130,37 +171,32 @@ impl Model {
     fn decode(frame: Frame) -> Result<Self> {
         let mut model: Self = serde_json::from_value(frame.head)?;
         let mut data = Cursor(&frame.bytes);
-        for body in &mut model.bodies {
-            body.points = data.read_many(body.vertices, 36, |data| {
-                let at = data.point()?;
-                let normal = [data.float()?, data.float()?, data.float()?];
-                ensure!(normal.iter().all(|n| n.is_finite()), "잘못된 면 방향");
-                Ok(Vertex { at, normal })
-            })?;
-            body.facets = data.read_many(body.triangles, 16, |data| {
-                let vertices = [data.word()?, data.word()?, data.word()?];
-                ensure!(
-                    vertices.iter().all(|&i| (i as usize) < body.vertices),
-                    "잘못된 면 정보"
-                );
-                Ok(Facet {
-                    vertices,
-                    face: data.word()?,
-                })
-            })?;
-            body.outlines = data.read_many(body.edges, 8, |data| {
-                let id = data.word()?;
-                Ok(Edge {
-                    index: (id != NO_INDEX).then_some(id),
-                    path: data.line()?,
-                })
-            })?;
-            body.bounds = super::math::bounds(
-                body.points
-                    .iter()
-                    .map(|v| v.at)
-                    .chain(body.outlines.iter().flat_map(|e| e.path.iter().copied())),
-            );
+        // Locate each body's byte range before decoding it. Point clouds and
+        // sketches follow all bodies and continue using the original cursor.
+        if frame.bytes.len() >= 1 << 20
+            && model.bodies.len() >= 4
+            && rayon::current_num_threads() > 1
+        {
+            use rayon::prelude::*;
+            let mut drawings = Vec::new();
+            drawings.try_reserve_exact(model.bodies.len())?;
+            for body in &model.bodies {
+                drawings.push(data.split_body(body)?);
+            }
+            model.bodies.par_iter_mut().zip(drawings).try_for_each(
+                |(body, mut drawing)| -> Result<()> {
+                    body.read_drawing(&mut drawing)?;
+                    ensure!(
+                        drawing.0.is_empty(),
+                        "3D 표시 데이터 길이가 일치하지 않습니다."
+                    );
+                    Ok(())
+                },
+            )?;
+        } else {
+            for body in &mut model.bodies {
+                body.read_drawing(&mut data)?;
+            }
         }
         for sketch in &mut model.sketches {
             sketch.paths = data.read_many(sketch.lines.len(), 4, |d| d.line())?;
@@ -179,6 +215,28 @@ impl Model {
 struct Cursor<'a>(&'a [u8]);
 
 impl Cursor<'_> {
+    fn skip(&mut self, count: usize, stride: usize) -> Result<()> {
+        ensure!(count <= self.0.len() / stride, "잘린 3D 표시 데이터");
+        self.0 = &self.0[count * stride..];
+        Ok(())
+    }
+
+    fn split_body(&mut self, body: &Body) -> Result<Self> {
+        let start = self.0;
+        self.skip(body.vertices, VERTEX_BYTES)?;
+        self.skip(body.triangles, FACET_BYTES)?;
+        ensure!(
+            body.edges <= self.0.len() / EDGE_HEADER,
+            "잘린 3D 표시 데이터"
+        );
+        for _ in 0..body.edges {
+            self.word()?; // Edge ID
+            let points = self.word()? as usize;
+            self.skip(points, POINT_BYTES)?;
+        }
+        Ok(Self(&start[..start.len() - self.0.len()]))
+    }
+
     fn read_many<T>(
         &mut self,
         n: usize,
@@ -220,7 +278,7 @@ impl Cursor<'_> {
     }
     fn line(&mut self) -> Result<Vec<P3>> {
         let n = self.word()? as usize;
-        self.read_many(n, 24, |data| data.point())
+        self.read_many(n, POINT_BYTES, |data| data.point())
     }
 }
 
@@ -1105,6 +1163,69 @@ mod tests {
         nan.bytes[..8].copy_from_slice(&f64::NAN.to_le_bytes());
         assert!(Model::decode(nan).is_err());
         assert!(Frame::read(u32::MAX.to_le_bytes().as_slice()).is_err());
+    }
+
+    #[test]
+    fn parallel_drawing_preserves_body_order_and_following_data() -> Result<()> {
+        fn packet() -> Frame {
+            let mut frame = frame();
+            let mut parts = Vec::new();
+            frame.bytes.clear();
+            for id in 0..4u32 {
+                let mut part = frame.head["bodies"][0].clone();
+                part["edges"] = json!(1);
+                parts.push(part);
+                frame.bytes.extend(triangle(id.into(), id));
+                let count = 11000 + id;
+                frame.bytes.extend(id.to_le_bytes());
+                frame.bytes.extend(count.to_le_bytes());
+                for point in 0..count {
+                    for v in [id as f64, point as f64, -1.] {
+                        frame.bytes.extend(v.to_le_bytes());
+                    }
+                }
+            }
+            frame.head["bodies"] = json!(parts);
+            frame.head["clouds"] = json!([{"name":"sample", "count":1,"total":1}]);
+            for v in [7f64, 8., 9.] {
+                frame.bytes.extend(v.to_le_bytes());
+            }
+            frame.bytes.extend([1, 2, 3]);
+            assert!(frame.bytes.len() >= 1 << 20);
+            frame
+        }
+        let run = |threads, input| {
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(threads)
+                .build()
+                .unwrap()
+                .install(|| Model::decode(input))
+        };
+        let single = run(1, packet())?;
+        let parallel = run(3, packet())?;
+        assert_eq!(parallel.clouds[0].points, vec![([7., 8., 9.], [1, 2, 3])]);
+        assert_eq!(parallel.bodies.len(), 4);
+        for (i, (a, b)) in single.bodies.iter().zip(&parallel.bodies).enumerate() {
+            assert_eq!(b.facets[0].face, i as u32);
+            assert_eq!(a.points, b.points);
+            assert_eq!(a.facets, b.facets);
+            assert_eq!(a.outlines, b.outlines);
+            assert_eq!(a.bounds, b.bounds);
+        }
+
+        let mut invalid = packet();
+        invalid.bytes[108] = 3;
+        assert!(run(3, invalid).is_err());
+        let mut oversized = packet();
+        oversized.head["bodies"][2]["vertices"] = json!(usize::MAX);
+        assert!(run(3, oversized).is_err());
+        let mut truncated = packet();
+        truncated.bytes.truncate(truncated.bytes.len() - 128);
+        assert!(run(3, truncated).is_err());
+        let mut bad_line = packet();
+        bad_line.bytes[128..132].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(run(3, bad_line).is_err());
+        Ok(())
     }
 
     #[test]

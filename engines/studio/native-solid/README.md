@@ -31,6 +31,12 @@ The worker sends display meshes and sketch paths after model changes.
 When at least four visible bodies need new meshes, SolidCraft schedules
 that work on up to eight threads. The worker reads each body's normal
 mesh cache in document order to keep face and edge picks stable.
+For replies of at least 1 MiB with four or more bodies, the GPUI host
+can also read these meshes in parallel. It bounds each body's byte range
+first, including variable-length edge paths. Each thread checks the
+coordinates and triangle indices for its own bodies in place. Sketch
+paths and point clouds follow the last body. Smaller replies and hosts
+with a single Rayon thread use the sequential reader.
 GPUI reuses the display data for
 orbit, pan, zoom and picking. The display mesh carries the original B-rep
 face and edge numbers. Geometry changes go through SolidCraft commands.
